@@ -78,7 +78,7 @@ test("file profile date layouts and metadata rules are configured in the browser
   await page.getByLabel("必填字段").fill("value");
   await page.getByLabel("日期目录模板").fill("YYYY-MM-DD");
   await page.getByLabel("日期文件模板").fill("yyyyMMdd-*.csv");
-  await page.getByLabel("元数据规则").fill("filename|(?<value>line-\\d+)|line|true");
+  await page.getByLabel("元数据规则", { exact: true }).fill("filename|(?<value>line-\\d+)|line|true");
   await page.getByRole("button", { name: "保存配置" }).click();
 
   await expect.poll(async () => {

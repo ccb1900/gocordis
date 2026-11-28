@@ -511,6 +511,7 @@ public static class CollectionDateStatus
     public const string NoData = "NoData";
     public const string Failed = "Failed";
     public const string Interrupted = "Interrupted";
+    public const string Maintenance = "Maintenance";
 }
 
 public sealed record FileDelivery(
@@ -651,6 +652,13 @@ public interface ICollectionLedger
         string bindingId, DateOnly date, string runId, TimeSpan lease, CancellationToken ct = default);
     ValueTask CompleteDateAsync(
         string id, string token, string status, int files, string? error, CancellationToken ct = default);
+    /// <summary>Audit an expected no-data day (machine maintenance). The row is
+    /// terminal for planning but remains visible and can be reopened.</summary>
+    ValueTask<CollectionDateState> MarkDateMaintenanceAsync(
+        string bindingId, DateOnly date, string reason, CancellationToken ct = default);
+    /// <summary>Reopen a terminal date for a late or corrected file.</summary>
+    ValueTask<CollectionDateState?> ReopenDateAsync(
+        string bindingId, DateOnly date, CancellationToken ct = default);
     ValueTask<int> RecoverExpiredLeasesAsync(DateTimeOffset now, CancellationToken ct = default);
     ValueTask<int> RecoverAbandonedLeasesAsync(CancellationToken ct = default);
     /// <summary>Atomic at-most-once claim for a scheduled cron occurrence.

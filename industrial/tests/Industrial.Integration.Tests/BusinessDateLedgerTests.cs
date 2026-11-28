@@ -38,12 +38,13 @@ public sealed class BusinessDateLedgerTests
             new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 18),
         }, planned);
 
-        // NoData is not terminal: even a legacy row must be re-probed.
+        // NoData is an auditable terminal-expected row: no daily re-probe
+        // until the date is explicitly reopened for a late/corrected file.
         var noData = new[] { State("b", target.AddDays(-1), CollectionDateStatus.NoData) };
-        Assert.Equal(new[]
-        {
-            target.AddDays(-1), target,
-        }, BusinessDatePlanner.Plan(noData, "b", target, 1));
+        Assert.Empty(BusinessDatePlanner.Plan(noData, "b", target, 0));
+        var reopened = new[] { State("b", target.AddDays(-1), CollectionDateStatus.Pending) };
+        Assert.Equal(new[] { target.AddDays(-1) },
+            BusinessDatePlanner.Plan(reopened, "b", target, 0));
 
         var bounded = BusinessDatePlanner.Plan([], "b", target, 3);
         Assert.Equal(3, bounded.Count);
@@ -51,6 +52,36 @@ public sealed class BusinessDateLedgerTests
         Assert.Equal(30, BusinessDatePlanner.DefaultCatchUpDays);
         Assert.Equal(30, BusinessDatePlanner.MaxAutomaticCatchUpDays);
         Assert.Equal(366, BusinessDatePlanner.MaxExplicitHistoryDays);
+    }
+
+    [Fact]
+    public async Task MaintenanceDateIsAuditableAndCanBeReopened()
+    {
+        using var temp = new TempDir();
+        await using var runtime = CreateRuntime(temp.Root, temp.SourceRoot,
+            out var api, out var ledger);
+        var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-3);
+        var day = date.ToString("yyyy-MM-dd");
+
+        Assert.True(await api.ExecuteAsync("industrial/mark-date-maintenance", new JsonObject
+        {
+            ["bindingId"] = "maintenance-binding", ["date"] = day,
+            ["reason"] = "planned shutdown",
+        }));
+        var state = Assert.Single(await ledger.ListDatesAsync(),
+            row => row.BindingId == "maintenance-binding");
+        Assert.Equal(CollectionDateStatus.Maintenance, state.Status);
+        Assert.Equal("planned shutdown", state.Error);
+        Assert.Empty(BusinessDatePlanner.Plan([state], "maintenance-binding", date, 0));
+
+        Assert.True(await api.ExecuteAsync("industrial/reopen-date", new JsonObject
+        {
+            ["bindingId"] = "maintenance-binding", ["date"] = day,
+        }));
+        state = Assert.Single(await ledger.ListDatesAsync(),
+            row => row.BindingId == "maintenance-binding");
+        Assert.Equal(CollectionDateStatus.Pending, state.Status);
+        Assert.Contains(date, BusinessDatePlanner.Plan([state], "maintenance-binding", date, 0));
     }
 
     [Fact]
@@ -292,10 +323,13 @@ public sealed class BusinessDateLedgerTests
         }));
 
         var dates = await ledger.ListDatesAsync();
-        // Two two-day chunks cover the four-day outage. Only dates with files
-        // remain; NoData probes are log-only and are re-probed on a later run.
-        Assert.Contains(dates, date => date.BusinessDate == from);
-        Assert.Contains(dates, date => date.BusinessDate == to);
+        // Two two-day chunks cover the four-day outage. Every probed date is
+        // auditable; only dates with files are Succeeded.
+        Assert.Contains(dates, date => date.BusinessDate == from &&
+                                       date.Status == CollectionDateStatus.Succeeded);
+        Assert.Contains(dates, date => date.BusinessDate == to &&
+                                       date.Status == CollectionDateStatus.Succeeded);
+        Assert.Equal(4, dates.Count);
         Assert.All(dates, date => Assert.Equal(CollectionDateStatus.Succeeded, date.Status));
     }
 

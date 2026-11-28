@@ -100,6 +100,7 @@ public sealed class IndustrialElsaComponent : Component
     private readonly SemaphoreSlim _bindingScheduleLock = new(1, 1);
     private readonly ConcurrentDictionary<string, string> _lastScheduleError = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _fileWatchStates = new(StringComparer.Ordinal);
+    private IMachineRegistry? _machines;
     private JsonObject? _lastBackfillPreview;
     private JsonObject? _lastBindingTick;
     private JsonObject? _lastBindingValues;
@@ -186,7 +187,7 @@ public sealed class IndustrialElsaComponent : Component
     public override IReadOnlyList<ICapabilityKey> Inject() =>
         [IndustrialKeys.NodeCatalog, IndustrialKeys.WorkflowValidator,
          IndustrialKeys.WorkflowRegistry, ApiGateway.Key,
-         IndustrialKeys.CollectionLedger,
+         IndustrialKeys.CollectionLedger, IndustrialKeys.MachineRegistry,
          IndustrialKeys.ResourceRegistry, IndustrialKeys.CredentialVault,
          IndustrialKeys.HistoricalRangePlanner, IndustrialKeys.FileSource,
          IndustrialKeys.RecordReader, IndustrialKeys.RecordSinkFactories,
@@ -204,6 +205,7 @@ public sealed class IndustrialElsaComponent : Component
         var workflows = context.Require(IndustrialKeys.WorkflowRegistry);
         var api = context.Require(ApiGateway.Key);
         var ledger = context.Require(IndustrialKeys.CollectionLedger);
+        _machines = context.Require(IndustrialKeys.MachineRegistry);
         var resources = context.Require(IndustrialKeys.ResourceRegistry);
         var vault = context.Require(IndustrialKeys.CredentialVault);
         var planner = context.Require(IndustrialKeys.HistoricalRangePlanner);
@@ -492,6 +494,28 @@ public sealed class IndustrialElsaComponent : Component
                         body["targetId"]?.GetValue<string>(),
                         workflows, ledger, resources, vault, planner, source, reader,
                         stage, sinkFactories, sink, archive, context.CancellationToken);
+                }, owner);
+                api.RegisterCommand("industrial/mark-date-maintenance", async payload =>
+                {
+                    var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
+                    var bindingId = body["bindingId"]?.GetValue<string>()
+                                    ?? throw new InvalidOperationException("bindingId is required");
+                    var date = DateOnly.Parse(body["date"]?.GetValue<string>()
+                                              ?? throw new InvalidOperationException("date is required"),
+                        CultureInfo.InvariantCulture);
+                    await ledger.MarkDateMaintenanceAsync(bindingId, date,
+                        body["reason"]?.GetValue<string>() ?? "machine maintenance",
+                        context.CancellationToken);
+                }, owner);
+                api.RegisterCommand("industrial/reopen-date", async payload =>
+                {
+                    var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
+                    var bindingId = body["bindingId"]?.GetValue<string>()
+                                    ?? throw new InvalidOperationException("bindingId is required");
+                    var date = DateOnly.Parse(body["date"]?.GetValue<string>()
+                                              ?? throw new InvalidOperationException("date is required"),
+                        CultureInfo.InvariantCulture);
+                    await ledger.ReopenDateAsync(bindingId, date, context.CancellationToken);
                 }, owner);
                 api.RegisterQuery("industrial/trigger-status", () =>
                     TriggerStatus(workflows, ledger), owner);
@@ -1307,11 +1331,19 @@ public sealed class IndustrialElsaComponent : Component
                                   CronExpression.TryParse(binding.Trigger.Cron ?? string.Empty, out _))
                 .OrderBy(binding => binding.Id, StringComparer.Ordinal)
                 .ToArray();
-            if (scheduled.Length > 0)
+            var active = new List<CollectionBindingDefinition>();
+            foreach (var binding in scheduled)
+            {
+                var machine = _machines is null ? null : await _machines.GetAsync(binding.MachineId, ct);
+                var profile = await profiles.GetAsync(binding.FileProfileId, ct);
+                if (machine is { Enabled: false } || profile is { Enabled: false }) continue;
+                active.Add(binding);
+            }
+            if (active.Count > 0)
             {
                 var existingFires = await ledger.ListScheduleFiresAsync(ct);
                 using var gate = new SemaphoreSlim(_bindingConcurrency, _bindingConcurrency);
-                await Task.WhenAll(scheduled.Select(binding =>
+                await Task.WhenAll(active.Select(binding =>
                     ProcessBindingScheduleSafeAsync(binding, existingFires, now, gate, bindings,
                         profiles, workflows, ledger, resources, vault, planner,
                         source, reader, stage, sinkFactories, sink, archive, counters, ct)

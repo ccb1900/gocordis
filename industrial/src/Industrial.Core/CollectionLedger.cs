@@ -959,18 +959,12 @@ public sealed class CollectionLedger : ICollectionLedger
         string id, string token, string status, int files, string? error, CancellationToken ct = default)
     {
         if (status is not (CollectionDateStatus.Succeeded or CollectionDateStatus.NoData or
-                           CollectionDateStatus.Failed or CollectionDateStatus.Interrupted))
+                           CollectionDateStatus.Failed or CollectionDateStatus.Interrupted or
+                           CollectionDateStatus.Maintenance))
             throw new ArgumentException($"invalid business-date status '{status}'", nameof(status));
         await using var db = _db();
-        // Go parity: no data is a log-only probe, not a terminal collection.
-        // Retire the claim row so the next trigger re-probes the date.
-        if (status == CollectionDateStatus.NoData)
-        {
-            await Exec(db,
-                "DELETE FROM CollectionDates WHERE Id = {0} AND ClaimToken = {1};",
-                id, token, ct);
-            return;
-        }
+        // NoData stays as an auditable terminal-expected row. The user can
+        // reopen it when a late file arrives instead of retrying every day.
         await Exec(db,
             """
             UPDATE CollectionDates
@@ -980,6 +974,64 @@ public sealed class CollectionLedger : ICollectionLedger
             """,
             status, files, error ?? string.Empty,
             DateTimeOffset.UtcNow.ToString("O"), id, token, ct);
+    }
+
+    public async ValueTask<CollectionDateState> MarkDateMaintenanceAsync(
+        string bindingId, DateOnly date, string reason, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
+        var id = $"{bindingId}|{date:yyyy-MM-dd}";
+        var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        await using var db = _db();
+        await Exec(db,
+            """
+            INSERT OR IGNORE INTO CollectionDates
+                (Id, BindingId, BusinessDate, Status, Attempts, CreatedAt, UpdatedAt)
+            VALUES ({0}, {1}, {2}, {3}, 0, {4}, {4});
+            """,
+            id, bindingId, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            CollectionDateStatus.Pending, now, ct);
+        await Exec(db,
+            """
+            UPDATE CollectionDates
+               SET Status = {0}, ClaimToken = NULL, LeaseExpiresAt = NULL,
+                   Error = {1}, UpdatedAt = {2}
+             WHERE Id = {3};
+            """,
+            CollectionDateStatus.Maintenance, reason, now, id, ct);
+        var row = await db.Database.SqlQueryRaw<DateRow>(
+            "SELECT * FROM CollectionDates WHERE Id = {0}", id).SingleAsync(ct);
+        return ToDateContract(row);
+    }
+
+    public async ValueTask<CollectionDateState?> ReopenDateAsync(
+        string bindingId, DateOnly date, CancellationToken ct = default)
+    {
+        var id = $"{bindingId}|{date:yyyy-MM-dd}";
+        var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        await using var db = _db();
+        var updated = await Exec(db,
+            """
+            UPDATE CollectionDates
+               SET Status = {0}, ClaimToken = NULL, LeaseExpiresAt = NULL,
+                   Error = '', UpdatedAt = {1}
+             WHERE Id = {2};
+            """,
+            CollectionDateStatus.Pending, now, id, ct);
+        if (updated == 0)
+        {
+            await Exec(db,
+                """
+                INSERT OR IGNORE INTO CollectionDates
+                    (Id, BindingId, BusinessDate, Status, Attempts, CreatedAt, UpdatedAt)
+                VALUES ({0}, {1}, {2}, {3}, 0, {4}, {4});
+                """,
+                id, bindingId, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                CollectionDateStatus.Pending, now, ct);
+        }
+        var row = await db.Database.SqlQueryRaw<DateRow>(
+            "SELECT * FROM CollectionDates WHERE Id = {0}", id).SingleOrDefaultAsync(ct);
+        return row is null ? null : ToDateContract(row);
     }
 
     private static CollectionDateState ToDateContract(DateRow row) => new(

@@ -96,9 +96,9 @@ public static class BusinessDatePlanner
         foreach (var date in relevant.Where(date => IsIncomplete(date, moment)))
             planned.Add(date.BusinessDate);
 
-        // Only a real collection is a gap anchor. Go treats "no data" as a
-        // log-only probe: it leaves no ledger row and must be re-probed on the
-        // next trigger, so it can never close the gap here.
+        // Only a real collection is a gap anchor. NoData and Maintenance are
+        // auditable terminal-expected rows: they stop daily retry storms and
+        // can be reopened explicitly when a late/corrected file appears.
         var terminal = relevant
             .Where(date => date.Status == CollectionDateStatus.Succeeded)
             .OrderByDescending(date => date.BusinessDate)
@@ -122,7 +122,6 @@ public static class BusinessDatePlanner
     private static bool IsIncomplete(CollectionDateState date, DateTimeOffset now) => date.Status switch
     {
         CollectionDateStatus.Pending => true,
-        CollectionDateStatus.NoData => true,
         CollectionDateStatus.Failed => true,
         CollectionDateStatus.Interrupted => true,
         CollectionDateStatus.Running => date.LeaseExpiresAt is null || date.LeaseExpiresAt <= now,

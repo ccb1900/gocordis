@@ -234,6 +234,7 @@ public sealed class RoutingFileSource : IFileSource, IAsyncDisposable
     private readonly ICredentialVault? _vault;
     private readonly LocalFileSource _local;
     private readonly UncFileSource? _unc;
+    private readonly FtpFileSource? _ftp;
 
     public RoutingFileSource(
         IResourceRegistry resources,
@@ -250,6 +251,7 @@ public sealed class RoutingFileSource : IFileSource, IAsyncDisposable
         {
             _unc = new UncFileSource(resources, vault, extensions);
         }
+        if (vault is not null) _ftp = new FtpFileSource(resources, vault, extensions);
     }
 
     public ValueTask<IReadOnlyList<DiscoveredFile>> DiscoverAsync(
@@ -263,6 +265,11 @@ public sealed class RoutingFileSource : IFileSource, IAsyncDisposable
         var resource = await _resources.GetAsync(resourceId, ct)
                        ?? throw new InvalidOperationException($"resource '{resourceId}' not found");
         var root = resource.Configuration.TryGetValue("root", out var value) ? value?.ToString() : null;
+        if (string.Equals(resource.Type, "ftp", StringComparison.OrdinalIgnoreCase))
+        {
+            if (_ftp is null) throw new InvalidOperationException("FTP source requires a credential vault");
+            return await _ftp.DiscoverAsync(resourceId, range, profile, businessDates, ct);
+        }
         if (!string.IsNullOrWhiteSpace(root) && root.StartsWith(@"\\", StringComparison.Ordinal))
         {
             if (_unc is null)

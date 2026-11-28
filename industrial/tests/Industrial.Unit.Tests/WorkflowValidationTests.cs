@@ -139,6 +139,26 @@ public sealed class WorkflowValidationTests
     }
 
     [Fact]
+    public async Task FileTriggerRequiresASourceResource()
+    {
+        using var fixture = new Fixture();
+        var missing = await fixture.Validator.ValidateAsync(new WorkflowDefinition(
+            "watch", "Watch", 1, [], [],
+            new TriggerDefinition("file", null, null, new Dictionary<string, object?>()),
+            [], new Dictionary<string, object?>()));
+        Assert.Contains(missing, error =>
+            error.Path == "trigger.resourceId" && error.Code == "MISSING_WATCH_RESOURCE");
+
+        var valid = await fixture.Validator.ValidateAsync(new WorkflowDefinition(
+            "watch", "Watch", 1, [], [],
+            new TriggerDefinition("file", null, null,
+                new Dictionary<string, object?> { ["resourceId"] = "source-1" }),
+            ["source-1"], new Dictionary<string, object?>()));
+        Assert.DoesNotContain(valid, error => error.Code == "INVALID_TRIGGER" ||
+                                              error.Code == "MISSING_WATCH_RESOURCE");
+    }
+
+    [Fact]
     public async Task MissingCronIsLocated()
     {
         using var fixture = new Fixture();

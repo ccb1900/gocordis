@@ -235,9 +235,18 @@ public sealed class WorkflowValidator : IWorkflowValidator
             errors.Add(new("edges", "GRAPH_CYCLE", "workflow graph must be acyclic"));
         }
 
-        if (definition.Trigger.Kind is not ("manual" or "schedule" or "event"))
+        if (definition.Trigger.Kind is not ("manual" or "schedule" or "event" or "file"))
         {
             errors.Add(new("trigger.kind", "INVALID_TRIGGER", $"unknown trigger kind '{definition.Trigger.Kind}'"));
+        }
+
+        if (definition.Trigger.Kind == "file" &&
+            string.IsNullOrWhiteSpace(definition.Trigger.Config.TryGetValue("resourceId", out var watchResource)
+                ? watchResource?.ToString()
+                : null))
+        {
+            errors.Add(new("trigger.resourceId", "MISSING_WATCH_RESOURCE",
+                "file trigger requires a source resource"));
         }
 
         if (definition.Trigger.Kind == "event" && string.IsNullOrWhiteSpace(definition.Trigger.EventName))

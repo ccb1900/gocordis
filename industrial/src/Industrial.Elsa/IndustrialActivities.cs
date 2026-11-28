@@ -106,6 +106,7 @@ public static class IndustrialNodeActivityFactory
         ["industrial.trigger.manual"] = typeof(ManualTriggerActivity),
         ["industrial.filesystem.local"] = typeof(LocalFileSourceActivity),
         ["industrial.filesystem.unc"] = typeof(UncFileSourceActivity),
+        ["industrial.filesystem.ftp"] = typeof(LocalFileSourceActivity),
         ["industrial.reader.csv"] = typeof(CsvReaderActivity),
         ["industrial.reader.excel"] = typeof(ExcelReaderActivity),
         ["industrial.transform.mapping"] = typeof(MappingActivity),

@@ -50,6 +50,10 @@ public sealed class ResourceConnectionTester(
                         await lease.DisposeAsync();
                     }
                 }
+                case "ftp":
+                {
+                    return await FtpFileSource.TestConnectionAsync(resource, vault, ct);
+                }
                 case "sqlserver":
                 {
                     var connectionString = await SqlServerSinkFactory.BuildConnectionStringAsync(resource, vault, ct);

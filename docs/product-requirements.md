@@ -9,8 +9,8 @@
 | PR-01 | Windows 优先部署 | 已有真实 UNC/SMB 会话、打包宿主与 Windows runner 证据；本机 macOS 只能跳过本地 UNC | 支持 Windows 服务/安装包或明确记录手动启动限制；`windows-unc`、`windows-unc-browser` 证据绑定到代码提交 |
 | PR-02 | 本地目录采集 | 已实现 `LocalFileSource`，支持目录/单文件路径、静默期与哈希身份 | 保持；`FileDiscoveryStabilityTests`、`BindingRunIntegrityTests` |
 | PR-03 | UNC/SMB 采集 | 已实现凭证会话、整工作流 lease 与 Windows E2E | 保持；`UncConnectionLease`、`SourceSessionScope`、Windows runner 证据 |
-| PR-04 | FTP/SFTP 采集 | **未实现** | 作为资源类型配置，凭证进 vault；使用成熟 FTP 库；`IFileSourceFactory` 路由；真实 FTP E2E |
-| PR-05 | 单个文件监听 | 只支持按路径按需发现，无到达触发 | Timer + 静默期轮询监听单个文件，触发现有 `industrial/trigger-event`；ledger 幂等不重复交付 |
+| PR-04 | FTP/SFTP 采集 | 部分：FTP/FTPS 已实现（FluentFTP、资源凭证、下载到本地缓存后走同一条 ledger/stage 管线），UI 可选 FTP 资源；**SFTP 未实现，真实 FTP E2E 未绑定** | 真实 FTP E2E；SFTP 作为独立资源类型 |
+| PR-05 | 单个文件监听 | 已实现：`file` 触发器由现有 Timer 轮询资源，发现身份变化后运行已发布工作流；幂等 ledger 防重复 | 浏览器配置 E2E 与重启后重放验证 |
 | PR-06 | 多种格式：有/无表头 | CSV 支持 `hasHeaderRecord`；Excel 用 `headerRow`；无表头现可通过 `columnMap` 映射 `ColumnN` | 统一 `.csv/.txt/.log` 同一配置；混合格式 E2E |
 | PR-07 | 扩展名 `.log` / `.txt` | 已实现：FileProfile 的 `reader.extensions` 扩展发现集合，CSV 形解析复用同一 reader，无新插件 | 混合格式端到端 E2E；界面引导文案 |
 | PR-08 | 自带元数据（工单等） | 已实现：路径/文件名规则 + `reader.contentMetadataRules` 从原始行正则提取，命名组 `value` | 固定头/键值段样例 E2E |

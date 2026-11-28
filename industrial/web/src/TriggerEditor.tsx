@@ -15,6 +15,7 @@ const KINDS = [
   { value: "manual", label: "手动运行" },
   { value: "schedule", label: "定时运行" },
   { value: "event", label: "事件触发" },
+  { value: "file", label: "监听单个文件" },
 ];
 
 const PRESETS = [
@@ -55,6 +56,10 @@ export function TriggerEditor({
     }
     if (draft.kind === "event" && !draft.eventName?.trim()) {
       setError("事件触发需要填写事件名称");
+      return;
+    }
+    if (draft.kind === "file" && !triggerResource(draft)) {
+      setError("监听单个文件需要选择运行资源");
       return;
     }
     setError(null);

@@ -42,6 +42,9 @@ public sealed class IndustrialNodesComponent : Component
         yield return Node("industrial.filesystem.unc", "UNC Share", "Filesystem", "source", "Cloud", types[1],
             WithControl(), [new NodePort("files", PortType.FileBatch, true)],
             ResourceSchema("resourceId", "Source resource", "filesystem.unc"), "source");
+        yield return Node("industrial.filesystem.ftp", "FTP Server", "Filesystem", "source", "Cloud", types[1],
+            WithControl(), [new NodePort("files", PortType.FileBatch, true)],
+            ResourceSchema("resourceId", "Source resource", "ftp"), "source");
         yield return Node("industrial.reader.csv", "CSV Reader", "Parsing", "reader", "FileText", types[2],
             WithControl(new NodePort("input", PortType.FileBatch, true)), [new NodePort("records", PortType.RecordSet, true)],
             new Dictionary<string, object?>

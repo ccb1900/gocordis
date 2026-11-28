@@ -99,6 +99,7 @@ public sealed class IndustrialElsaComponent : Component
     private readonly SemaphoreSlim _publishLock = new(1, 1);
     private readonly SemaphoreSlim _bindingScheduleLock = new(1, 1);
     private readonly ConcurrentDictionary<string, string> _lastScheduleError = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _fileWatchStates = new(StringComparer.Ordinal);
     private JsonObject? _lastBackfillPreview;
     private JsonObject? _lastBindingTick;
     private JsonObject? _lastBindingValues;
@@ -308,6 +309,8 @@ public sealed class IndustrialElsaComponent : Component
             await RunDueBindingSchedulesAsync(bindings, profiles, workflows,
                 ledger, resources, vault, planner, source, reader, stage, sinkFactories,
                 sink, archive, context.CancellationToken);
+            await RunFileWatchesAsync(workflows, ledger, resources, vault, planner, source,
+                reader, stage, sinkFactories, sink, archive, context.CancellationToken);
         });
         await context.EffectAsync(
             () =>
@@ -1851,6 +1854,52 @@ public sealed class IndustrialElsaComponent : Component
                 $"(hard maximum {BusinessDatePlanner.MaxExplicitHistoryDays}); got '{raw}'");
         }
         return parsed;
+    }
+
+    /// <summary>File triggers poll the single configured resource with the
+    /// existing timer and the same FileStability quiet period used by manual
+    /// runs. A changed identity starts the published workflow once; ledger
+    /// idempotency makes a restart-safe replay harmless.</summary>
+    private async ValueTask RunFileWatchesAsync(
+        IWorkflowRegistry workflows, ICollectionLedger ledger, IResourceRegistry resources,
+        ICredentialVault vault, IHistoricalRangePlanner planner, IFileSource source,
+        IRecordReader reader, IStageOutputStore stage, Broker<IRecordSinkFactory> sinkFactories,
+        IRecordSink sink, IArchiveSink archive, CancellationToken ct)
+    {
+        var published = (await workflows.ListAllPublishedAsync())
+            .GroupBy(item => item.WorkflowId)
+            .Select(group => group.OrderByDescending(item => item.Version).First())
+            .Where(item => item.Definition.Trigger.Kind == "file")
+            .ToArray();
+        var range = new SourceDateRange(
+            DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(1));
+        foreach (var item in published)
+        {
+            var configured = item.Definition.Trigger.Config.TryGetValue("resourceId", out var value)
+                ? value?.ToString()
+                : null;
+            var resourceId = string.IsNullOrWhiteSpace(configured)
+                ? Environment.GetEnvironmentVariable("GOCORDIS_INDUSTRIAL_RESOURCE")
+                : configured;
+            if (string.IsNullOrWhiteSpace(resourceId)) continue;
+            var stateKey = $"{item.WorkflowId}|{resourceId}";
+            var files = await source.DiscoverAsync(resourceId!, range, null, null, ct);
+            var identity = string.Join("|", files.Select(file => file.Identity.Key));
+            if (identity.Length == 0)
+            {
+                _fileWatchStates.TryRemove(stateKey, out _);
+                continue;
+            }
+            if (_fileWatchStates.TryGetValue(stateKey, out var seen) && seen == identity) continue;
+            _fileWatchStates[stateKey] = identity;
+            await RunWorkflowAsync(new JsonObject
+            {
+                ["workflowId"] = item.WorkflowId,
+                ["version"] = item.Version,
+                ["resourceId"] = resourceId,
+            }, workflows, ledger, resources, vault, planner, source, reader, stage,
+                sinkFactories, sink, archive, ElsaDbPath, callerCt: ct);
+        }
     }
 
     private async ValueTask<RunOutcome> RunWorkflowAsync(

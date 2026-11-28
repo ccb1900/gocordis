@@ -36,6 +36,7 @@ const emptyDraft: Draft = {
 const TYPES = [
   { value: "filesystem.local", label: "本地目录" },
   { value: "filesystem.unc", label: "Windows UNC 共享" },
+  { value: "ftp", label: "FTP 服务器" },
   { value: "sqlserver", label: "SQL Server" },
   { value: "postgresql", label: "PostgreSQL" },
   { value: "mysql", label: "MySQL" },
@@ -47,6 +48,7 @@ const TYPES = [
 const PROVIDER: Record<string, string> = {
   "filesystem.local": "local",
   "filesystem.unc": "local",
+  ftp: "local",
   sqlserver: "sqlserver",
   postgresql: "postgresql",
   mysql: "mysql",
@@ -57,6 +59,7 @@ const PROVIDER: Record<string, string> = {
 // resource), not injected silently into the stored configuration.
 const DEFAULTS: Record<string, Partial<Draft>> = {
   sqlserver: { table: "IndustrialRecords" },
+  ftp: { port: "21", root: "/" },
   postgresql: { port: "5432" },
   mysql: { port: "3306" },
 };

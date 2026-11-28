@@ -1,5 +1,6 @@
 name: database-evidence
 
+# Product requirements baseline: docs/product-requirements.md. Rebind evidence when it changes.
 # Execution lease lifecycle rebind: re-run after portable payload path fixes so the evidence head_sha follows the code.
 # Resource reference guards are part of the tested product surface.
 # Run ids are recorded in artifacts/{sqlserver,mysql}-result.json together with

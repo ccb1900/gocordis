@@ -1,5 +1,6 @@
 name: windows-unc-browser
 
+# Product requirements baseline: docs/product-requirements.md. Rebind evidence when it changes.
 # Evidence rebind to unified evidence commit: re-run browser acceptance on heartbeat ownership changes.
 # Packaged bundle rebind: browser-level acceptance for the Windows UNC UI story. The run id and tested
 # head sha are recorded in artifacts/windows-unc-browser-result.json.

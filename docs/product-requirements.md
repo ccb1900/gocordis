@@ -6,7 +6,7 @@
 
 | 编号 | 需求 | 当前状态 | 目标状态 / 验收证据 |
 |---|---|---|---|
-| PR-01 | Windows 优先部署 | 已有真实 UNC/SMB 会话、打包宿主与 Windows runner 证据；本机 macOS 只能跳过本地 UNC | 支持 Windows 服务/安装包或明确记录手动启动限制；`windows-unc`、`windows-unc-browser` 证据绑定到代码提交 |
+| PR-01 | Windows 优先部署 | 已有真实 UNC/SMB 会话、打包宿主与 Windows runner 证据；`windows-dotnet.yml` 现也构建/测试 `Industrial.slnx`；本机 macOS 跳过本地 UNC | Windows 服务/安装包仍是已知限制（当前为手动启动打包宿主）；`windows-unc`、`windows-unc-browser` 证据绑定到代码提交 |
 | PR-02 | 本地目录采集 | 已实现 `LocalFileSource`，支持目录/单文件路径、静默期与哈希身份 | 保持；`FileDiscoveryStabilityTests`、`BindingRunIntegrityTests` |
 | PR-03 | UNC/SMB 采集 | 已实现凭证会话、整工作流 lease 与 Windows E2E | 保持；`UncConnectionLease`、`SourceSessionScope`、Windows runner 证据 |
 | PR-04 | FTP/SFTP 采集 | 部分：FTP/FTPS 已实现（FluentFTP、资源凭证、下载到本地缓存后走同一条 ledger/stage 管线），UI 可选 FTP 资源；**SFTP 未实现，真实 FTP E2E 未绑定** | 真实 FTP E2E；SFTP 作为独立资源类型 |

@@ -32,3 +32,13 @@ jobs:
 
       - name: Test (.NET solution, Windows ALC and process paths)
         run: dotnet test Gocordis.sln --nologo --no-build -m:1
+
+      - name: Industrial frontend build and tests
+        working-directory: industrial/web
+        run: npm ci && npm test -- --run && npx tsc --noEmit && npm run build
+
+      - name: Build (industrial solution)
+        run: dotnet build industrial/Industrial.slnx --nologo -m:1
+
+      - name: Test (industrial solution, Windows source and UNC paths)
+        run: dotnet test industrial/Industrial.slnx --nologo --no-build -m:1

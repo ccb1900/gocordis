@@ -19,6 +19,7 @@ Web Console 是产品内置插件（`src/Gocordis.Builtin.WebConsole`）：`WebC
 ## 从此处开始
 
 - **当前状态 / 分支 / 验证计数 / 已知边界**：[`docs/current-status.md`](docs/current-status.md)
+- **工业采集产品需求（当前基线）**：[`docs/product-requirements.md`](docs/product-requirements.md)
 - **Agent 工程宪章（强制）**：[`AGENTS.md`](AGENTS.md)
 - 用户手册：[`docs/guide/user-manual.md`](docs/guide/user-manual.md) · C# 开发手册：[`docs/guide/csharp-developer-manual.md`](docs/guide/csharp-developer-manual.md)
 - 语义对照 / 覆盖账本：`docs/migration/semantic-mapping.md`、`docs/migration/paper-coverage-matrix.md`

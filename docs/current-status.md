@@ -157,6 +157,7 @@ One host-owned `CapabilityCatalog` (`Gocordis.Core`) allocates a single `ICapabi
 
 ## Doc layers
 
+0. **Industrial product requirements (current baseline)**: `docs/product-requirements.md`. It is the acceptance source for Windows-first deployment, sources/formats, 80×10 non-Cartesian scale, yesterday business date with maintenance/late-file semantics, and draw.io-level designer interaction.
 1. **Current engineering spec**: root `AGENTS.md`, `docs/guide/csharp-developer-manual.md`.
 2. **Current status**: this file (and `README.md` pointer).
 3. **Main paper chapter matrix**: `docs/paper/chapter-coverage-matrix.md` — per-section four-dimension matrix built from the 92-page PDF outline (unique IDs, pages, C# implementation, product integration, verification evidence, status, difference/acceptance). Supporting docs: `docs/paper/chapter-2-theory-mapping.md`, `docs/paper/observation-contract.md`, `docs/paper/chapter-5-coverage.md`, `docs/paper/chapter-6-boundaries.md`, `docs/paper/chapter-7-8-positioning.md`. C01–C40 remain the separate semantic-item/test ledger and never imply whole-chapter completion.

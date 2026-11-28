@@ -15,8 +15,9 @@ import {
 import { getFacade } from "./facade";
 import {
   addEdge, applyPositions, descriptorOf, emptyWorkflow, makeNode,
-  removeEdge, removeNode, resolveEdgePorts, setNodeConfig, validateWorkflow,
+  removeEdge, removeNode, resolveEdgePorts, sameEdge, setNodeConfig, validateWorkflow,
 } from "./workflow-model";
+import { edgeId } from "./graph-model";
 import { autoLayout, freePosition, repairOverlaps } from "./layout-model";
 import type {
   ExecutionStateView, NodeDescriptor, ResourceOption, TriggerDefinition, ValidationIssue,
@@ -42,7 +43,8 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
   const [loading, setLoading] = useState(true);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
   const [definition, setDefinition] = useState<WorkflowDefinition>(() => emptyWorkflow());
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedId = selectedIds[0] ?? null;
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [busy, setBusy] = useState(false);
@@ -53,7 +55,8 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
   const historyPast = useRef<WorkflowDefinition[]>([]);
   const historyFuture = useRef<WorkflowDefinition[]>([]);
   const graphRef = useRef<any>(null);
-  const clipboardRef = useRef<WorkflowNode | null>(null);
+  const clipboardRef = useRef<WorkflowNode[]>([]);
+  const importRef = useRef<HTMLInputElement>(null);
   const [execution, setExecution] = useState<ExecutionStateView | null>(null);
   const [samples, setSamples] = useState<Record<string, string[]>>({});
   const [triggerOpen, setTriggerOpen] = useState(false);
@@ -108,6 +111,15 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
     [descriptors]);
   const selectedNode = definition.nodes.find((node) => node.id === selectedId) ?? null;
 
+  const selectNodes = useCallback((ids: string[]) => {
+    // Do not filter against the current definition: a freshly committed node
+    // is selected before React has applied that commit.
+    const valid = ids.filter(Boolean);
+    setSelectedIds(valid);
+    setSelectedEdgeId(null);
+    if (valid.length) setPropertiesOpen(true);
+  }, []);
+
   const command = useCallback(async (name: string, body: unknown, ok: string) => {
     setBusy(true);
     try {
@@ -144,7 +156,8 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
       const last = parsed.nodes.map((node) => /^n(\d+)$/.exec(node.id)).filter(Boolean)
         .reduce((max, match) => Math.max(max, Number(match![1])), 0);
       idRef.current = last + 1;
-      setSelectedId(null);
+      setSelectedIds([]);
+      setSelectedEdgeId(null);
       setPropertiesOpen(false);
       setIssues([]);
       setDirty(false);
@@ -239,45 +252,87 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
     setHistoryVersion((v) => v + 1);
   }, [definition]);
 
+  const deleteSelected = useCallback(() => {
+    if (selectedEdgeId) {
+      const index = definition.edges.findIndex((edge) => edgeId(edge) === selectedEdgeId);
+      if (index >= 0) commit(removeEdge(definition, index));
+      setSelectedEdgeId(null);
+      return;
+    }
+    if (!selectedIds.length) return;
+    commit(selectedIds.reduce((current, id) => removeNode(current, id), definition));
+    selectNodes([]);
+  }, [commit, definition, selectNodes, selectedEdgeId, selectedIds]);
+
+  const cloneSelected = useCallback((mode: "duplicate" | "paste") => {
+    const sources = mode === "duplicate"
+      ? definition.nodes.filter((node) => selectedIds.includes(node.id))
+      : clipboardRef.current;
+    if (!sources.length) return;
+    let next = definition;
+    const created: string[] = [];
+    for (const source of sources) {
+      const descriptor = descriptorOf(catalog, source.type);
+      if (!descriptor) continue;
+      const id = `n${idRef.current++}`;
+      const spot = freePosition(next, source.x + 40, source.y + 40);
+      next = { ...next, nodes: [...next.nodes,
+        { ...makeNode(descriptor, id, spot.x, spot.y), config: { ...source.config } }] };
+      created.push(id);
+    }
+    if (created.length) {
+      commit(next);
+      selectNodes(created);
+    }
+  }, [catalog, commit, definition, selectNodes, selectedIds]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && /INPUT|TEXTAREA|SELECT/.test(target.tagName)) return;
       const key = event.key.toLowerCase();
-      if ((event.ctrlKey || event.metaKey) && key === "z") {
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && key === "z") {
         event.preventDefault();
         if (event.shiftKey) redo(); else undo();
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && key === "y") {
-        event.preventDefault(); redo(); return;
-      }
-      if (event.key === "Delete" && selectedId) {
-        event.preventDefault();
-        commit(removeNode(definition, selectedId));
-        setSelectedId(null);
+      if (mod && key === "y") { event.preventDefault(); redo(); return; }
+      if (event.key === "Escape") {
+        selectNodes([]);
+        setSelectedEdgeId(null);
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && key === "c" && selectedId) {
-        clipboardRef.current = definition.nodes.find((node) => node.id === selectedId) ?? null;
+      if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        deleteSelected();
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && key === "v" && clipboardRef.current) {
+      if (mod && key === "a") {
         event.preventDefault();
-        const descriptor = descriptorOf(catalog, clipboardRef.current.type);
-        if (!descriptor) return;
-        const id = `n${idRef.current++}`;
-        const source = clipboardRef.current;
-        const spot = freePosition(definition, source.x + 40, source.y + 40);
-        const cloned = makeNode(descriptor, id, spot.x, spot.y);
-        commit({ ...definition,
-          nodes: [...definition.nodes, { ...cloned, config: { ...source.config } }] });
-        setSelectedId(id);
+        selectNodes(definition.nodes.map((node) => node.id));
+        return;
+      }
+      if (mod && key === "c") {
+        clipboardRef.current = definition.nodes.filter((node) => selectedIds.includes(node.id));
+        return;
+      }
+      if (mod && key === "d") { event.preventDefault(); cloneSelected("duplicate"); return; }
+      if (mod && key === "v") { event.preventDefault(); cloneSelected("paste"); return; }
+      if (selectedIds.length && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+        event.preventDefault();
+        const step = mod ? 10 : 1;
+        const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+        const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+        const positions = Object.fromEntries(definition.nodes
+          .filter((node) => selectedIds.includes(node.id))
+          .map((node) => [node.id, { x: node.x + dx, y: node.y + dy }]));
+        commit(applyPositions(definition, positions));
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [catalog, commit, definition, redo, selectedId, undo]);
+  }, [cloneSelected, commit, definition, deleteSelected, redo, selectNodes, selectedIds, undo]);
 
   const autoArrange = useCallback(() => {
     commit(autoLayout(definition));
@@ -290,10 +345,9 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
     const id = `n${idRef.current++}`;
     const spot = freePosition(definition, x, y);
     commit({ ...definition, nodes: [...definition.nodes, makeNode(descriptor, id, spot.x, spot.y)] });
-    setSelectedId(id);
-    setPropertiesOpen(true);
+    selectNodes([id]);
     setIssues([]);
-  }, [catalog, commit, definition]);
+  }, [catalog, commit, definition, selectNodes]);
 
   const addNodeFromPalette = useCallback((type: string) => {
     const index = idRef.current - 1;
@@ -358,8 +412,8 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
 
   const deleteNodeById = useCallback((id: string) => {
     commit(removeNode(definition, id));
-    if (selectedId === id) setSelectedId(null);
-  }, [commit, definition, selectedId]);
+    if (selectedIds.includes(id)) selectNodes(selectedIds.filter((value) => value !== id));
+  }, [commit, definition, selectNodes, selectedIds]);
 
   const duplicateNode = useCallback((id: string) => {
     const source = definition.nodes.find((node) => node.id === id);
@@ -370,8 +424,8 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
     const spot = freePosition(definition, source.x + 40, source.y + 40);
     commit({ ...definition, nodes: [...definition.nodes,
       { ...makeNode(descriptor, nextId, spot.x, spot.y), config: { ...source.config } }] });
-    setSelectedId(nextId);
-  }, [catalog, commit, definition]);
+    selectNodes([nextId]);
+  }, [catalog, commit, definition, selectNodes]);
 
   const deleteEdgeById = useCallback((id: string) => {
     const index = definition.edges.findIndex((edge) =>
@@ -380,9 +434,79 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
   }, [commit, definition]);
 
   const updateEdge = useCallback((index: number, edge: WorkflowEdge) => {
+    const from = definition.nodes.find((node) => node.id === edge.source);
+    const to = definition.nodes.find((node) => node.id === edge.target);
+    const fromDescriptor = from && descriptorOf(catalog, from.type);
+    const toDescriptor = to && descriptorOf(catalog, to.type);
+    if (!fromDescriptor || !toDescriptor) {
+      messageApi.warning("连线失败：端点不在画布上");
+      return;
+    }
+    let next = edge;
+    const ports = resolveEdgePorts(fromDescriptor, toDescriptor);
+    if (ports) {
+      next = { ...edge, sourcePort: ports.sourcePort, targetPort: ports.targetPort };
+    } else {
+      const reversed = resolveEdgePorts(toDescriptor, fromDescriptor);
+      if (!reversed) {
+        messageApi.warning("端口类型不兼容，连线未修改");
+        return;
+      }
+      next = { source: edge.target, sourcePort: reversed.sourcePort,
+        target: edge.source, targetPort: reversed.targetPort };
+    }
+    if (definition.edges.some((existing, at) => at !== index && sameEdge(existing, next))) {
+      messageApi.info("这条连线已经存在");
+      return;
+    }
     commit({ ...definition,
-      edges: definition.edges.map((existing, at) => at === index ? edge : existing) });
-  }, [commit, definition]);
+      edges: definition.edges.map((existing, at) => at === index ? next : existing) });
+  }, [catalog, commit, definition, messageApi]);
+
+  const alignSelected = useCallback(() => {
+    if (selectedIds.length < 2) return;
+    const anchor = definition.nodes.find((node) => node.id === selectedId);
+    if (!anchor) return;
+    commit(applyPositions(definition,
+      Object.fromEntries(selectedIds.map((id) => [id, { x: anchor.x, y: anchor.y }]))));
+  }, [commit, definition, selectedId, selectedIds]);
+
+  const exportDiagram = useCallback(() => {
+    const payload = {
+      ...definition,
+      trigger: triggerRef.current,
+      resourceReferences: definition.resourceReferences ?? [],
+      layout: { ...definition.layout, lookbackDays: backfillDays },
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)],
+      { type: "application/json" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${definition.workflowId || "workflow"}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    messageApi.success("设计图 JSON 已导出");
+  }, [backfillDays, definition, messageApi]);
+
+  const importDiagram = useCallback(async (file?: File) => {
+    if (!file) return;
+    try {
+      const parsed = repairOverlaps(parseWorkflow(JSON.parse(await file.text())));
+      triggerRef.current = parsed.trigger;
+      setDefinition(parsed);
+      historyPast.current = [];
+      historyFuture.current = [];
+      setHistoryVersion((value) => value + 1);
+      setBackfillDays(Number(parsed.layout.lookbackDays ?? 1) || 1);
+      selectNodes([]);
+      setSelectedEdgeId(null);
+      setIssues([]);
+      setDirty(true);
+      messageApi.success("设计图已导入，请检查后保存");
+    } catch (error) {
+      messageApi.error(`图导入失败: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [messageApi, selectNodes]);
 
   if (loading) return <Spin tip="加载节点描述与资源…" />;
 
@@ -414,9 +538,22 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
             onClick={undo}>撤销</Button>
           <Button size="small" data-testid="designer-redo" disabled={historyFuture.current.length === 0}
             onClick={redo}>重做</Button>
+          <Button size="small" data-testid="designer-align" disabled={selectedIds.length < 2}
+            title="把选中节点的左边缘对齐到第一个选中节点"
+            onClick={alignSelected}>左对齐</Button>
           <Button size="small" data-testid="designer-auto-layout" onClick={autoArrange}>自动布局</Button>
-          <Button size="small" data-testid="designer-fit" onClick={() => graphRef.current?.fitView?.({ when: "always" })}>适应画布</Button>
-          <Button size="small" data-testid="designer-center" onClick={() => graphRef.current?.fitCenter?.()}>居中</Button>
+          <Button size="small" data-testid="designer-export" onClick={exportDiagram}>导出图</Button>
+          <Button size="small" data-testid="designer-import" onClick={() => importRef.current?.click()}>导入图</Button>
+          <input ref={importRef} type="file" accept="application/json,.json" hidden
+            data-testid="designer-import-file"
+            onChange={(event) => {
+              void importDiagram(event.target.files?.[0]);
+              event.target.value = "";
+            }} />
+          <Button size="small" data-testid="designer-fit" title="缩放并容纳所有节点"
+            onClick={() => graphRef.current?.fitView?.({ when: "always" })}>适应画布</Button>
+          <Button size="small" data-testid="designer-center" title="保持当前缩放并把画布居中"
+            onClick={() => graphRef.current?.fitCenter?.()}>居中</Button>
           <span className="industrial-toolbar-divider" />
           <Space size={4}>
             <Button size="small" loading={busy} onClick={() => void save()}>保存</Button>
@@ -476,14 +613,12 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
             definition={definition}
             catalog={catalog}
             selectedId={selectedId}
-            onSelect={(id) => {
-              setSelectedId(id);
-              if (id) setPropertiesOpen(true);
-            }}
+            selectedIds={selectedIds}
+            onSelect={(id) => selectNodes(id ? [id] : [])}
             onDropNode={dropNode}
             onCreateEdge={createEdge}
             onPositions={(positions) => commit(applyPositions(definition, positions))}
-            onSelectIds={(ids) => { if (ids.length) setSelectedId(ids[0]); }}
+            onSelectIds={(ids) => selectNodes(ids)}
             onGraphReady={(graph: any) => { graphRef.current = graph; }}
             onSelectEdge={(id) => setSelectedEdgeId(id)}
             onDeleteNodeById={deleteNodeById}
@@ -550,8 +685,8 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
             if (selectedId) commit(setNodeConfig(definition, selectedId, config));
           }}
           onDeleteNode={() => {
-            commit(removeNode(definition, selectedId ?? ""));
-            setSelectedId(null);
+            if (selectedId) commit(removeNode(definition, selectedId));
+            selectNodes([]);
           }}
           onDeleteEdge={(index) => commit(removeEdge(definition, index))}
           onCreateEdge={(from, to) => void createEdge(from, to)}
@@ -561,10 +696,7 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
           sampleLines={selectedNode
             ? samples[String(selectedNode.config?.resourceId ?? selectedNode.config?.targetResourceId ?? "")] ?? []
             : []}
-          onSelectNode={(id) => {
-            setSelectedId(id);
-            setPropertiesOpen(true);
-          }}
+          onSelectNode={(id) => selectNodes([id])}
         />
       </Drawer>
       {triggerOpen && <TriggerEditor

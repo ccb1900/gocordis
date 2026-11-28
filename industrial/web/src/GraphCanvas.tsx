@@ -12,6 +12,7 @@ export interface GraphCanvasProps {
   definition: WorkflowDefinition;
   catalog: ReadonlyMap<string, NodeDescriptor>;
   selectedId: string | null;
+  selectedIds: string[];
   onSelect: (id: string | null) => void;
   onDropNode: (nodeTypeId: string, x: number, y: number) => void;
   onCreateEdge: (source: string, target: string) => { sourcePort: string; targetPort: string } | null;
@@ -31,6 +32,7 @@ interface Callbacks {
   onPositions: GraphCanvasProps["onPositions"];
   onSelectIds?: GraphCanvasProps["onSelectIds"];
   onSelectEdge?: GraphCanvasProps["onSelectEdge"];
+  selectedIds?: string[];
 }
 
 const nodeIdOf = (event: unknown): string | undefined => {
@@ -39,7 +41,7 @@ const nodeIdOf = (event: unknown): string | undefined => {
 };
 
 export function GraphCanvas(props: GraphCanvasProps) {
-  const { definition, catalog, selectedId,
+  const { definition, catalog, selectedId, selectedIds,
     onSelect, onDropNode, onCreateEdge, onPositions, onSelectIds, onGraphReady,
     onSelectEdge, onDeleteNodeById, onDuplicateNode, onDeleteEdgeById } = props;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -51,11 +53,15 @@ export function GraphCanvas(props: GraphCanvasProps) {
   const [menu, setMenu] = useState<{ x: number; y: number; type: "node" | "edge"; id: string } | null>(null);
   const [alignGuides, setAlignGuides] = useState<string[]>([]);
   const callbacks = useRef<Callbacks>({ onSelect, onDropNode, onCreateEdge, onPositions });
-  callbacks.current = { onSelect, onDropNode, onCreateEdge, onPositions, onSelectEdge };
+  callbacks.current = { onSelect, onDropNode, onCreateEdge, onPositions, onSelectIds, onSelectEdge };
 
+  const effectiveSelection = selectedIds.length
+    ? selectedIds
+    : selectedId ? [selectedId] : [];
   const data = useMemo(
-    () => workflowToG6(definition, catalog, selectedId),
-    [definition, catalog, selectedId]);
+    () => workflowToG6(definition, catalog, effectiveSelection),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [definition, catalog, selectedIds, selectedId]);
   const initialData = useRef(data);
   initialData.current = data;
   const allowedRef = useRef<ReadonlySet<string>>(new Set());
@@ -216,7 +222,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           </div>
         )}
         <div className="industrial-graph-hint">
-          Shift+拖拽框选 · 拖节点移动 · 端口拖拽连线 · 滚轮缩放 · 空格/中键平移
+          Shift+点击多选 · Shift+拖拽框选 · Ctrl/⌘+A 全选 · 方向键微移 · 端口拖拽连线 · 滚轮缩放 · 空格/中键平移
           <button type="button" data-testid="designer-snap" onClick={snapToGrid}>对齐到网格</button>
         </div>
       </div>

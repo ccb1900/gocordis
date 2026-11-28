@@ -85,14 +85,22 @@ test("designer guides, snapping, copy/paste, edge reconnect and deletion", async
     expect(node.y % 20).toBe(0);
   }
 
-  // Edge endpoints can be reconnected from the selected node's property panel.
+  // Reconnect shares the canvas port-type rule: an incompatible source is
+  // rejected instead of producing an edge the runtime would refuse to publish.
   const related = page.getByText(/相关连线/);
   if (!(await related.isVisible())) await page.getByTestId("toggle-properties").click();
   await expect(related).toBeVisible();
   const showAll = page.getByRole("button", { name: "显示全部连线" });
   if (await showAll.isVisible()) await showAll.click();
   await page.getByLabel("连线 0 起点节点").selectOption("store");
-  await expect.poll(async () => (await graphState(page))?.edges.some((edge) => edge.source === "store")).toBe(true);
+  // A sink cannot be the source of this edge. Whether the editor reports the
+  // incompatible port or the resulting duplicate, it must never create the
+  // invalid store→read edge or lose the original src→read edge.
+  await expect.poll(async () => {
+    const edges = (await graphState(page))?.edges ?? [];
+    return edges.some((edge: any) => edge.source === "src" && edge.target === "read") &&
+      !edges.some((edge: any) => edge.source === "store" && edge.target === "read");
+  }).toBe(true);
 
   await page.getByLabel("连线 0 起点节点")
     .locator("xpath=ancestor::tr")

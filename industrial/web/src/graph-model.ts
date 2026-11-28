@@ -59,15 +59,18 @@ export function edgeId(edge: {
 export function workflowToG6(
   definition: WorkflowDefinition,
   catalog: ReadonlyMap<string, NodeDescriptor> = new Map(),
-  selectedId?: string | null,
+  selection?: string | string[] | null,
 ): G6GraphData {
+  const selectedIds = new Set(
+    Array.isArray(selection) ? selection : selection ? [selection] : []);
   return {
     nodes: definition.nodes.map((node) => {
       const descriptor = catalog.get(node.type);
       const category = descriptor?.category ?? "General";
-      const selected = selectedId === node.id;
+      const selected = selectedIds.has(node.id);
       return {
         id: node.id,
+        states: selected ? ["__industrial_selected__"] : [],
         data: {
           label: descriptor?.name ?? node.type,
           nodeTypeId: node.type,
@@ -123,13 +126,24 @@ export const GRID_SIZE = 20;
 
 /** Nodes whose snapped positions line up expose an alignment guide. The same
  * values drive G6's snapline plugin and the browser-visible hint. */
-export function alignmentGuides(positions: Record<string, { x: number; y: number }>): string[] {
-  const values = Object.values(positions);
+export function alignmentGuides(
+  positions: Record<string, { x: number; y: number }>,
+  movedIds?: readonly string[],
+): string[] {
+  // During a drag only show references involving the moved node(s). A global
+  // list of every pair that happens to share a coordinate is misleading.
+  const relevant = movedIds?.length
+    ? new Set(movedIds)
+    : new Set(Object.keys(positions));
   const guides = new Set<string>();
-  for (let first = 0; first < values.length; first++) {
-    for (let second = first + 1; second < values.length; second++) {
-      if (values[first].x === values[second].x) guides.add(`x=${values[first].x}`);
-      if (values[first].y === values[second].y) guides.add(`y=${values[first].y}`);
+  const ids = Object.keys(positions);
+  for (let first = 0; first < ids.length; first++) {
+    for (let second = first + 1; second < ids.length; second++) {
+      if (!relevant.has(ids[first]) && !relevant.has(ids[second])) continue;
+      const a = positions[ids[first]];
+      const b = positions[ids[second]];
+      if (a.x === b.x) guides.add(`x=${a.x}`);
+      if (a.y === b.y) guides.add(`y=${a.y}`);
     }
   }
   return [...guides];
@@ -235,8 +249,7 @@ const DRAG_STATE = "__industrial_drag_target__";
 const CONNECT_STATE = "__industrial_connect_source__";
 
 const isPanGesture = (handlers: GraphBehaviorHandlers, event: GestureEvent): boolean =>
-  (handlers.isPanModifier?.() ?? false) || event.button === 1 || event.buttons === 4 ||
-  event.shiftKey === true;
+  (handlers.isPanModifier?.() ?? false) || event.button === 1 || event.buttons === 4;
 
 /** A draw.io-like hit test: ports are the small circles on the left/right
  * edges of a node. G6 reports port hits as node-scoped events, so geometry is
@@ -275,7 +288,7 @@ export function graphBehaviors(handlers: GraphBehaviorHandlers = {}): any[] {
     // relationship between the dragged node and the rest of the canvas.
     const allPositions = positionsFromG6(
       { nodes, edges: [] }, handlers.allowedIds?.() ?? new Set<string>());
-    handlers.onAlign?.(alignmentGuides(allPositions));
+    handlers.onAlign?.(alignmentGuides(allPositions, moved));
   };
   return [
     "zoom-canvas",
@@ -284,6 +297,8 @@ export function graphBehaviors(handlers: GraphBehaviorHandlers = {}): any[] {
       multiple: true,
       trigger: ["shift"],
       state: "__industrial_selected__",
+      onSelect: (states: Record<string, unknown>) =>
+        handlers.onSelectIds?.(Object.keys(states ?? {})),
     },
     {
       type: "brush-select",

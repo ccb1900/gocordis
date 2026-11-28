@@ -101,7 +101,7 @@ test("designer context menus, edge selection and sample preview work through rea
       targetType: "node", target: { id }, client: point,
     });
   }, { point: duplicatePoint, id: duplicateId });
-  await page.getByText("删除节点", { exact: true }).click();
+  await page.locator(".industrial-context-menu").getByRole("button", { name: "删除节点" }).click();
   await page.waitForFunction(() => {
     const el = document.querySelector('[data-testid="industrial-graph"]') as any;
     return el?.__industrialGraph?.getNodeData()?.length === 4;

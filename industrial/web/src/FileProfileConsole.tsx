@@ -17,6 +17,11 @@ interface ProfileRow {
   mapping: Record<string, string>; requiredFields: string[];
   directoryPattern: string; datePattern: string; flat: boolean;
   metadataRules: Array<{ from: string; pattern: string; key: string; required: boolean }>;
+  readerOptions?: {
+    extensions?: string[]; skipLines?: number; commentPrefix?: string;
+    columnMap?: Record<string, string>;
+    contentMetadataRules?: Array<{ pattern: string; key: string; required: boolean }>;
+  };
 }
 
 const rows = (raw: unknown): any[] => {
@@ -38,6 +43,11 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
   const [mapping, setMapping] = useState("");
   const [required, setRequired] = useState("");
   const [metadataText, setMetadataText] = useState("");
+  const [extensions, setExtensions] = useState("");
+  const [skipLines, setSkipLines] = useState("0");
+  const [commentPrefix, setCommentPrefix] = useState("");
+  const [columnMapText, setColumnMapText] = useState("");
+  const [contentMetadataText, setContentMetadataText] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -53,6 +63,14 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
     setRequired((value.requiredFields ?? []).join(","));
     setMetadataText((value.metadataRules ?? []).map((rule) =>
       `${rule.from}|${rule.pattern}|${rule.key}|${rule.required}`).join("\n"));
+    const reader = value.readerOptions;
+    setExtensions((reader?.extensions ?? []).join(","));
+    setSkipLines(String(reader?.skipLines ?? 0));
+    setCommentPrefix(reader?.commentPrefix ?? "");
+    setColumnMapText(Object.entries(reader?.columnMap ?? {})
+      .map(([target, source]) => `${target}=${source}`).join(","));
+    setContentMetadataText((reader?.contentMetadataRules ?? []).map((rule) =>
+      `${rule.pattern}|${rule.key}|${rule.required}`).join("\n"));
     setError(null);
   }, []);
 
@@ -81,6 +99,21 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
           return { from: parts[0].trim(), pattern,
             key: parts[2].trim(), required: parts[3]?.trim() !== "false" };
         });
+      const readerColumnMap: Record<string, string> = {};
+      for (const pair of columnMapText.split(/[,;]/)) {
+        const [target, source] = pair.split("=").map((part) => part?.trim());
+        if (target && source) readerColumnMap[target] = source;
+      }
+      const contentMetadataRules = contentMetadataText.split(/\r?\n/).map((line) => line.split("|"))
+        .filter((parts) => parts.length >= 2 && parts[0].trim() && parts[1].trim())
+        .map((parts, index) => {
+          const pattern = parts[0].trim().replace(/\(\?P</g, "(?<");
+          try { new RegExp(pattern); }
+          catch (cause) {
+            throw new Error(`内容元数据规则第 ${index + 1} 行正则无效：${cause instanceof Error ? cause.message : String(cause)}`);
+          }
+          return { pattern, key: parts[1].trim(), required: parts[2]?.trim() !== "false" };
+        });
       await ctx.hubCommand("industrial/save-file-profile", {
         id: draft.id, name: draft.name.trim(), fileNamePattern: draft.fileNamePattern,
         format: draft.format, delimiter: draft.delimiter, hasHeader: draft.hasHeader,
@@ -88,10 +121,18 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
         required: required.split(/[,;]/).map((part) => part.trim()).filter(Boolean),
         directoryPattern: draft.directoryPattern, datePattern: draft.datePattern,
         flat: draft.flat, metadataRules,
+        reader: {
+          extensions: extensions.split(/[,;]/).map((part) => part.trim()).filter(Boolean),
+          skipLines: Math.max(0, Number.parseInt(skipLines, 10) || 0),
+          commentPrefix,
+          columnMap: readerColumnMap,
+          contentMetadataRules,
+        },
       });
       setDraft(null); await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-  }, [ctx, draft, load, mapping, metadataText, required]);
+  }, [commentPrefix, columnMapText, contentMetadataText, ctx, draft, extensions, load, mapping,
+    metadataText, required, skipLines]);
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
@@ -137,6 +178,18 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
           <Input.TextArea aria-label="元数据规则" rows={3}
             placeholder="每行：filename|正则(?P&lt;value&gt;...)|字段名|required"
             value={metadataText} onChange={(e: any) => setMetadataText(e.target.value)} />
+          <Typography.Text type="secondary">文件格式（可选）：.log/.txt 等扩展名、无表头列映射、工单元数据</Typography.Text>
+          <Input aria-label="扩展名" placeholder=".log,.txt（逗号分隔）" value={extensions}
+            onChange={(e: any) => setExtensions(e.target.value)} />
+          <Input aria-label="跳过行数" placeholder="跳过文件头部行数" value={skipLines}
+            onChange={(e: any) => setSkipLines(e.target.value)} />
+          <Input aria-label="注释前缀" placeholder="注释行前缀，例如 #" value={commentPrefix}
+            onChange={(e: any) => setCommentPrefix(e.target.value)} />
+          <Input aria-label="无表头列映射" placeholder="目标字段=Column1,目标字段=Column2" value={columnMapText}
+            onChange={(e: any) => setColumnMapText(e.target.value)} />
+          <Input.TextArea aria-label="内容元数据规则" rows={2}
+            placeholder="每行：正则(?P&lt;value&gt;...)|字段名|required，从原始数据行提取工单等字段"
+            value={contentMetadataText} onChange={(e: any) => setContentMetadataText(e.target.value)} />
         </Space>}
       </Modal>
     </Space>

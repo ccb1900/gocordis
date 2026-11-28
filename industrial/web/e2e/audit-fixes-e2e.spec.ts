@@ -99,7 +99,12 @@ test("file profile round-trip accepts comma and semicolon lists and locates bad 
   await page.getByLabel("配置名称").fill("Audit UI profile");
   await page.getByLabel("字段映射").fill("reading=value,shift=night");
   await page.getByLabel("必填字段").fill("reading,shift");
-  await page.getByLabel("元数据规则").fill("filename|(?P<value>[0-9]{8})|date|true");
+  await page.getByLabel("元数据规则", { exact: true }).fill("filename|(?P<value>[0-9]{8})|date|true");
+  await page.getByLabel("扩展名").fill(".log,.txt");
+  await page.getByLabel("跳过行数").fill("1");
+  await page.getByLabel("注释前缀").fill("#");
+  await page.getByLabel("无表头列映射").fill("record_id=Column1,reading=Column2");
+  await page.getByLabel("内容元数据规则").fill("(?<value>WO-\\d+)|work_order|true");
   await page.getByRole("button", { name: "保存配置" }).click();
 
   const profile = async (name: string) => {
@@ -111,6 +116,11 @@ test("file profile round-trip accepts comma and semicolon lists and locates bad 
   expect(saved.mapping.shift).toBe("night");
   expect(saved.requiredFields).toEqual(["reading", "shift"]);
   expect(saved.metadataRules[0].pattern).toBe("(?<value>[0-9]{8})");
+  expect(saved.readerOptions.extensions).toEqual([".log", ".txt"]);
+  expect(saved.readerOptions.skipLines).toBe(1);
+  expect(saved.readerOptions.commentPrefix).toBe("#");
+  expect(saved.readerOptions.columnMap.record_id).toBe("Column1");
+  expect(saved.readerOptions.contentMetadataRules[0].key).toBe("work_order");
 
   const imported = await page.request.post("/api/command/industrial/import-file-profiles", { data: {
     csv: "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required,metadataRules\n" +

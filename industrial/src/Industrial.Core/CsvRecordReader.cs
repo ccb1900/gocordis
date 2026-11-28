@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using CsvHelper;
 using CsvHelper.Configuration;
 using Industrial.Contracts;
@@ -18,6 +20,37 @@ public sealed class CsvRecordReader : IRecordReader
 
     public int Warnings { get; private set; }
 
+    private static IReadOnlyList<(Regex Pattern, string Key, bool Required)> ContentRules(
+        IReadOnlyDictionary<string, object?> config)
+    {
+        if (!config.TryGetValue("contentMetadataRules", out var raw) || raw is null) return [];
+        IEnumerable<IReadOnlyDictionary<string, object?>> items = raw switch
+        {
+            IEnumerable<Dictionary<string, object?>> dictionaries => dictionaries,
+            IEnumerable<object?> objects => objects.OfType<IReadOnlyDictionary<string, object?>>(),
+            JsonElement element when element.ValueKind == JsonValueKind.Array =>
+                element.EnumerateArray().Select(item =>
+                {
+                    var dictionary = JsonSerializer.Deserialize<Dictionary<string, object?>>(item.GetRawText())
+                                     ?? new Dictionary<string, object?>();
+                    return (IReadOnlyDictionary<string, object?>)dictionary;
+                }).ToArray(),
+            _ => [],
+        };
+        var rules = new List<(Regex, string, bool)>();
+        foreach (var item in items)
+        {
+            var pattern = item.TryGetValue("pattern", out var p) ? p?.ToString() : null;
+            var key = item.TryGetValue("key", out var k) ? k?.ToString() : null;
+            if (string.IsNullOrWhiteSpace(pattern) || string.IsNullOrWhiteSpace(key)) continue;
+            var required = item.TryGetValue("required", out var r) &&
+                           bool.TryParse(r?.ToString(), out var parsed) && parsed;
+            try { rules.Add((new Regex(pattern, RegexOptions.IgnoreCase), key, required)); }
+            catch (ArgumentException) { /* ignore an invalid optional rule */ }
+        }
+        return rules;
+    }
+
     public async IAsyncEnumerable<RecordEnvelope> ReadAsync(
         DiscoveredFile file, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
@@ -31,6 +64,7 @@ public sealed class CsvRecordReader : IRecordReader
         var recordIdColumn = config.GetString("recordIdColumn", "record_id");
         var recordTimeColumn = config.GetString("recordTimeColumn", "record_time");
         var onBadData = config.GetString("onBadData", "drop");
+        var contentRules = ContentRules(_config);
 
         Warnings = 0;
         var csvConfig = new CsvConfiguration(CultureInfo.InvariantCulture)
@@ -45,9 +79,22 @@ public sealed class CsvRecordReader : IRecordReader
             },
         };
 
+        var skipLines = Math.Max(0, config.GetInt("skipLines", 0));
+        var commentPrefix = config.GetString("commentPrefix", string.Empty);
         await using var stream = File.OpenRead(file.FullPath);
         using var reader = new StreamReader(stream, encoding);
-        using var csv = new CsvReader(reader, csvConfig);
+        for (var skipped = 0; skipped < skipLines; skipped++) await reader.ReadLineAsync();
+        TextReader textReader = reader;
+        if (!string.IsNullOrWhiteSpace(commentPrefix))
+        {
+            var kept = new List<string>();
+            while (await reader.ReadLineAsync() is { } line)
+            {
+                if (!line.StartsWith(commentPrefix, StringComparison.Ordinal)) kept.Add(line);
+            }
+            textReader = new StringReader(string.Join('\n', kept));
+        }
+        using var csv = new CsvReader(textReader, csvConfig);
         if (!await csv.ReadAsync()) yield break;
         string[] headers;
         if (hasHeader)
@@ -78,6 +125,20 @@ public sealed class CsvRecordReader : IRecordReader
                 }
             }
 
+            var columnMap = config.GetStringMap("columnMap");
+            foreach (var (target, source) in columnMap)
+            {
+                if (values.TryGetValue(source, out var mapped)) values[target] = mapped;
+            }
+            foreach (var rule in contentRules)
+            {
+                var match = rule.Pattern.Match(csv.Parser.RawRecord);
+                var extracted = match.Success
+                    ? match.Groups["value"].Success ? match.Groups["value"].Value : match.Groups[1].Value
+                    : string.Empty;
+                if (!string.IsNullOrWhiteSpace(extracted)) values[rule.Key] = extracted;
+                else if (rule.Required) Warnings++;
+            }
             values.TryGetValue(recordIdColumn, out var recordId);
             var generatedId = recordId?.ToString();
             if (string.IsNullOrWhiteSpace(generatedId)) generatedId = $"{file.Identity.Key}#{index}";

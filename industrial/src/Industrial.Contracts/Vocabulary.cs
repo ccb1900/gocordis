@@ -188,6 +188,17 @@ public interface ICredentialVault
 /// contain machine identity or connection secrets.</summary>
 public sealed record MetadataRule(string From, string Pattern, string Key, bool Required = true);
 
+/// <summary>Config-driven parsing options. Extensions let a .log/.txt file use
+/// the same delimiter/header rules as CSV without writing a new reader plugin;
+/// columnMap renames positional columns for headerless files, and content rules
+/// extract self-describing fields such as work orders from the raw line.</summary>
+public sealed record FileReaderOptions(
+    IReadOnlyList<string>? Extensions = null,
+    int SkipLines = 0,
+    string? CommentPrefix = null,
+    IReadOnlyDictionary<string, string>? ColumnMap = null,
+    IReadOnlyList<MetadataRule>? ContentMetadataRules = null);
+
 public sealed record FileProfileDefinition(
     string Id, string Name, int Version,
     string FileNamePattern, string Format, string Delimiter,
@@ -196,7 +207,8 @@ public sealed record FileProfileDefinition(
     IReadOnlyList<string> RequiredFields,
     bool Enabled, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     string DirectoryPattern = "", string DatePattern = "", bool Flat = false,
-    IReadOnlyList<MetadataRule>? MetadataRules = null);
+    IReadOnlyList<MetadataRule>? MetadataRules = null,
+    FileReaderOptions? ReaderOptions = null);
 
 /// <summary>Binds a machine + file profile + workflow template version to the
 /// concrete resources used at runtime. A binding never stores a copied workflow

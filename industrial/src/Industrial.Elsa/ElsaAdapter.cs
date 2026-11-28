@@ -2912,6 +2912,17 @@ public static class WorkflowBinding
             config["hasHeaderRecord"] = profile.HasHeader;
             config["encoding"] = profile.Encoding;
             config["format"] = profile.Format;
+            config["skipLines"] = profile.ReaderOptions?.SkipLines ?? 0;
+            config["commentPrefix"] = profile.ReaderOptions?.CommentPrefix ?? string.Empty;
+            config["columnMap"] = profile.ReaderOptions?.ColumnMap?.ToDictionary(
+                pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)
+                ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            config["contentMetadataRules"] = (profile.ReaderOptions?.ContentMetadataRules ?? [])
+                .Where(rule => string.Equals(rule.From, "content", StringComparison.OrdinalIgnoreCase))
+                .Select(rule => new Dictionary<string, object?>
+                {
+                    ["pattern"] = rule.Pattern, ["key"] = rule.Key, ["required"] = rule.Required,
+                }).ToArray();
         }
         if (type.Contains("mapping"))
         {

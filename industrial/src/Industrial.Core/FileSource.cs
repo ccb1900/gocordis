@@ -181,8 +181,9 @@ public sealed class LocalFileSource : IFileSource
             ? value?.ToString()
             : null;
         return await ProfileFileDiscovery.FindAsync(
-            root ?? string.Empty, resource.Id, _extensions, range, profile,
-            businessDates, _quietPeriod, _afterStabilityCheck, ct);
+            root ?? string.Empty, resource.Id,
+            () => FileProfileDiscovery.ExtensionsFor(profile, _extensions),
+            range, profile, businessDates, _quietPeriod, _afterStabilityCheck, ct);
     }
 
     public ValueTask<bool> IsStableAsync(

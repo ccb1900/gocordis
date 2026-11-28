@@ -1864,12 +1864,45 @@ public sealed class IndustrialUiComponent : Component
                         node!["required"] is JsonValue requiredFlag &&
                         requiredFlag.TryGetValue<bool>(out var isRequired) ? isRequired : true))
                     .Where(rule => rule.Pattern.Length > 0 && rule.Key.Length > 0).ToArray()
-                : existing?.MetadataRules ?? []);
+                : existing?.MetadataRules ?? [],
+            ReaderOptions: ParseReaderOptions(body, existing?.ReaderOptions));
         var rules = profile.MetadataRules ?? [];
         for (var index = 0; index < rules.Count; index++)
             ValidateMetadataPattern(rules[index].Pattern,
                 $"file profile '{id}' metadata rule #{index + 1}");
         await registry.RegisterAsync(profile);
+    }
+
+    private static FileReaderOptions? ParseReaderOptions(JsonObject body, FileReaderOptions? existing)
+    {
+        if (body["reader"] is not JsonObject reader) return existing;
+        var extensions = reader["extensions"] is JsonArray array
+            ? array.Select(node => node?.GetValue<string>()?.Trim())
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value!).ToArray()
+            : existing?.Extensions;
+        var columnMap = reader["columnMap"] is JsonObject map
+            ? map.ToDictionary(pair => pair.Key,
+                pair => pair.Value?.GetValue<string>() ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+            : existing?.ColumnMap;
+        var contentRules = reader["contentMetadataRules"] is JsonArray rules
+            ? rules.Select(node => node?.AsObject())
+                .Where(node => node is not null)
+                .Select(node => new MetadataRule(
+                    "content", NormalizeRegex(Text(node, "pattern") ?? string.Empty),
+                    Text(node, "key") ?? string.Empty,
+                    node!["required"] is JsonValue flag && flag.TryGetValue<bool>(out var required) && required))
+                .Where(rule => rule.Pattern.Length > 0 && rule.Key.Length > 0).ToArray()
+            : existing?.ContentMetadataRules;
+        for (var index = 0; index < (contentRules?.Count ?? 0); index++)
+            ValidateMetadataPattern(contentRules![index].Pattern,
+                $"file profile content metadata rule #{index + 1}");
+        return new FileReaderOptions(
+            extensions,
+            reader["skipLines"] is JsonValue skip && skip.TryGetValue<int>(out var lines) ? Math.Max(0, lines) : 0,
+            Text(reader, "commentPrefix") ?? string.Empty,
+            columnMap,
+            contentRules);
     }
 
     private static BindingRequest ReadBindingRequest(JsonObject body)

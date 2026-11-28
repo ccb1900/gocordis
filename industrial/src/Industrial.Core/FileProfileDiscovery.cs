@@ -17,6 +17,18 @@ public static class FileProfileDiscovery
         ["yyyyMMdd", "yyyy-MM-dd", "yyyy/MM/dd", "yyyyMM", "yyyy", "yy", "MM", "dd"];
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>Configured extensions extend the reader broker's built-in set,
+    /// so .log/.txt can use the CSV-shaped reader without a new plugin.</summary>
+    public static IReadOnlyList<string> ExtensionsFor(
+        FileProfileDefinition? profile, Func<IReadOnlyList<string>>? brokerExtensions) =>
+        (profile?.ReaderOptions?.Extensions ?? [])
+            .Concat(brokerExtensions?.Invoke() ?? [".csv", ".xlsx"])
+            .Select(extension => extension.Trim())
+            .Where(extension => extension.Length > 0)
+            .Select(extension => extension.StartsWith('.') ? extension : "." + extension)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
     public static IReadOnlyList<DiscoveredFile> Apply(
         FileProfileDefinition? profile, IEnumerable<DiscoveredFile> files, string root)
     {

@@ -11,10 +11,10 @@
 | PR-03 | UNC/SMB 采集 | 已实现凭证会话、整工作流 lease 与 Windows E2E | 保持；`UncConnectionLease`、`SourceSessionScope`、Windows runner 证据 |
 | PR-04 | FTP/SFTP 采集 | **未实现** | 作为资源类型配置，凭证进 vault；使用成熟 FTP 库；`IFileSourceFactory` 路由；真实 FTP E2E |
 | PR-05 | 单个文件监听 | 只支持按路径按需发现，无到达触发 | Timer + 静默期轮询监听单个文件，触发现有 `industrial/trigger-event`；ledger 幂等不重复交付 |
-| PR-06 | 多种格式：有/无表头 | CSV 支持 `hasHeaderRecord`；Excel 用 `headerRow` 且不读 `HasHeader` | 统一配置驱动；`.csv/.txt/.log` 可按同一配置解析；格式向导 E2E |
-| PR-07 | 扩展名 `.log` / `.txt` | **未实现**：发现由 reader broker 的扩展名决定，默认仅 `.csv/.xlsx`（另有 JSON 插件） | 扩展名可作为 FileProfile 配置；不需要写 C#；混合格式 E2E |
-| PR-08 | 自带元数据（工单等） | 仅支持路径/文件名正则 `MetadataRule` | 支持内容首部/固定行/键值段提取；结构化配置；真实样例 E2E |
-| PR-09 | 配置简单、不写代码 | 映射是 `target=source` 原始串，元数据是原始正则；新增 reader/协议需要 C# | 结构化表格/向导；新增常见格式与协议只改配置；高级模式保留 |
+| PR-06 | 多种格式：有/无表头 | CSV 支持 `hasHeaderRecord`；Excel 用 `headerRow`；无表头现可通过 `columnMap` 映射 `ColumnN` | 统一 `.csv/.txt/.log` 同一配置；混合格式 E2E |
+| PR-07 | 扩展名 `.log` / `.txt` | 已实现：FileProfile 的 `reader.extensions` 扩展发现集合，CSV 形解析复用同一 reader，无新插件 | 混合格式端到端 E2E；界面引导文案 |
+| PR-08 | 自带元数据（工单等） | 已实现：路径/文件名规则 + `reader.contentMetadataRules` 从原始行正则提取，命名组 `value` | 固定头/键值段样例 E2E |
+| PR-09 | 配置简单、不写代码 | 部分：界面已提供扩展名、跳过行数、注释前缀、列映射、内容元数据结构化输入；映射/正则仍是文本行 | 完整引导式向导；新增协议仍只改配置 |
 | PR-10 | 80 机台 × 10 格式规模 | 已有 800 绑定、受限并发、隔离失败、CSV/Excel 导入证据 | 规模是上界不是强制笛卡尔积；支持子集、机器分组、例外、覆盖；非笛卡尔导入 E2E |
 | PR-11 | 绑定例外与覆盖 | 笛卡尔积 + 精确排除，覆盖通过独立绑定行 | 一等分组/适用范围；预览明确列出实际绑定集合；不再要求用户理解排除技巧 |
 | PR-12 | 启停语义 | 只有 binding.Enabled 对调度生效；Machine/Profile 的 Enabled 未执行 | 调度和手动运行都执行启用状态；导入校验引用存在性与唯一性 |

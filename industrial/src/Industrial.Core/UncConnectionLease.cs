@@ -320,8 +320,9 @@ public sealed class UncFileSource : IFileSource
         try
         {
             return await ProfileFileDiscovery.FindAsync(
-                root!, resource.Id, _extensions, range, profile, businessDates,
-                _quietPeriod, null, ct);
+                root!, resource.Id,
+                () => FileProfileDiscovery.ExtensionsFor(profile, _extensions),
+                range, profile, businessDates, _quietPeriod, null, ct);
         }
         finally
         {

@@ -366,6 +366,7 @@ public static class IndustrialStore
                 DirectoryPattern TEXT NOT NULL DEFAULT '', DatePattern TEXT NOT NULL DEFAULT '',
                 Flat INTEGER NOT NULL DEFAULT 0,
                 MetadataJson TEXT NOT NULL DEFAULT '[]',
+                ReaderJson TEXT NOT NULL DEFAULT '{{}}',
                 CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL);
             """);
         Execute(context, """
@@ -413,6 +414,7 @@ public static class IndustrialStore
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN DatePattern TEXT NOT NULL DEFAULT '';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN Flat INTEGER NOT NULL DEFAULT 0;");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN MetadataJson TEXT NOT NULL DEFAULT '[]';");
+        Execute(context, "ALTER TABLE FileProfiles ADD COLUMN ReaderJson TEXT NOT NULL DEFAULT '{{}}';");
         Execute(context, "CREATE INDEX IF NOT EXISTS IX_CollectionRuns_InstanceId ON CollectionRuns(InstanceId);");
         Execute(context, """
             CREATE TABLE IF NOT EXISTS CollectionRunDeliveries (

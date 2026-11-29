@@ -3,7 +3,7 @@
 This is the **only** place that records current branch/HEAD, entry commands, verified counts and known gaps. Everything under `docs/migration/` is historical migration archive except `existence-audit.md` and `completeness-ledger.md`, which are maintained as current classification; never read old branch names, SHAs or test counts from the archive as current state. `README.md` is the front door and points here.
 
 - **Branch**: `dotnet` (tracks `origin/dotnet`).
-- **Code state**: current HEAD `a3858ce09868768b8b2e74147ab94cd5982bdef4`; latest executable evidence and external bindings are for code commit `50fbf0a73233979c48dbf166f017f525a4f34e3e`. The binding-only commit after evidence does not change product code.
+- **Code state**: current HEAD will be the evidence-binding commit following `3469ffe721de9af33babcb6479f11c2261ce4cf6`; latest executable evidence and external bindings are for code commit `3469ffe721de9af33babcb6479f11c2261ce4cf6`.
 - **Engineering constitution**: `AGENTS.md` (root). Engineering manual: `docs/guide/csharp-developer-manual.md`. User manual: `docs/guide/user-manual.md`.
 
 ## Product entry
@@ -101,7 +101,7 @@ One host-owned `CapabilityCatalog` (`Gocordis.Core`) allocates a single `ICapabi
   `plugin sandbox` name (old name kept as alias).
 - **Task 04 stability/scale**: BenchmarkDotNet hot-path benchmarks plus repeated
   enable/disable ledger-stability test. Cold 10k apply after batch snapshots is
-  still O(N²)-ish (FindCycle/Reconcile per command). Re-measured at current HEAD: 3.545 ms / 241.436 ms / 32.583 s for 100/1,000/10,000 — see benchmark README.
+  still O(N²)-ish (FindCycle/Reconcile per command). Historical Task 04 benchmark numbers (not a current-HEAD claim): 3.545 ms / 241.436 ms / 32.583 s for 100/1,000/10,000 — see benchmark README.
 
 ## Known boundaries (not "done" claims)
 
@@ -137,7 +137,7 @@ One host-owned `CapabilityCatalog` (`Gocordis.Core`) allocates a single `ICapabi
 - **Final acceptance (only when the change is complete):** `bash tools/release/test-report.sh artifacts/test-report`. This is the single full gate: all .NET solutions/frontend packages, the complete browser suite, packaged/blank-environment flows, real database integrations, and the evidence-bound Windows UNC backend + browser runs. External evidence workflows are triggered only by a product commit, never by an incremental local loop.
 - The 800-fire scheduler test and real external runner jobs are deliberately excluded from the incremental loop because they are slow; the final report includes them.
 
-**UI interaction audit:** `docs/ui-interaction-audit.md` is the current page-by-page keep/merge/delete/redesign list, including deferred items. Implemented: machine groups and group filtering, explicit-combination relation matrix, one-binding editing, cross-object navigation, file-profile trial parsing, and failed-node highlighting/locate in the designer. Remaining deferred items are enumerated in that document; do not treat them as complete. The final gate at `50fbf0a7` passed all 16 suites (1110 tests passed, 7 skipped, 0 failed suites); `artifacts/test-report/report.json` binds the real SQL Server, MySQL, Windows UNC, browser UNC and multi-target E2E evidence to that same commit.
+**UI interaction audit:** `docs/ui-interaction-audit.md` is the current page-by-page keep/merge/delete/redesign list, including deferred items. Implemented: machine groups and group filtering, explicit-combination relation matrix, one-binding editing, cross-object navigation, file-profile trial parsing, and failed-node highlighting/locate in the designer. Remaining deferred items are enumerated in that document; do not treat them as complete. The final gate at `3469ffe7` passed all 16 suites (1111 tests passed, 7 skipped, 0 failed suites); `artifacts/test-report/report.json` binds the real SQL Server, MySQL, Windows UNC, browser UNC and multi-target E2E evidence to that same commit.
 
 **Test artifact policy:** `artifacts/test-report/` and `industrial/web/test-results/` are retained as failure diagnostics; npm/NuGet caches are retained intentionally for speed. Killed/failed test processes can leave temp roots behind. `tools/release/cleanup-test-artifacts.sh --stale` reaps only those temp dirs older than one day (wired into `test-report.sh` and `fast-check.sh`); `--all` performs a full sweep. SharedAssemblyRegistryTests and ProductionRootTests now dispose their temp roots explicitly.
 

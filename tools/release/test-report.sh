@@ -333,6 +333,8 @@ for item in report["acceptance"]:
         item["status"], item["evidence"] = browser_gate([
             ("e2e/ux-audit.spec.ts", "relation matrix expresses non-Cartesian bindings through the UI"),
             ("e2e/ux-audit.spec.ts", "file profile trial run parses a real sample with the production reader"),
+            ("e2e/ux-audit.spec.ts", "FTP resource form configures encryption and a safe default port"),
+            ("e2e/ux-audit.spec.ts", "a single binding can be edited without changing its neighbours"),
             ("e2e/designer-selection.spec.ts", "designer supports real multi-selection, group edit and diagram JSON round-trip"),
         ])
 expected_non_passed = {"Windows UNC/SMB execution on this macOS host"}

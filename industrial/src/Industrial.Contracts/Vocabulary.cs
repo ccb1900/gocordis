@@ -251,6 +251,17 @@ public interface ICollectionBindingRegistry
         IReadOnlyList<string> targetResourceIds, string triggerKind = "manual",
         string? cron = null, IReadOnlyDictionary<string, object?>? parameters = null,
         IReadOnlyList<string>? exclusions = null, CancellationToken ct = default);
+    /// <summary>Explicit machine/file pairs: the real non-Cartesian relation set.</summary>
+    ValueTask<BindingPreview> PreviewCombinationsAsync(
+        IReadOnlyList<(string MachineId, string FileProfileId)> combinations,
+        string workflowId, int workflowVersion, string sourceResourcePattern,
+        IReadOnlyList<string> targetResourceIds, CancellationToken ct = default);
+    ValueTask<BindingPreview> CreateCombinationsAsync(
+        IReadOnlyList<(string MachineId, string FileProfileId)> combinations,
+        string workflowId, int workflowVersion, string sourceResourcePattern,
+        IReadOnlyList<string> targetResourceIds, string triggerKind = "manual",
+        string? cron = null, IReadOnlyDictionary<string, object?>? parameters = null,
+        CancellationToken ct = default);
     ValueTask<bool> RemoveAsync(string id, CancellationToken ct = default);
 }
 

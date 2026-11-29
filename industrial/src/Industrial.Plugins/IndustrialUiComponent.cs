@@ -761,6 +761,24 @@ public sealed class IndustrialUiComponent : Component
                 }, owner);
                 api.RegisterCommand("industrial/create-bindings", payload =>
                     new ValueTask(CreateBindingsAsync(payload, bindings).AsTask()), owner);
+                api.RegisterCommand("industrial/preview-combinations", payload =>
+                {
+                    var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
+                    var requestId = ReadRequestId(body);
+                    var request = ReadBindingRequest(body);
+                    ValidateTrigger(request.TriggerKind, request.Cron, RequestTimezone(body, request), "preview-combinations");
+                    var preview = bindings.PreviewCombinationsAsync(ReadCombinations(body),
+                        request.WorkflowId, request.WorkflowVersion, request.SourceResourcePattern,
+                        request.TargetResourceIds).GetAwaiter().GetResult();
+                    PublishPreview(api, owner, requestId, BindingPreviewReport(preview));
+                    _lastBindingPreview = BindingPreviewReport(preview);
+                    return ValueTask.CompletedTask;
+                }, owner);
+                api.RegisterCommand("industrial/create-combinations", payload =>
+                    new ValueTask(CreateCombinationsAsync(payload, bindings).AsTask()), owner);
+                api.RegisterCommand("industrial/save-binding", payload =>
+                    new ValueTask(SaveBindingAsync(payload, bindings, workflows, resources,
+                        fileProfiles, machines).AsTask()), owner);
                 return ValueTask.CompletedTask;
             },
             () => { api.UnregisterAll(owner); return ValueTask.CompletedTask; });
@@ -2062,6 +2080,100 @@ public sealed class IndustrialUiComponent : Component
             request.WorkflowId, request.WorkflowVersion, request.SourceResourcePattern,
             request.TargetResourceIds, request.TriggerKind, request.Cron, request.Parameters,
             request.Exclusions);
+    }
+
+    private static IReadOnlyList<(string MachineId, string FileProfileId)> ReadCombinations(JsonObject body)
+    {
+        if (body["combinations"] is not JsonArray array || array.Count == 0)
+            throw new InvalidOperationException("combinations are required; select explicit machine/file pairs");
+        var result = new List<(string, string)>();
+        foreach (var node in array)
+        {
+            string? machine = null;
+            string? profile = null;
+            if (node is JsonObject pair)
+            {
+                machine = Text(pair, "machineId");
+                profile = Text(pair, "fileProfileId");
+            }
+            else
+            {
+                var parts = (node?.GetValue<string>() ?? string.Empty).Split(':');
+                if (parts.Length == 2) { machine = parts[0].Trim(); profile = parts[1].Trim(); }
+            }
+            if (string.IsNullOrWhiteSpace(machine) || string.IsNullOrWhiteSpace(profile))
+                throw new InvalidOperationException("each combination needs machineId and fileProfileId");
+            result.Add((machine, profile));
+        }
+        return result.Distinct().ToArray();
+    }
+
+    private static async ValueTask CreateCombinationsAsync(
+        JsonNode? payload, ICollectionBindingRegistry bindings)
+    {
+        var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
+        var request = ReadBindingRequest(body);
+        ValidateTrigger(request.TriggerKind, request.Cron, RequestTimezone(body, request), "create-combinations");
+        await bindings.CreateCombinationsAsync(ReadCombinations(body), request.WorkflowId,
+            request.WorkflowVersion, request.SourceResourcePattern, request.TargetResourceIds,
+            request.TriggerKind, request.Cron, request.Parameters);
+    }
+
+    private static async ValueTask SaveBindingAsync(
+        JsonNode? payload, ICollectionBindingRegistry bindings, IWorkflowRegistry workflows,
+        IResourceRegistry resources, IFileProfileRegistry profiles, IMachineRegistry machines)
+    {
+        var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
+        var id = Text(body, "id") ?? throw new InvalidOperationException("binding id is required");
+        var existing = await bindings.GetAsync(id)
+                       ?? throw new InvalidOperationException($"binding '{id}' not found");
+        var workflowId = Text(body, "workflowId") ?? existing.WorkflowId;
+        var version = body["workflowVersion"] is JsonValue v && v.TryGetValue<int>(out var parsedVersion)
+            ? parsedVersion : existing.WorkflowVersion;
+        var machineId = Text(body, "machineId") ?? existing.MachineId;
+        var profileId = Text(body, "fileProfileId") ?? existing.FileProfileId;
+        var sourceResourceId = Text(body, "sourceResourceId") ?? existing.SourceResourceId;
+        var targets = body["targetResourceIds"] is JsonArray targetArray
+            ? targetArray.Select(node => node?.GetValue<string>() ?? string.Empty)
+                .Where(value => value.Length > 0).ToArray()
+            : existing.TargetResourceIds;
+        var triggerKind = Text(body, "triggerKind") ?? existing.Trigger.Kind;
+        var cron = body.ContainsKey("cron") ? Text(body, "cron") : existing.Trigger.Cron;
+        var timezone = RequestTimezone(body, ReadBindingRequest(body));
+        ValidateTrigger(triggerKind, cron, timezone, "save-binding");
+        var parameters = body["parameters"] is JsonObject map
+            ? JsonSerializer.Deserialize<Dictionary<string, object?>>(map.ToJsonString()) ?? []
+            : existing.Parameters ?? new Dictionary<string, object?>();
+        if (await workflows.GetPublishedVersionAsync(workflowId, version) is null)
+            throw new InvalidOperationException($"workflow {workflowId}:v{version} is not published");
+        if (await machines.GetAsync(machineId) is null)
+            throw new InvalidOperationException($"machine {machineId} does not exist");
+        if (await profiles.GetAsync(profileId) is null)
+            throw new InvalidOperationException($"file profile {profileId} does not exist");
+        if (await resources.GetAsync(sourceResourceId) is null)
+            throw new InvalidOperationException($"source resource {sourceResourceId} does not exist");
+        var allResources = (await resources.ListAsync()).Select(resource => resource.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var target in targets.Where(target => !allResources.Contains(target)))
+            throw new InvalidOperationException($"target resource {target} does not exist");
+        var triggerConfig = existing.Trigger.Config is null
+            ? new Dictionary<string, object?>()
+            : new Dictionary<string, object?>(existing.Trigger.Config);
+        if (!string.IsNullOrWhiteSpace(timezone)) triggerConfig["timezone"] = timezone;
+        var triggerEvent = body.ContainsKey("eventName") ? Text(body, "eventName") : existing.Trigger.EventName;
+        await bindings.RegisterAsync(existing with
+        {
+            Name = Text(body, "name") ?? existing.Name,
+            WorkflowId = workflowId, WorkflowVersion = version,
+            MachineId = machineId, FileProfileId = profileId,
+            SourceResourceId = sourceResourceId, TargetResourceIds = targets,
+            Trigger = new TriggerDefinition(triggerKind, cron, triggerEvent, triggerConfig),
+            Parameters = parameters,
+            Enabled = body["enabled"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled)
+                ? enabled : existing.Enabled,
+            CreatedAt = existing.CreatedAt,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        });
     }
 
     private static async ValueTask DeleteCredentialAsync(

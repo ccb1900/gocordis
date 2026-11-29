@@ -1,7 +1,7 @@
 // Bulk collection binding console. 80 machines x 10 file profiles creates 800
 // binding rows, never 800 workflow definitions.
 
-import { Alert, Button, Input, InputNumber, Select, Space, Table, Typography } from "./facade-antd";
+import { Alert, Button, Input, InputNumber, Modal, Select, Space, Table, Typography } from "./facade-antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { unwrapData } from "./dto";
 
@@ -27,6 +27,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [machines, setMachines] = useState<any[]>([]);
   const [profiles, setProfiles] = useState<any[]>([]);
   const [workflows, setWorkflows] = useState<any[]>([]);
+  const [resourceOptions, setResourceOptions] = useState<any[]>([]);
   const [machineIds, setMachineIds] = useState<string[]>([]);
   const [profileIds, setProfileIds] = useState<string[]>([]);
   const [workflowId, setWorkflowId] = useState<string | undefined>();
@@ -51,6 +52,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [importReport, setImportReport] = useState<any>(null);
   const [upgradeVersion, setUpgradeVersion] = useState(1);
   const [filter, setFilter] = useState("");
+  const [editingBinding, setEditingBinding] = useState<any>(null);
+  const [bindingParamsText, setBindingParamsText] = useState("");
   const [groupFilter, setGroupFilter] = useState("");
   const [copyFrom, setCopyFrom] = useState<string | undefined>();
   const [copyTo, setCopyTo] = useState<string | undefined>();
@@ -66,6 +69,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         current.filter((id) => loadedMachines.some((machine) => machine.id === id)));
       setProfiles(rows(await ctx.hubQuery("industrial/file-profiles")));
       setWorkflows(rows(await ctx.hubQuery("industrial/workflows")));
+      setResourceOptions(rows(await ctx.hubQuery("industrial/resources")));
       try { setStatus(await ctx.hubQuery("industrial/binding-status")); } catch { /* diagnostics only */ }
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }, [block?.query, ctx]);
@@ -122,6 +126,42 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const newRequestId = () => typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID() : `r-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
+  const openBinding = useCallback((row: any) => {
+    setEditingBinding({ ...row });
+    setBindingParamsText(Object.entries(row.parameters ?? {})
+      .map(([key, value]) => `${key}=${value}`).join(";"));
+    setError(null);
+  }, []);
+
+  const saveBinding = useCallback(async () => {
+    if (!editingBinding) return;
+    setBusy(true); setError(null);
+    try {
+      await ctx.hubCommand("industrial/save-binding", {
+        id: editingBinding.id,
+        name: editingBinding.name,
+        workflowId: editingBinding.workflowId,
+        workflowVersion: Number(editingBinding.workflowVersion) || 1,
+        machineId: editingBinding.machineId,
+        fileProfileId: editingBinding.fileProfileId,
+        sourceResourceId: editingBinding.sourceResourceId,
+        targetResourceIds: editingBinding.targetResourceIds ?? [],
+        triggerKind: editingBinding.trigger?.kind ?? "manual",
+        cron: editingBinding.trigger?.cron ?? null,
+        eventName: editingBinding.trigger?.eventName ?? null,
+        timezone: editingBinding.trigger?.config?.timezone ?? null,
+        parameters: Object.fromEntries(bindingParamsText.split(";").map((pair) => pair.split("="))
+          .filter((parts) => parts.length === 2 && parts[0].trim() && parts[1].trim())
+          .map((parts) => [parts[0].trim(), parts[1].trim()])),
+        enabled: editingBinding.enabled,
+      });
+      setEditingBinding(null);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally { setBusy(false); }
+  }, [bindingParamsText, ctx, editingBinding, load]);
+
   const validateSchedule = () => {
     if (triggerKind !== "schedule") return null;
     const fields = cron.trim().split(/\s+/).filter(Boolean);
@@ -143,13 +183,19 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       .filter((parts) => parts.length === 2 && parts[0].trim() && parts[1].trim())
       .map((parts) => [parts[0].trim(), parts[1].trim()])),
     exclusions: exclusions.split(/[,\n;]/).map((item: string) => item.trim()).filter(Boolean),
-  }), [cron, exclusions, machineIds, profileIds, runParameters, sourcePattern, targetIds, timezone, triggerKind, version, workflowId]);
+    // Explicit relation set: only checked matrix cells become bindings.
+    combinations: [...selectedRelations].map((value) => {
+      const [machineId, fileProfileId] = value.split(":");
+      return { machineId, fileProfileId };
+    }),
+  }), [cron, exclusions, machineIds, profileIds, runParameters, selectedRelations,
+    sourcePattern, targetIds, timezone, triggerKind, version, workflowId]);
 
   const serverPreview = useCallback(async (payload: Record<string, unknown>) => {
     // The command returns no HTTP body; its per-request query carries the
     // report back. A concurrent tab cannot overwrite this caller's result.
     const requestId = newRequestId();
-    await ctx.hubCommand("industrial/preview-bindings", { ...payload, requestId });
+    await ctx.hubCommand("industrial/preview-combinations", { ...payload, requestId });
     const report = await ctx.hubQuery(`industrial/preview-result/${requestId}`) as any;
     setBindingPreviewReport(report);
     return report;
@@ -174,7 +220,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         setError("当前关系矩阵为空，请先勾选至少一个有效的设备/格式组合");
         return;
       }
-      await ctx.hubCommand("industrial/create-bindings", payload);
+      await ctx.hubCommand("industrial/create-combinations", payload);
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
@@ -332,7 +378,32 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
       <Typography.Title level={4} style={{ margin: 0 }}>采集任务绑定</Typography.Title>
       {error && <Alert type="error" showIcon message={error} />}
-      <Typography.Title level={5} style={{ margin: 0 }}>1. 选择设备与格式关系</Typography.Title>
+      <Typography.Title level={5} style={{ margin: 0 }}>1. 选择采集配置</Typography.Title>
+      <Space wrap>
+        <Select aria-label="选择工作流" placeholder="选择已发布工作流" value={workflowId || undefined}
+          style={{ minWidth: 240 }}
+          onChange={(id: string) => {
+            setWorkflowId(id);
+            const selected = workflows.find((row) => row.workflowId === id);
+            if (selected) setVersion(Number(selected.version) || 1);
+          }}
+          options={workflows.map((row) => ({
+            value: row.workflowId, label: `${row.name} (v${row.version})`,
+          }))} />
+        <Select aria-label="选择机台" mode="multiple" allowClear placeholder="选择机台"
+          value={machineIds} style={{ minWidth: 260 }}
+          onChange={(ids: string[]) => setMachineIds(ids)}
+          options={machines.map((machine) => ({ value: machine.id, label: machine.name }))} />
+        <Select aria-label="选择文件格式" mode="multiple" allowClear placeholder="选择文件格式"
+          value={profileIds} style={{ minWidth: 260 }}
+          onChange={(ids: string[]) => setProfileIds(ids)}
+          options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))} />
+      </Space>
+      <Typography.Text type="secondary">
+        影响范围：工作流 {workflowId || "未选择"} 当前被 {bindings.filter((row) => row.workflowId === workflowId).length} 条绑定引用；
+        文件格式 {profileIds.length ? profileIds.join(", ") : "未选择"} 当前被 {bindings.filter((row) => profileIds.includes(row.fileProfileId)).length} 条绑定使用。
+      </Typography.Text>
+      <Typography.Title level={5} style={{ margin: 0 }}>2. 设备 × 格式关系（显式组合）</Typography.Title>
       <Typography.Text type="secondary">
         勾选表示“该设备使用该格式”并生成一条绑定；取消勾选等同于例外规则。关系会同步到下方例外字段，复用现有批量创建逻辑。
       </Typography.Text>
@@ -385,7 +456,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           </tbody>
         </table>
       </div>
-      <Typography.Title level={5} style={{ margin: 0 }}>2. 采集流程与参数</Typography.Title>
+      <Typography.Title level={5} style={{ margin: 0 }}>3. 采集流程与参数</Typography.Title>
       <details open>
         <summary>高级：直接编辑工作流 ID、模板版本、来源资源模板等字段</summary>
       <Space wrap>
@@ -422,7 +493,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           onChange={(e: any) => setExclusions(e.target.value)} />
       </Space>
       </details>
-      <Typography.Title level={5} style={{ margin: 0 }}>3. 预览并创建</Typography.Title>
+      <Typography.Title level={5} style={{ margin: 0 }}>4. 预览并创建</Typography.Title>
       <Space wrap>
         <Button size="small" onClick={() => setMachineIds(machines.map((item) => item.id))}>全选机台</Button>
         <Button size="small" onClick={() => setProfileIds(profiles.map((item) => item.id))}>全选文件配置</Button>
@@ -519,7 +590,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       <Input.TextArea aria-label="配置包" rows={5} value={packageText}
         placeholder="导出后可跨环境导入；资源 ID 需自行映射" onChange={(e: any) => setPackageText(e.target.value)} />
       </details>
-      <Typography.Title level={5} style={{ margin: 0 }}>4. 已建立的采集配置</Typography.Title>
+      <Typography.Title level={5} style={{ margin: 0 }}>5. 已建立的采集配置</Typography.Title>
       <Typography.Text type="secondary">
         全局诊断：最近 {status?.runs?.length ?? 0} 次运行，
         失败交付 {(status?.deliveries ?? []).filter((delivery: any) =>
@@ -548,6 +619,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
             </span> },
           { title: "状态", dataIndex: "enabled", render: (value: boolean, row: any) =>
             <Space>
+              <Button size="small" onClick={() => openBinding(row)}>编辑</Button>
               <Button size="small" onClick={() => void setEnabled(row, !row.enabled)}>
                 {row.enabled ? "暂停" : "恢复"}
               </Button>
@@ -578,6 +650,46 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
             </Typography.Text>;
           } },
         ]} />
+      <Modal open={editingBinding !== null} title="编辑采集绑定"
+        okText="保存绑定" cancelText="取消" onCancel={() => setEditingBinding(null)}
+        onOk={() => void saveBinding()} width={720} confirmLoading={busy}>
+        {editingBinding && <Space direction="vertical" style={{ width: "100%" }}>
+          <Input aria-label="绑定名称" value={editingBinding.name ?? ""}
+            onChange={(e: any) => setEditingBinding({ ...editingBinding, name: e.target.value })} />
+          <Select aria-label="编辑工作流" value={editingBinding.workflowId || undefined}
+            onChange={(id: string) => setEditingBinding({ ...editingBinding, workflowId: id })}
+            options={workflows.map((row) => ({ value: row.workflowId, label: `${row.name} (v${row.version})` }))} />
+          <InputNumber aria-label="编辑工作流版本" min={1}
+            value={Number(editingBinding.workflowVersion) || 1}
+            onChange={(value: number | null) => setEditingBinding({ ...editingBinding,
+              workflowVersion: Number(value) || 1 })} />
+          <Select aria-label="编辑机台" value={editingBinding.machineId || undefined}
+            options={machines.map((machine) => ({ value: machine.id, label: machine.name }))}
+            onChange={(id: string) => setEditingBinding({ ...editingBinding, machineId: id })} />
+          <Select aria-label="编辑文件格式" value={editingBinding.fileProfileId || undefined}
+            options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
+            onChange={(id: string) => setEditingBinding({ ...editingBinding, fileProfileId: id })} />
+          <Select aria-label="编辑来源资源" value={editingBinding.sourceResourceId || undefined}
+            options={resourceOptions.map((resource: any) => ({ value: resource.id, label: resource.name }))}
+            onChange={(id: string) => setEditingBinding({ ...editingBinding, sourceResourceId: id })} />
+          <Select aria-label="编辑目标资源" mode="multiple"
+            value={editingBinding.targetResourceIds ?? []}
+            options={resourceOptions.map((resource: any) => ({ value: resource.id, label: resource.name }))}
+            onChange={(ids: string[]) => setEditingBinding({ ...editingBinding, targetResourceIds: ids })} />
+          <Select aria-label="编辑触发策略" value={editingBinding.trigger?.kind ?? "manual"}
+            onChange={(kind: string) => setEditingBinding({ ...editingBinding,
+              trigger: { ...editingBinding.trigger, kind } })}
+            options={[
+              { value: "manual", label: "手动" }, { value: "schedule", label: "定时" },
+              { value: "event", label: "事件" }, { value: "file", label: "监听文件" },
+            ]} />
+          <Input aria-label="编辑 Cron" value={editingBinding.trigger?.cron ?? ""}
+            placeholder="定时策略的 cron" onChange={(e: any) => setEditingBinding({ ...editingBinding,
+              trigger: { ...editingBinding.trigger, cron: e.target.value || null } })} />
+          <Input aria-label="编辑运行参数" value={bindingParamsText}
+            placeholder="key=value;key2=value2" onChange={(e: any) => setBindingParamsText(e.target.value)} />
+        </Space>}
+      </Modal>
     </Space>
   );
 }

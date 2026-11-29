@@ -145,11 +145,48 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
         return rows.Select(ToDefinition).ToArray();
     }
 
-    public async ValueTask<BindingPreview> PreviewBulkAsync(
+    public ValueTask<BindingPreview> PreviewBulkAsync(
         IReadOnlyList<string> machineIds, IReadOnlyList<string> fileProfileIds,
         string workflowId, int workflowVersion, string sourceResourcePattern,
         IReadOnlyList<string> targetResourceIds, IReadOnlyList<string>? exclusions = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        PreviewPairsAsync(machineIds, fileProfileIds,
+            Expand(machineIds, fileProfileIds, exclusions), workflowId, workflowVersion,
+            sourceResourcePattern, targetResourceIds, ct);
+
+    public ValueTask<BindingPreview> CreateBulkAsync(
+        IReadOnlyList<string> machineIds, IReadOnlyList<string> fileProfileIds,
+        string workflowId, int workflowVersion, string sourceResourcePattern,
+        IReadOnlyList<string> targetResourceIds, string triggerKind = "manual",
+        string? cron = null, IReadOnlyDictionary<string, object?>? parameters = null,
+        IReadOnlyList<string>? exclusions = null, CancellationToken ct = default) =>
+        CreatePairsAsync(Expand(machineIds, fileProfileIds, exclusions), workflowId,
+            workflowVersion, sourceResourcePattern, targetResourceIds, triggerKind,
+            cron, parameters, ct);
+
+    public ValueTask<BindingPreview> PreviewCombinationsAsync(
+        IReadOnlyList<(string MachineId, string FileProfileId)> combinations,
+        string workflowId, int workflowVersion, string sourceResourcePattern,
+        IReadOnlyList<string> targetResourceIds, CancellationToken ct = default) =>
+        PreviewPairsAsync(combinations.Select(pair => pair.MachineId).Distinct().ToArray(),
+            combinations.Select(pair => pair.FileProfileId).Distinct().ToArray(),
+            DistinctPairs(combinations), workflowId, workflowVersion,
+            sourceResourcePattern, targetResourceIds, ct);
+
+    public ValueTask<BindingPreview> CreateCombinationsAsync(
+        IReadOnlyList<(string MachineId, string FileProfileId)> combinations,
+        string workflowId, int workflowVersion, string sourceResourcePattern,
+        IReadOnlyList<string> targetResourceIds, string triggerKind = "manual",
+        string? cron = null, IReadOnlyDictionary<string, object?>? parameters = null,
+        CancellationToken ct = default) =>
+        CreatePairsAsync(DistinctPairs(combinations), workflowId, workflowVersion,
+            sourceResourcePattern, targetResourceIds, triggerKind, cron, parameters, ct);
+
+    private async ValueTask<BindingPreview> PreviewPairsAsync(
+        IReadOnlyList<string> machineIds, IReadOnlyList<string> fileProfileIds,
+        IReadOnlyList<(string Machine, string Profile)> pairs,
+        string workflowId, int workflowVersion, string sourceResourcePattern,
+        IReadOnlyList<string> targetResourceIds, CancellationToken ct)
     {
         await using var context = db();
         var errors = new List<string>();
@@ -169,9 +206,7 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
             errors.Add($"file profile {profile} does not exist");
         var missing = new HashSet<string>(StringComparer.Ordinal);
         foreach (var target in targetResourceIds)
-        {
             if (!existingResources.Contains(target)) missing.Add(target);
-        }
         foreach (var machine in machineIds)
         {
             var source = sourceResourcePattern.Replace("{machine}", machine, StringComparison.Ordinal);
@@ -182,39 +217,28 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
             .Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
         var conflicts = new List<string>();
         var creatable = 0;
-        foreach (var machine in machineIds)
+        foreach (var (machine, profile) in pairs)
         {
             var source = sourceResourcePattern.Replace("{machine}", machine, StringComparison.Ordinal);
-            var machineReady = existingMachines.Contains(machine) && existingResources.Contains(source);
-            foreach (var profile in fileProfileIds)
-            {
-                if (IsExcluded(machine, profile, exclusions)) continue;
-                var id = BindingId(workflowId, workflowVersion, machine, profile);
-                if (existingIds.Contains(id))
-                {
-                    conflicts.Add(id);
-                    continue;
-                }
-                // Only pairs that CreateBulkAsync can actually insert count as
-                // creatable. Global errors and missing resources are reported
-                // separately; subtracting them from pair counts was wrong.
-                if (published && machineReady && existingProfiles.Contains(profile)) creatable++;
-            }
+            var id = BindingId(workflowId, workflowVersion, machine, profile);
+            if (existingIds.Contains(id)) { conflicts.Add(id); continue; }
+            if (published && existingMachines.Contains(machine) && existingResources.Contains(source) &&
+                existingProfiles.Contains(profile)) creatable++;
         }
-        var total = machineIds.Sum(machine => fileProfileIds.Count(
-            profile => !IsExcluded(machine, profile, exclusions)));
-        return new BindingPreview(total, creatable, conflicts, missing.OrderBy(id => id, StringComparer.Ordinal).ToArray(), errors);
+        return new BindingPreview(pairs.Count, creatable, conflicts,
+            missing.OrderBy(id => id, StringComparer.Ordinal).ToArray(), errors);
     }
 
-    public async ValueTask<BindingPreview> CreateBulkAsync(
-        IReadOnlyList<string> machineIds, IReadOnlyList<string> fileProfileIds,
+    private async ValueTask<BindingPreview> CreatePairsAsync(
+        IReadOnlyList<(string Machine, string Profile)> pairs,
         string workflowId, int workflowVersion, string sourceResourcePattern,
-        IReadOnlyList<string> targetResourceIds, string triggerKind = "manual",
-        string? cron = null, IReadOnlyDictionary<string, object?>? parameters = null,
-        IReadOnlyList<string>? exclusions = null, CancellationToken ct = default)
+        IReadOnlyList<string> targetResourceIds, string triggerKind, string? cron,
+        IReadOnlyDictionary<string, object?>? parameters, CancellationToken ct)
     {
-        var preview = await PreviewBulkAsync(machineIds, fileProfileIds, workflowId, workflowVersion,
-            sourceResourcePattern, targetResourceIds, exclusions, ct);
+        var preview = await PreviewPairsAsync(
+            pairs.Select(pair => pair.Machine).Distinct().ToArray(),
+            pairs.Select(pair => pair.Profile).Distinct().ToArray(),
+            pairs, workflowId, workflowVersion, sourceResourcePattern, targetResourceIds, ct);
         if (preview.Errors.Count > 0 || preview.MissingResources.Count > 0)
             return preview with { Created = 0 };
         await using var context = db();
@@ -224,14 +248,9 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
             new TriggerDefinition(triggerKind, cron, null, new Dictionary<string, object?>()), Json);
         var targets = JsonSerializer.Serialize(targetResourceIds, Json);
         var parametersJson = JsonSerializer.Serialize(parameters ?? new Dictionary<string, object?>(), Json);
-        foreach (var machine in machineIds)
-        foreach (var profile in fileProfileIds)
+        foreach (var (machine, profile) in pairs)
         {
-            if (IsExcluded(machine, profile, exclusions)) continue;
             var now = DateTimeOffset.UtcNow.ToString("O");
-            // INSERT OR IGNORE inside one transaction: a concurrent creator
-            // cannot overwrite our row, and neither creator can double-count
-            // the same binding.
             created += await context.Database.ExecuteSqlRawAsync(
                 """
                 INSERT OR IGNORE INTO CollectionBindings
@@ -247,6 +266,16 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
         await tx.CommitAsync(ct);
         return preview with { Created = created };
     }
+
+    private static IReadOnlyList<(string Machine, string Profile)> Expand(
+        IReadOnlyList<string> machineIds, IReadOnlyList<string> fileProfileIds,
+        IReadOnlyList<string>? exclusions) => DistinctPairs(
+            machineIds.SelectMany(machine => fileProfileIds.Select(profile => (machine, profile)))
+                .Where(pair => !IsExcluded(pair.machine, pair.profile, exclusions)));
+
+    private static IReadOnlyList<(string Machine, string Profile)> DistinctPairs(
+        IEnumerable<(string Machine, string Profile)> pairs) =>
+        pairs.Distinct().ToArray();
 
     public async ValueTask<bool> RemoveAsync(string id, CancellationToken ct = default)
     {

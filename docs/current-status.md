@@ -159,6 +159,8 @@ One host-owned `CapabilityCatalog` (`Gocordis.Core`) allocates a single `ICapabi
 
 **Test artifact policy:** `artifacts/test-report/` and `industrial/web/test-results/` are retained as failure diagnostics; npm/NuGet caches are retained intentionally for speed. Killed/failed test processes can leave temp roots behind. `tools/release/cleanup-test-artifacts.sh --stale` reaps only those temp dirs older than one day (wired into `test-report.sh` and `fast-check.sh`); `--all` performs a full sweep. SharedAssemblyRegistryTests and ProductionRootTests now dispose their temp roots explicitly.
 
+**Collection binding model (C target):** kept the existing `CollectionBinding` as the single machine×profile×workflow-version relation entity. Added explicit combination preview/create APIs and commands, selection-based workflow/machine/profile pickers in `BindingConsole`, per-binding edit dialog, impact counts, and upgrade tests covering non-Cartesian pairs, per-binding parameter overrides, mixed workflow versions, local edits and restart persistence. Existing cartesian bulk flow and CSV import remain as compatibility paths.
+
 ## Doc layers
 
 0. **Industrial product requirements (current baseline)**: `docs/product-requirements.md`. It is the acceptance source for Windows-first deployment, sources/formats, 80×10 non-Cartesian scale, yesterday business date with maintenance/late-file semantics, and draw.io-level designer interaction.

@@ -116,3 +116,59 @@ test("FTP resource form configures encryption and a safe default port", async ({
   const resource = rows.find((row: { id: string }) => row.id === id);
   expect(resource.config.port).toBe("990");
 });
+
+test("a single binding can be edited without changing its neighbours", async ({ page }) => {
+  const runId = Date.now().toString(36);
+  const workflowId = `binding-edit-${runId}`;
+  const profileId = `edit-profile-${runId}`;
+  const source = `edit-source-${runId}`;
+  const target = `edit-target-${runId}`;
+  const template = {
+    workflowId, name: "Binding edit template", version: 1,
+    nodes: [{ id: "src", type: "industrial.filesystem.local",
+      config: { resourceId: source }, x: 80, y: 120 }], edges: [],
+    trigger: { kind: "manual", cron: null, eventName: null, config: {} },
+    resourceReferences: [source], layout: {},
+  };
+  for (const resource of [
+    { id: source, type: "filesystem.local", config: { root: "/tmp" } },
+    { id: target, type: "sqlite", config: { database: `/tmp/${target}.db` } },
+  ]) {
+    expect((await page.request.post("/api/command/industrial/save-resource", { data: {
+      ...resource, name: resource.id, provider: "local", enabled: true,
+    } })).ok()).toBe(true);
+  }
+  expect((await page.request.post("/api/command/industrial/save-workflow", { data: template })).ok()).toBe(true);
+  expect((await page.request.post("/api/command/industrial/publish-workflow", {
+    data: { workflowId },
+  })).ok()).toBe(true);
+  expect((await page.request.post("/api/command/industrial/import-file-profiles", { data: {
+    csv: `id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required\n${profileId},Edit profile,*.csv,csv,,true,utf-8,value=reading,value\n`,
+  } })).ok()).toBe(true);
+  expect((await page.request.post("/api/command/industrial/import-machines", { data: {
+    csv: `id,name,endpoint\nedit-ma-${runId},Edit MA,10.0.0.1\nedit-mb-${runId},Edit MB,10.0.0.2\n`,
+  } })).ok()).toBe(true);
+  const bindingCsv = [
+    "id,name,machineId,workflowId,workflowVersion,fileProfileId,sourceResourceId,targetResourceIds,triggerKind,cron",
+    `edit-a-${runId},Edit A,edit-ma-${runId},${workflowId},1,${profileId},${source},${target},manual,`,
+    `edit-b-${runId},Edit B,edit-mb-${runId},${workflowId},1,${profileId},${source},${target},manual,`,
+  ].join("\n");
+  const imported = await page.request.post("/api/command/industrial/import-bindings", {
+    data: { csv: bindingCsv },
+  });
+  expect(imported.ok(), await imported.text()).toBe(true);
+
+  await page.goto("/industrial/bindings");
+  await page.getByLabel("绑定筛选").fill(`edit-a-${runId}`);
+  await page.getByRole("row").filter({ hasText: "Edit A" })
+    .getByRole("button", { name: /编\s*辑/ }).click();
+  await page.getByLabel("编辑运行参数").fill("shift=night");
+  await page.getByRole("button", { name: "保存绑定" }).click();
+
+  await expect.poll(async () => {
+    const rows = (await (await page.request.get("/api/query/industrial/bindings")).json()).data;
+    return rows.find((row: { id: string }) => row.id === `edit-a-${runId}`)?.parameters?.shift;
+  }).toBe("night");
+  const rows = (await (await page.request.get("/api/query/industrial/bindings")).json()).data;
+  expect(rows.find((row: { id: string }) => row.id === `edit-b-${runId}`)?.parameters?.shift).toBeUndefined();
+});

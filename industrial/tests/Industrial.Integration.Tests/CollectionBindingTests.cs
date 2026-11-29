@@ -74,6 +74,97 @@ public sealed class CollectionBindingTests
     }
 
     [Fact]
+    public async Task ExplicitCombinationsAndPerBindingOverridesSurviveRestart()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"industrial-binding-pairs-{Guid.NewGuid():N}.db");
+        try
+        {
+            var newDb = () => IndustrialStore.Create(dbPath);
+            await using (var db = newDb()) { }
+            var machines = new MachineRegistry(newDb);
+            var profiles = new FileProfileRegistry(newDb);
+            var resources = new ResourceRegistry(newDb);
+            var bindings = new CollectionBindingRegistry(newDb);
+            var validator = new WorkflowValidator(new NodeCatalog(), resources,
+                new CredentialVault(newDb, allowDevelopmentKey: true));
+            var workflows = new WorkflowRegistry(newDb, validator);
+            foreach (var (id, version) in new[] { ("w1", 1), ("w1", 2), ("w2", 1) })
+            {
+                await workflows.SaveDraftAsync(new WorkflowDefinition(id, id, version, [], [],
+                    new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+                    [], new Dictionary<string, object?>()));
+                await workflows.PublishAsync(id, "{}");
+            }
+            foreach (var id in new[] { "M01", "M02", "M03" })
+            {
+                await machines.RegisterAsync(new MachineDefinition(id, id, "10.0.0.1", null, true,
+                    DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+                await resources.RegisterAsync(new ResourceDefinition($"resource-{id}",
+                    "filesystem.local", id, "local",
+                    new Dictionary<string, object?> { ["root"] = "/tmp" }, null, 0, true,
+                    DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+            }
+            await resourcesSeedTarget(newDb);
+            foreach (var id in new[] { "A", "B", "C", "D" })
+            {
+                await profiles.RegisterAsync(new FileProfileDefinition(id, id, 0, "*.csv", "csv", ",",
+                    true, "utf-8", new Dictionary<string, object?>(), [], true,
+                    DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+            }
+
+            // Non-Cartesian relation set: 6 pairs, not 3 x 4 = 12.
+            var pairs = new[]
+            {
+                ("M01", "A", "w1", 1), ("M01", "B", "w1", 1), ("M02", "B", "w1", 2),
+                ("M02", "C", "w2", 1), ("M03", "A", "w1", 1), ("M03", "D", "w2", 1),
+            };
+            foreach (var group in pairs.GroupBy(pair => (pair.Item3, pair.Item4)))
+            {
+                var preview = await bindings.PreviewCombinationsAsync(
+                    group.Select(pair => ((string MachineId, string FileProfileId))(pair.Item1, pair.Item2))
+                        .ToArray(),
+                    group.Key.Item1, group.Key.Item2, "resource-{machine}", ["target-db"]);
+                Assert.Empty(preview.Errors);
+                Assert.Equal(group.Count(), preview.Total);
+                var created = await bindings.CreateCombinationsAsync(
+                    group.Select(pair => ((string MachineId, string FileProfileId))(pair.Item1, pair.Item2))
+                        .ToArray(),
+                    group.Key.Item1, group.Key.Item2, "resource-{machine}", ["target-db"],
+                    parameters: new Dictionary<string, object?> { ["shift"] = "day" });
+                Assert.Equal(group.Count(), created.Created);
+            }
+
+            var all = await bindings.ListAsync();
+            Assert.Equal(6, all.Count);
+            Assert.Equal(2, (await workflows.ListPublishedAsync("w1")).Count);
+            Assert.DoesNotContain(all, binding => binding.MachineId == "M02" && binding.FileProfileId == "A");
+
+            // Local override on one binding must not mutate its neighbours.
+            var night = all.Single(binding => binding.MachineId == "M01" && binding.FileProfileId == "B");
+            await bindings.RegisterAsync(night with
+            {
+                Parameters = new Dictionary<string, object?> { ["shift"] = "night" },
+                TargetResourceIds = ["target-db"],
+            });
+
+            // Simulate restart with fresh registry instances over the same store.
+            var reloaded = new CollectionBindingRegistry(newDb);
+            var persisted = await reloaded.ListAsync();
+            Assert.Equal(6, persisted.Count);
+            Assert.Equal("night", persisted.Single(binding => binding.Id == night.Id)
+                .Parameters!["shift"]?.ToString());
+            Assert.Equal("day", persisted.Single(binding =>
+                binding.MachineId == "M02" && binding.FileProfileId == "B")
+                .Parameters!["shift"]?.ToString());
+            Assert.Equal(3, persisted.Count(binding => binding.WorkflowVersion == 2 || binding.WorkflowId == "w2"));
+        }
+        finally
+        {
+            if (File.Exists(dbPath)) File.Delete(dbPath);
+        }
+    }
+
+    [Fact]
     public void TemplateParametersAreSubstitutedWithoutMutatingThePublishedDefinition()
     {
         var definition = new WorkflowDefinition(

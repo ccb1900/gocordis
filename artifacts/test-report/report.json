@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-29T16:53:10.880771+00:00",
+  "generatedAt": "2026-11-29T18:05:11.655356+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "5584442f1926004631ddd41a1b3f7fbaff8379d2",
+  "commit": "a9ea9ef248727c115e5aee25ede8200f4d9e3f28",
   "statusVocabulary": [
     "passed",
     "skipped",
@@ -69,7 +69,7 @@
       "exitCode": 0,
       "executionStatus": "passed",
       "countStatus": "parsed",
-      "passed": 237,
+      "passed": 244,
       "skipped": 0,
       "log": "industrial-dotnet.log"
     },
@@ -156,7 +156,7 @@
     }
   ],
   "totals": {
-    "passed": 1121,
+    "passed": 1128,
     "skipped": 7,
     "failedSuites": [],
     "unparsedSuites": [],
@@ -364,7 +364,7 @@
     {
       "requirement": "business-date ledger: bounded catch-up, known-failure/hole retry, auditable NoData/maintenance and succeeded-date finality",
       "status": "passed",
-      "evidence": "industrial-dotnet.log; BusinessDateLedgerTests.BusinessTimezoneBoundaryUsesLocalYesterdayAndValidatesOverrides=passed; BusinessDateLedgerTests.AutomaticBindingRunNeverCollectsTheOpenBusinessDate=passed; BusinessDateLedgerTests.PlannerUsesHolesKnownFailuresAndBoundedCatchUp=passed; BusinessDateLedgerTests.MaintenanceDateIsAuditableAndCanBeReopened=passed; BusinessDateLedgerTests.PlannerReprobesNoDataButNotMaintenance=passed; BusinessDateLedgerTests.CompletedNoDataRemainsAuditableAndIsReprobed=passed; BusinessDateLedgerTests.NoDataOutsideLateWindowIsTerminal=passed"
+      "evidence": "industrial-dotnet.log; BusinessDateLedgerTests.BusinessTimezoneBoundaryUsesLocalYesterdayAndValidatesOverrides=passed; BusinessDateLedgerTests.AutomaticBindingRunNeverCollectsTheOpenBusinessDate=passed; BusinessDateLedgerTests.PlannerUsesHolesKnownFailuresAndBoundedCatchUp=passed; BusinessDateLedgerTests.MaintenanceDateIsAuditableAndCanBeReopened=passed; BusinessDateLedgerTests.PlannerReprobesNoDataButNotMaintenance=passed; BusinessDateLedgerTests.CompletedNoDataRemainsAuditableAndIsReprobed=passed; BusinessDateLedgerTests.NoDataOutsideLateWindowIsTerminal=passed; BusinessDateLedgerTests.NoDataDateCanBeReclaimedAndCompletedWhenTheLateFileArrives=passed; BusinessDateLedgerTests.ReopenDateDoesNotOverwriteASucceededDate=passed; BusinessDateLedgerTests.BindingLateProbeDaysBoundsNoDataReprobe=passed"
     },
     {
       "requirement": "file-level idempotency and failure ledger: per-file/per-target claims, failure classification and retry rollup",
@@ -608,7 +608,12 @@
     {
       "requirement": "stage output resume and EF migrations",
       "status": "passed",
-      "evidence": "industrial-dotnet.log; StageOutputStoreTests.RoundTripReturnsExactlyTheCommittedRecordsWithAnIntegritySidecar=passed; StageOutputStoreTests.TruncatedCommittedSpoolThrowsDuringEnumerationInsteadOfReturningFewerRecords=passed; StageOutputStoreTests.CorruptedJsonLineThrowsWithItsLineNumber=passed; StageOutputStoreTests.TerminalInstanceStageIsCleanedAfterRetention=passed; StageOutputStoreTests.NonTerminalInstanceStageIsRetained=passed; StageOutputStoreTests.MissingOrCorruptSpoolDoesNotBreakCleanup=passed; StageOutputStoreTests.OrphanSpoolsAndPartialsAreReclaimedAfterSafetyWindow=passed"
+      "evidence": "industrial-dotnet.log; StageOutputStoreTests.RoundTripReturnsExactlyTheCommittedRecordsWithAnIntegritySidecar=passed; StageOutputStoreTests.TruncatedCommittedSpoolThrowsDuringEnumerationInsteadOfReturningFewerRecords=passed; StageOutputStoreTests.CorruptedJsonLineThrowsWithItsLineNumber=passed; StageOutputStoreTests.TerminalInstanceStageIsCleanedAfterRetention=passed; StageOutputStoreTests.NonTerminalInstanceStageIsRetained=passed; StageOutputStoreTests.MissingOrCorruptSpoolDoesNotBreakCleanup=passed; StageOutputStoreTests.OrphanSpoolsAndPartialsAreReclaimedAfterSafetyWindow=passed; StageMaintenanceCommandTests.StageMaintenanceKeepsSpoolWhenAFailedDeliveryCanStillRetry=passed"
+    },
+    {
+      "requirement": "log and text extensions use the shared reader broker and reach the persisted target",
+      "status": "passed",
+      "evidence": "industrial-dotnet.log; FileProfileRuntimeTests.SharedReaderBrokerRoutesLogExtension=passed; FileProfileRuntimeTests.SharedReaderBrokerRoutesTextExtension=passed; FileProfileRuntimeTests.LogFileProfileRunsThroughThePublishedWorkflowToTheTarget=passed"
     },
     {
       "requirement": "multi-target partial failure retries only the failed target and preserves successful targets",
@@ -629,7 +634,7 @@
     {
       "requirement": "unified test report",
       "status": "failed",
-      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1121, \"skipped\": 7, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
+      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1128, \"skipped\": 7, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
     },
     {
       "requirement": "run path unification: legacy run-collection command is removed; collections run only through Elsa and the shared ledger",
@@ -639,7 +644,7 @@
     {
       "requirement": "stage data lifecycle: terminal-instance stages are reclaimed after retention, non-terminal stages stay, and corrupt/missing spools do not break maintenance",
       "status": "passed",
-      "evidence": "industrial-dotnet.log; StageOutputStoreTests.RoundTripReturnsExactlyTheCommittedRecordsWithAnIntegritySidecar=passed; StageOutputStoreTests.TruncatedCommittedSpoolThrowsDuringEnumerationInsteadOfReturningFewerRecords=passed; StageOutputStoreTests.CorruptedJsonLineThrowsWithItsLineNumber=passed; StageOutputStoreTests.TerminalInstanceStageIsCleanedAfterRetention=passed; StageOutputStoreTests.NonTerminalInstanceStageIsRetained=passed; StageOutputStoreTests.MissingOrCorruptSpoolDoesNotBreakCleanup=passed; StageOutputStoreTests.OrphanSpoolsAndPartialsAreReclaimedAfterSafetyWindow=passed"
+      "evidence": "industrial-dotnet.log; StageOutputStoreTests.RoundTripReturnsExactlyTheCommittedRecordsWithAnIntegritySidecar=passed; StageOutputStoreTests.TruncatedCommittedSpoolThrowsDuringEnumerationInsteadOfReturningFewerRecords=passed; StageOutputStoreTests.CorruptedJsonLineThrowsWithItsLineNumber=passed; StageOutputStoreTests.TerminalInstanceStageIsCleanedAfterRetention=passed; StageOutputStoreTests.NonTerminalInstanceStageIsRetained=passed; StageOutputStoreTests.MissingOrCorruptSpoolDoesNotBreakCleanup=passed; StageOutputStoreTests.OrphanSpoolsAndPartialsAreReclaimedAfterSafetyWindow=passed; StageMaintenanceCommandTests.StageMaintenanceKeepsSpoolWhenAFailedDeliveryCanStillRetry=passed"
     }
   ]
 }

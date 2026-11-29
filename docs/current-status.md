@@ -3,7 +3,7 @@
 This is the **only** place for current branch, entry commands, verified counts and known gaps. `README.md` is the front door. Everything under `docs/migration/` is archive except `existence-audit.md` and `completeness-ledger.md`; never read old SHAs or counts from the archive as current state.
 
 - **Branch**: `dotnet` (tracks `origin/dotnet`).
-- **Code / evidence**: latest product code commit `5584442f1926004631ddd41a1b3f7fbaff8379d2`; the local full report runs at that commit. Real SQL Server, MySQL, Windows UNC, browser UNC and multi-target recovery evidence remains bound to `f1bd44f8154fd2605fd758c7f9243040413e9b8a` and has not been re-run for later code commits; those strict acceptance rows stay non-passed until new external evidence is produced.
+- **Code / evidence**: latest product code commit `a9ea9ef248727c115e5aee25ede8200f4d9e3f28`; the local full report runs at that commit. Real SQL Server, MySQL, Windows UNC, browser UNC and multi-target recovery evidence remains bound to `f1bd44f8154fd2605fd758c7f9243040413e9b8a` and has not been re-run for later code commits; those strict acceptance rows stay non-passed until new external evidence is produced.
 - **Rules / manuals**: `AGENTS.md`, `docs/guide/csharp-developer-manual.md`, `docs/guide/user-manual.md`.
 
 ## Product entry
@@ -60,8 +60,8 @@ bash tools/release/test-report.sh artifacts/test-report
 - Source resolution uses one local/UNC/FTP contract: `Resource.MachineId` first, `sourceResourcePattern` fallback. Execution/file lists push page windows into ledger SQL; projections carry exact `runId`/`collectionId`/`collectionFileId` for diagnosis.
 - Manual and scheduled binding runs share one enabled boundary for machine and file profile. File profiles keep immutable version history; a binding can follow the shared current version or pin an exact version, and each run snapshot preserves the resolved definition. Deleting a profile clears its history so a reused id cannot inherit stale definitions.
 - Sources: local, UNC/SMB with a workflow-scoped session, FTP/FTPS, and `file` trigger for single-file polling. SFTP is not implemented.
-- Formats: header/no-header, CSV-shaped `.log`/`.txt` via `reader.csv`, content metadata rules, trial parsing from pasted samples.
-- Business date: local yesterday; automatic bounded catch-up, manual chunked history; `Maintenance` is terminal, `NoData` is re-probed for 30 days then terminal; binding UI can mark maintenance and reopen dates.
+- Formats: header/no-header, CSV-shaped `.log`/`.txt` via the shared reader broker and `reader.csv`, content metadata rules, trial parsing from pasted samples; real `.log` chain reaches the persisted target.
+- Business date: local yesterday; automatic bounded catch-up, manual chunked history; `Maintenance` is terminal, `NoData` is re-probed inside a binding-configurable `lateProbeDays` window (default 30) and the ledger now closes the reprobe loop; `reopen-date` never overwrites `Succeeded`; binding UI can mark maintenance and reopen dates.
 - Reliability: content-addressed immutable snapshots, streamed Stage integrity, target-level claim/lease/retry, strict LIFO effect unwind, failure-node diagnosis. Delivery failures now mark their sink/archive node as Failed so the designer's red edge and locate action stay meaningful.
 - Designer UX: “适应画布/居中” live in one view menu; the global “已对齐 …” toast is removed; snapline and grid snapping remain.
 - Field deployment: `Industrial.PackagedHost` has a `net10.0-windows` target with Windows service lifecycle; `industrial/deploy/` provides config template, static gate and install/uninstall scripts; see `industrial/docs/operations/field-deployment.md`. SCM execution itself still needs Windows runner evidence.
@@ -76,7 +76,7 @@ bash tools/release/test-report.sh artifacts/test-report
 
 ## Current gate
 
-`bash tools/release/test-report.sh artifacts/test-report` at `5584442f`: **1121 passed / 7 skipped / 0 failed suites / 0 not-executed suites**. All local suites are green. External evidence is still bound to `f1bd44f8`; SQL Server/MySQL/Windows UNC/browser UNC/multi-target acceptance rows therefore remain non-passed at the new commit. They must be re-run and rebound before claiming the strict full gate is green; do not rewrite their SHAs by hand.
+`bash tools/release/test-report.sh artifacts/test-report` at `a9ea9ef2`: **1128 passed / 7 skipped / 0 failed suites / 0 not-executed suites**. All local suites are green. External evidence is still bound to `f1bd44f8`; SQL Server/MySQL/Windows UNC/browser UNC/multi-target acceptance rows therefore remain non-passed at the new commit. They must be re-run and rebound before claiming the strict full gate is green; do not rewrite their SHAs by hand.
 
 ## Doc layers
 

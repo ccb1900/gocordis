@@ -174,6 +174,20 @@ STORY_TESTS = {
         "BusinessDateLedgerTests.ManualHistoryRangeRunsInResumableChunksAcrossLongOutages",
         "BusinessDateLedgerTests.LongHistoryRangeResumesAcrossRestartWithoutDuplicateDeliveries",
     ],
+    "binding-run-policy": [
+        "BindingRunIntegrityTests.ManualBindingRunRejectsDisabledMachine",
+        "BindingRunIntegrityTests.ManualBindingRunRejectsDisabledFileProfile",
+    ],
+    "query-paging": [
+        "IndustrialQueryPaginationTests.PagedQueriesTruncateResultsWithoutChangingUnderlyingData",
+    ],
+    "source-resolution": [
+        "CollectionBindingTests.AssociatedSourceResourceWinsOverPatternAndAppearsInPreview",
+        "CollectionBindingTests.FtpAssociatedSourceWinsOverPatternAndAppearsInPreview",
+    ],
+    "profile-version": [
+        "BindingRunIntegrityTests.PinnedFileProfileVersionRunsTheHistoricalDefinition",
+    ],
 }
 STORY_ROWS = {
     "ledger identity describes the exact bytes read: immutable content-addressed snapshot is created before the file enters the ledger and survives recovery": "immutable-snapshot",
@@ -189,6 +203,10 @@ STORY_ROWS = {
     "partial source-session acquisition failure releases already-held leases; source nodes are identified by node contract": "unc-session",
     "business-date ledger: bounded catch-up, known-failure/hole retry, auditable NoData/maintenance and succeeded-date finality": "business-date",
     "long downtime recovery is bounded and never recollects terminal dates; exact retry reuses the persisted bound definition": "segmented-history",
+    "manual and scheduled binding runs enforce machine and profile enabled at the same execution boundary": "binding-run-policy",
+    "bounded execution/file query windows are applied in the ledger database and keep exact run/file identities": "query-paging",
+    "local, UNC and FTP source resources share one association-first resolution contract": "source-resolution",
+    "file profile versions are immutable history and a binding can pin an exact version with a run snapshot": "profile-version",
 }
 industrial_code = next((s["exitCode"] for s in suites if s["suite"] == "industrial-dotnet"), 1)
 # console;verbosity=normal prints "  Passed Namespace.Class.Method [duration]".
@@ -246,7 +264,10 @@ report = {
         {"requirement": "real-browser designer E2E", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-browser-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-browser-e2e.log"},
         {"requirement": "blank-environment browser-only full flow (resources, graph, run, failure injection, repair, retry)", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-user-flow")["exitCode"] == 0 else "failed", "evidence": "industrial-user-flow.log; industrial/web/e2e/full-flow.spec.ts"},
         {"requirement": "browser user stories: create workflow, configure/test resource, manage credential, read execution center and retry action", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-browser-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"},
-        {"requirement": "bounded execution/file query paging with exact run/file chain ids", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 and next(s for s in suites if s["suite"] == "industrial-browser-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; IndustrialQueryPaginationTests.PagedQueriesTruncateResultsWithoutChangingUnderlyingData; industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"},
+        {"requirement": "bounded execution/file query windows are applied in the ledger database and keep exact run/file identities", "status": "failed", "evidence": "industrial-dotnet.log"},
+        {"requirement": "manual and scheduled binding runs enforce machine and profile enabled at the same execution boundary", "status": "failed", "evidence": "industrial-dotnet.log"},
+        {"requirement": "local, UNC and FTP source resources share one association-first resolution contract", "status": "failed", "evidence": "industrial-dotnet.log"},
+        {"requirement": "file profile versions are immutable history and a binding can pin an exact version with a run snapshot", "status": "failed", "evidence": "industrial-dotnet.log"},
         {"requirement": "schedule trigger configuration and automatic cron run", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-browser-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"},
         {"requirement": "backfill preview before execution", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-browser-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"},
         {"requirement": "CSV imports for machines, file profiles and bindings with schedule/manual trigger policy persisted across restart", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 and next(s for s in suites if s["suite"] == "industrial-browser-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; ConfigurationImportTests.CsvImportsTriggerPolicyVersionUpgradeAndRestartPersist; industrial-browser-e2e.log; industrial/web/e2e/scale-e2e.spec.ts"},
@@ -299,7 +320,7 @@ report = {
         {"requirement": "newly added sink backfills historical files without duplicating existing targets", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; CrashRecoveryTests.PublishANewSinkBackfillsOnlyThatTargetForHistoricalFiles"},
         {"requirement": "shared sink write options (writeMode/businessKey) reach all database sinks", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; SinkWriteOptionsTests"},
         {"requirement": "Windows UNC/SMB execution on this macOS host", "status": "not-executed", "evidence": "external windows-latest runner row below is the acceptance evidence; local suite records an explicit skip"},
-        {"requirement": "UI interaction audit: non-Cartesian relation matrix, itemized source-aware preview with create confirmation, group filter, copy-relations and production-reader trial parsing", "status": "failed", "evidence": "industrial-browser-e2e.log"},
+        {"requirement": "UI interaction audit: staged binding flow with collapsed advanced fields, non-Cartesian relation matrix, itemized source-aware preview with create confirmation, group filter and production-reader trial parsing", "status": "failed", "evidence": "industrial-browser-e2e.log"},
         {"requirement": "real packaged-plugin E2E", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-packaged-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-packaged-e2e.log"},
         {"requirement": "PostgreSQL integration", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-postgresql")["exitCode"] == 0 else "failed", "evidence": "industrial-postgresql.log"},
         {"requirement": "SQL Server real-server integration", "status": sqlserver_evidence.get("status", "not-executed"), "passingResult": sqlserver_evidence.get("url") if sqlserver_evidence.get("status") == "passed" else None, "evidence": "artifacts/sqlserver-result.json; " + sqlserver_evidence.get("url", "artifacts/sqlserver-blocker.md"), "runner": "ubuntu-latest", "script": ".github/workflows/database-evidence.yml"},

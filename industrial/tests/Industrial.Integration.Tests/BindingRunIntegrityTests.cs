@@ -116,10 +116,15 @@ public sealed class BindingRunIntegrityTests
             date => string.Equals(date.BindingId, "b-huge", StringComparison.Ordinal));
     }
 
-    [Theory]
-    [InlineData("machine")]
-    [InlineData("profile")]
-    public async Task ManualBindingRunRejectsDisabledMachineAndFileProfile(string disabled)
+    [Fact]
+    public Task ManualBindingRunRejectsDisabledMachine() =>
+        AssertManualRunRejectsDisabled("machine");
+
+    [Fact]
+    public Task ManualBindingRunRejectsDisabledFileProfile() =>
+        AssertManualRunRejectsDisabled("profile");
+
+    private async Task AssertManualRunRejectsDisabled(string disabled)
     {
         using var temp = new TempDir();
         var sourceRoot = PrepareSource(temp.Root);

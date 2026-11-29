@@ -250,7 +250,8 @@ public interface ICollectionBindingRegistry
         string workflowId, int workflowVersion, string sourceResourcePattern,
         IReadOnlyList<string> targetResourceIds, string triggerKind = "manual",
         string? cron = null, IReadOnlyDictionary<string, object?>? parameters = null,
-        IReadOnlyList<string>? exclusions = null, CancellationToken ct = default);
+        IReadOnlyList<string>? exclusions = null, string? timezone = null,
+        CancellationToken ct = default);
     /// <summary>Explicit machine/file pairs: the real non-Cartesian relation set.</summary>
     ValueTask<BindingPreview> PreviewCombinationsAsync(
         IReadOnlyList<(string MachineId, string FileProfileId)> combinations,
@@ -261,7 +262,12 @@ public interface ICollectionBindingRegistry
         string workflowId, int workflowVersion, string sourceResourcePattern,
         IReadOnlyList<string> targetResourceIds, string triggerKind = "manual",
         string? cron = null, IReadOnlyDictionary<string, object?>? parameters = null,
-        CancellationToken ct = default);
+        string? timezone = null, CancellationToken ct = default);
+    /// <summary>Transactionally moves a binding to a new identity. The unique
+    /// combination index rejects duplicates; configuration changes on the same
+    /// identity use RegisterAsync instead.</summary>
+    ValueTask<CollectionBindingDefinition> RekeyAsync(
+        CollectionBindingDefinition definition, string newId, CancellationToken ct = default);
     ValueTask<bool> RemoveAsync(string id, CancellationToken ct = default);
 }
 

@@ -57,6 +57,9 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [groupFilter, setGroupFilter] = useState("");
   const [copyFrom, setCopyFrom] = useState<string | undefined>();
   const [copyTo, setCopyTo] = useState<string | undefined>();
+  const [maintenanceBinding, setMaintenanceBinding] = useState<string | undefined>();
+  const [maintenanceDate, setMaintenanceDate] = useState("");
+  const [maintenanceReason, setMaintenanceReason] = useState("machine maintenance");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -161,6 +164,22 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally { setBusy(false); }
   }, [bindingParamsText, ctx, editingBinding, load]);
+
+  const changeDateState = useCallback(async (command: string) => {
+    if (!maintenanceBinding || !/^\d{4}-\d{2}-\d{2}$/.test(maintenanceDate)) {
+      setError("请选择绑定并输入 yyyy-MM-dd 日期");
+      return;
+    }
+    setBusy(true); setError(null);
+    try {
+      await ctx.hubCommand(command, {
+        bindingId: maintenanceBinding, date: maintenanceDate, reason: maintenanceReason,
+      });
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally { setBusy(false); }
+  }, [ctx, load, maintenanceBinding, maintenanceDate, maintenanceReason]);
 
   const validateSchedule = () => {
     if (triggerKind !== "schedule") return null;
@@ -403,6 +422,20 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         影响范围：工作流 {workflowId || "未选择"} 当前被 {bindings.filter((row) => row.workflowId === workflowId).length} 条绑定引用；
         文件格式 {profileIds.length ? profileIds.join(", ") : "未选择"} 当前被 {bindings.filter((row) => profileIds.includes(row.fileProfileId)).length} 条绑定使用。
       </Typography.Text>
+      <Space wrap>
+        <Select aria-label="维护绑定" allowClear placeholder="选择绑定以管理业务日期"
+          value={maintenanceBinding} style={{ minWidth: 220 }}
+          onChange={(id: string | undefined) => setMaintenanceBinding(id ?? undefined)}
+          options={bindings.map((row) => ({ value: row.id, label: `${row.name} (${row.id})` }))} />
+        <Input aria-label="维护日期" placeholder="yyyy-MM-dd" value={maintenanceDate}
+          onChange={(e: any) => setMaintenanceDate(e.target.value)} />
+        <Input aria-label="维护原因" value={maintenanceReason}
+          onChange={(e: any) => setMaintenanceReason(e.target.value)} />
+        <Button size="small" loading={busy}
+          onClick={() => void changeDateState("industrial/mark-date-maintenance")}>标记维护日</Button>
+        <Button size="small" loading={busy}
+          onClick={() => void changeDateState("industrial/reopen-date")}>重开日期</Button>
+      </Space>
       <Typography.Title level={5} style={{ margin: 0 }}>2. 设备 × 格式关系（显式组合）</Typography.Title>
       <Typography.Text type="secondary">
         勾选表示“该设备使用该格式”并生成一条绑定；取消勾选等同于例外规则。关系会同步到下方例外字段，复用现有批量创建逻辑。

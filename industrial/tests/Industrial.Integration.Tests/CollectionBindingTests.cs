@@ -165,6 +165,39 @@ public sealed class CollectionBindingTests
     }
 
     [Fact]
+    public async Task RekeyKeepsBindingIdentityConsistentWithEditableFields()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"industrial-binding-rekey-{Guid.NewGuid():N}.db");
+        try
+        {
+            var newDb = () => IndustrialStore.Create(dbPath);
+            await using (var db = newDb()) { }
+            var bindings = new CollectionBindingRegistry(newDb);
+            var original = new CollectionBindingDefinition("old-id", "old", "m1", "w", 1, "p1",
+                "source", ["target"], new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+                true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+            await bindings.RegisterAsync(original);
+
+            var moved = await bindings.RekeyAsync(original with
+            {
+                MachineId = "m2", FileProfileId = "p2", WorkflowVersion = 2,
+            }, CollectionBindingRegistry.BindingId("w", 2, "m2", "p2"));
+
+            Assert.Equal("binding:w:v2:m2:p2", moved.Id);
+            Assert.Null(await bindings.GetAsync("old-id"));
+            var loaded = await bindings.GetAsync(moved.Id);
+            Assert.NotNull(loaded);
+            Assert.Equal("m2", loaded!.MachineId);
+            Assert.Equal("p2", loaded.FileProfileId);
+            Assert.Equal(2, loaded.WorkflowVersion);
+        }
+        finally
+        {
+            if (File.Exists(dbPath)) File.Delete(dbPath);
+        }
+    }
+
+    [Fact]
     public void TemplateParametersAreSubstitutedWithoutMutatingThePublishedDefinition()
     {
         var definition = new WorkflowDefinition(

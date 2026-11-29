@@ -20,6 +20,11 @@ public static class BusinessDatePlanner
     /// <summary>Hard ceiling for an explicit manual history backfill.</summary>
     public const int MaxExplicitHistoryDays = 366;
 
+    /// <summary>A NoData day stays re-probeable for this window because upstream
+    /// producers can write yesterday's file late. After the window it becomes
+    /// terminal and requires an explicit reopen.</summary>
+    public const int DefaultLateProbeDays = 30;
+
     /// <summary>Resolves the business timezone of a binding. Missing configuration
     /// falls back to UTC; an explicitly configured but unknown id is rejected so
     /// a typo cannot silently move the business-date boundary.</summary>
@@ -86,14 +91,18 @@ public static class BusinessDatePlanner
         string bindingId,
         DateOnly target,
         int catchUpDays,
-        DateTimeOffset? now = null)
+        DateTimeOffset? now = null,
+        int? lateProbeDays = null)
     {
         if (catchUpDays < 0) throw new ArgumentOutOfRangeException(nameof(catchUpDays));
         var moment = now ?? DateTimeOffset.UtcNow;
+        var window = Math.Max(1, lateProbeDays ?? DefaultLateProbeDays);
+        var lateStart = target.AddDays(-(window - 1));
         var relevant = dates.Where(date => string.Equals(date.BindingId, bindingId, StringComparison.Ordinal)
                                           && date.BusinessDate <= target).ToArray();
         var planned = new SortedSet<DateOnly>();
-        foreach (var date in relevant.Where(date => IsIncomplete(date, moment)))
+        foreach (var date in relevant.Where(date =>
+                     IsIncomplete(date, moment, lateStart)))
             planned.Add(date.BusinessDate);
 
         // Only a real collection is a gap anchor. NoData and Maintenance are
@@ -116,23 +125,25 @@ public static class BusinessDatePlanner
 
         for (var date = start; date <= target; date = date.AddDays(1))
         {
-            // Maintenance and NoData rows are auditable terminal-expected
-            // outcomes. Re-synthesizing them would re-collect maintenance days
-            // every night and defeat the explicit reopen path.
+            // Maintenance is terminal. NoData is re-probeable only inside the
+            // late-file window; outside it a row is terminal until reopened.
             if (relevant.Any(row => row.BusinessDate == date &&
-                row.Status is CollectionDateStatus.NoData or CollectionDateStatus.Maintenance))
+                (row.Status == CollectionDateStatus.Maintenance ||
+                 (row.Status == CollectionDateStatus.NoData && date < lateStart))))
                 continue;
             planned.Add(date);
         }
         return planned.ToArray();
     }
 
-    private static bool IsIncomplete(CollectionDateState date, DateTimeOffset now) => date.Status switch
-    {
-        CollectionDateStatus.Pending => true,
-        CollectionDateStatus.Failed => true,
-        CollectionDateStatus.Interrupted => true,
-        CollectionDateStatus.Running => date.LeaseExpiresAt is null || date.LeaseExpiresAt <= now,
-        _ => false,
-    };
+    private static bool IsIncomplete(CollectionDateState date, DateTimeOffset now, DateOnly lateStart) =>
+        date.Status switch
+        {
+            CollectionDateStatus.Pending => true,
+            CollectionDateStatus.NoData => date.BusinessDate >= lateStart,
+            CollectionDateStatus.Failed => true,
+            CollectionDateStatus.Interrupted => true,
+            CollectionDateStatus.Running => date.LeaseExpiresAt is null || date.LeaseExpiresAt <= now,
+            _ => false,
+        };
 }

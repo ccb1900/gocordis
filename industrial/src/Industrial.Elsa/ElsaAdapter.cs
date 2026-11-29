@@ -1650,8 +1650,16 @@ public sealed class IndustrialElsaComponent : Component
         // override (or an explicit history policy on a manual run) may widen it.
         var explicitHistory = hasOverride || (!automatic && widePolicy);
         var target = hasOverride ? explicitDate : lastCompleted;
+        // Manual "run" / "backfill N days" must change the planned date range.
+        // Automatic cron fires always keep the normal bounded window, so their
+        // internal lookbackDays hint is not treated as a catch-up override.
+        int? payloadCatchUp = body["catchUpDays"] is JsonValue explicitCatchUp
+            ? explicitCatchUp.GetValue<int>()
+            : !automatic && body["lookbackDays"] is JsonValue manualLookback
+                ? manualLookback.GetValue<int>()
+                : null;
         var catchUpDays = ResolveCatchUpDays(id, binding.Parameters, explicitHistory,
-            body["catchUpDays"]?.GetValue<int>());
+            payloadCatchUp);
         var businessDates = BusinessDatePlanner.Plan(
             await ledger.ListDatesAsync(ct), binding.Id, target, catchUpDays);
         var dateClaims = new List<(DateOnly Date, string Id, string Token)>();

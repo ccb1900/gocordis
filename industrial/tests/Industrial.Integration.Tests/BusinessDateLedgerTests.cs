@@ -38,10 +38,10 @@ public sealed class BusinessDateLedgerTests
             new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 18),
         }, planned);
 
-        // NoData is an auditable terminal-expected row: no daily re-probe
-        // until the date is explicitly reopened for a late/corrected file.
+        // NoData inside the late-file window stays re-probeable; Maintenance is terminal.
         var noData = new[] { State("b", target.AddDays(-1), CollectionDateStatus.NoData) };
-        Assert.Empty(BusinessDatePlanner.Plan(noData, "b", target, 0));
+        Assert.Equal(new[] { target.AddDays(-1) },
+            BusinessDatePlanner.Plan(noData, "b", target, 0));
         var reopened = new[] { State("b", target.AddDays(-1), CollectionDateStatus.Pending) };
         Assert.Equal(new[] { target.AddDays(-1) },
             BusinessDatePlanner.Plan(reopened, "b", target, 0));
@@ -55,7 +55,7 @@ public sealed class BusinessDateLedgerTests
     }
 
     [Fact]
-    public async Task CompletedNoDataRemainsAuditableAndIsNotReplanned()
+    public async Task CompletedNoDataRemainsAuditableAndIsReprobed()
     {
         using var temp = new TempDir();
         await using var runtime = CreateRuntime(temp.Root, temp.SourceRoot,
@@ -72,11 +72,11 @@ public sealed class BusinessDateLedgerTests
         var state = Assert.Single(await ledger.ListDatesAsync());
         Assert.Equal(CollectionDateStatus.NoData, state.Status);
         Assert.Contains("no source file", state.Error ?? string.Empty);
-        Assert.Empty(BusinessDatePlanner.Plan([state], "no-data-binding", date, 0));
+        Assert.Contains(date, BusinessDatePlanner.Plan([state], "no-data-binding", date, 0));
     }
 
     [Fact]
-    public void PlannerDoesNotReplanAuditableTerminalExpectedDates()
+    public void PlannerReprobesNoDataButNotMaintenance()
     {
         var target = new DateOnly(2026, 11, 20);
         var dates = new[]
@@ -87,9 +87,18 @@ public sealed class BusinessDateLedgerTests
         };
 
         var planned = BusinessDatePlanner.Plan(dates, "b", target, 7);
-        Assert.DoesNotContain(target.AddDays(-2), planned);
+        Assert.Contains(target.AddDays(-2), planned);
         Assert.DoesNotContain(target.AddDays(-1), planned);
         Assert.Contains(target, planned);
+    }
+
+    [Fact]
+    public void NoDataOutsideLateWindowIsTerminal()
+    {
+        var target = new DateOnly(2026, 11, 20);
+        var stale = new[] { State("b", target.AddDays(-31), CollectionDateStatus.NoData) };
+
+        Assert.Empty(BusinessDatePlanner.Plan(stale, "b", target, 0, lateProbeDays: 30));
     }
 
     [Fact]
@@ -305,6 +314,38 @@ public sealed class BusinessDateLedgerTests
             }));
         Assert.Contains("366", over.Message, StringComparison.Ordinal);
         Assert.Contains("catchUpDays", over.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ManualRunLookbackDaysControlsPlannedBusinessDates()
+    {
+        using var temp = new TempDir();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        for (var back = 0; back < 7; back++)
+            await WriteDatedFileAsync(temp.SourceRoot, today.AddDays(-back - 1));
+        await using var runtime = CreateRuntime(temp.Root, temp.SourceRoot, out var api, out _);
+        await SaveAndPublishAsync(api, SourceOnlyTemplate("lookback-template"));
+        Assert.True(await api.ExecuteAsync("industrial/import-bindings", new JsonObject
+        {
+            ["csv"] = "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
+                      "sourceResourceId,targetResourceIds,triggerKind,cron\n" +
+                      "b-one,One,m1,lookback-template,1,p,source-1,target,manual,\n" +
+                      "b-seven,Seven,m2,lookback-template,1,p,source-1,target,manual,\n",
+        }));
+
+        Assert.True(await api.ExecuteAsync("industrial/run-binding", new JsonObject
+        {
+            ["bindingId"] = "b-one", ["lookbackDays"] = 1,
+        }));
+        var one = Assert.IsType<JsonObject>(api.Query("industrial/binding-run-parameters"));
+        Assert.Single(one["BusinessDates"]!.GetValue<string>().Split(','));
+
+        Assert.True(await api.ExecuteAsync("industrial/run-binding", new JsonObject
+        {
+            ["bindingId"] = "b-seven", ["lookbackDays"] = 7,
+        }));
+        var seven = Assert.IsType<JsonObject>(api.Query("industrial/binding-run-parameters"));
+        Assert.Equal(7, seven["BusinessDates"]!.GetValue<string>().Split(',').Length);
     }
 
     [Fact]

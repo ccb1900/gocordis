@@ -51,6 +51,7 @@ test("relation matrix expresses non-Cartesian bindings through the UI", async ({
   await page.getByLabel("文件配置 ID 列表").fill(`${pa},${pb}`);
   await page.getByLabel("目标资源 ID 列表").fill(target);
   await page.getByLabel("来源资源模板").fill(source);
+  await page.getByLabel("绑定时区").fill("Asia/Shanghai");
 
   const matrix = page.getByTestId("binding-relation-matrix");
   await expect(matrix.getByRole("row")).toHaveCount(3); // header + 2 selected machines
@@ -80,8 +81,18 @@ test("relation matrix expresses non-Cartesian bindings through the UI", async ({
     const rows = (await (await page.request.get("/api/query/industrial/bindings")).json()).data;
     return rows.filter((row: { id: string }) =>
       row.id.startsWith(`binding:${workflowId}:v1:ux-m`)).length;
-  }).toBe(5); // copy restored M2/PB, only M3/PA remains excluded
+  }).toBe(5);
+  const createdRows = (await (await page.request.get("/api/query/industrial/bindings")).json()).data;
+  AssertEqualTimezone(createdRows, workflowId); // copy restored M2/PB, only M3/PA remains excluded
 });
+
+function AssertEqualTimezone(rows: any[], workflowId: string) {
+  const created = rows.filter((row: { id: string }) =>
+    row.id.startsWith(`binding:${workflowId}:v1:ux-m`));
+  if (created.some((row: any) => row.trigger?.config?.timezone !== "Asia/Shanghai")) {
+    throw new Error("created bindings did not persist the selected timezone");
+  }
+}
 
 test("file profile trial run parses a real sample with the production reader", async ({ page }) => {
   await page.goto("/industrial/file-profiles");

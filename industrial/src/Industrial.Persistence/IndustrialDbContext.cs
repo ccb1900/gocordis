@@ -378,6 +378,8 @@ public static class IndustrialStore
                 TargetJson TEXT NOT NULL, TriggerJson TEXT NOT NULL,
                 ParametersJson TEXT NOT NULL DEFAULT '{{}}', Enabled INTEGER NOT NULL,
                 CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL);
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_CollectionBindings_Identity
+              ON CollectionBindings(WorkflowId, WorkflowVersion, MachineId, FileProfileId, ParametersJson);
             """);
     }
 
@@ -412,6 +414,10 @@ public static class IndustrialStore
         Execute(context, "ALTER TABLE Machines ADD COLUMN \"Group\" TEXT NULL;");
         Execute(context, "ALTER TABLE ScheduleCheckpoints ADD COLUMN BacklogTruncated INTEGER NOT NULL DEFAULT 0;");
         Execute(context, "ALTER TABLE CollectionBindings ADD COLUMN ParametersJson TEXT NOT NULL DEFAULT '{{}}';");
+        Execute(context, """
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_CollectionBindings_Identity
+              ON CollectionBindings(WorkflowId, WorkflowVersion, MachineId, FileProfileId, ParametersJson);
+            """);
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN DirectoryPattern TEXT NOT NULL DEFAULT '';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN DatePattern TEXT NOT NULL DEFAULT '';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN Flat INTEGER NOT NULL DEFAULT 0;");

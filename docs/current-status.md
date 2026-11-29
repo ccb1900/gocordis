@@ -59,7 +59,7 @@ bash tools/release/test-report.sh artifacts/test-report
 - Explicit machine-profile combinations are first-class (`preview-combinations` / `create-combinations`); Cartesian bulk generation, exclusions and CSV import remain compatibility paths.
 - Sources: local, UNC/SMB with a workflow-scoped session, FTP/FTPS, and `file` trigger for single-file polling. SFTP is not implemented.
 - Formats: header/no-header, CSV-shaped `.log`/`.txt` via `reader.csv`, content metadata rules, trial parsing from pasted samples.
-- Business date: local yesterday; automatic bounded catch-up, manual chunked history, `NoData`/`Maintenance` auditable terminal states, explicit `reopen-date`. There is no configurable late-arrival window yet.
+- Business date: local yesterday; automatic bounded catch-up, manual chunked history; `Maintenance` is terminal, `NoData` is re-probed for 30 days then terminal; binding UI can mark maintenance and reopen dates.
 - Reliability: content-addressed immutable snapshots, streamed Stage integrity, target-level claim/lease/retry, strict LIFO effect unwind, failure-node diagnosis.
 
 ## Known boundaries

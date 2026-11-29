@@ -159,10 +159,11 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
         string workflowId, int workflowVersion, string sourceResourcePattern,
         IReadOnlyList<string> targetResourceIds, string triggerKind = "manual",
         string? cron = null, IReadOnlyDictionary<string, object?>? parameters = null,
-        IReadOnlyList<string>? exclusions = null, CancellationToken ct = default) =>
+        IReadOnlyList<string>? exclusions = null, string? timezone = null,
+        CancellationToken ct = default) =>
         CreatePairsAsync(Expand(machineIds, fileProfileIds, exclusions), workflowId,
             workflowVersion, sourceResourcePattern, targetResourceIds, triggerKind,
-            cron, parameters, ct);
+            cron, parameters, timezone, ct);
 
     public ValueTask<BindingPreview> PreviewCombinationsAsync(
         IReadOnlyList<(string MachineId, string FileProfileId)> combinations,
@@ -178,9 +179,9 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
         string workflowId, int workflowVersion, string sourceResourcePattern,
         IReadOnlyList<string> targetResourceIds, string triggerKind = "manual",
         string? cron = null, IReadOnlyDictionary<string, object?>? parameters = null,
-        CancellationToken ct = default) =>
+        string? timezone = null, CancellationToken ct = default) =>
         CreatePairsAsync(DistinctPairs(combinations), workflowId, workflowVersion,
-            sourceResourcePattern, targetResourceIds, triggerKind, cron, parameters, ct);
+            sourceResourcePattern, targetResourceIds, triggerKind, cron, parameters, timezone, ct);
 
     private async ValueTask<BindingPreview> PreviewPairsAsync(
         IReadOnlyList<string> machineIds, IReadOnlyList<string> fileProfileIds,
@@ -233,7 +234,7 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
         IReadOnlyList<(string Machine, string Profile)> pairs,
         string workflowId, int workflowVersion, string sourceResourcePattern,
         IReadOnlyList<string> targetResourceIds, string triggerKind, string? cron,
-        IReadOnlyDictionary<string, object?>? parameters, CancellationToken ct)
+        IReadOnlyDictionary<string, object?>? parameters, string? timezone, CancellationToken ct)
     {
         var preview = await PreviewPairsAsync(
             pairs.Select(pair => pair.Machine).Distinct().ToArray(),
@@ -244,8 +245,10 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
         await using var context = db();
         await using var tx = await context.Database.BeginTransactionAsync(ct);
         var created = 0;
+        var triggerConfig = new Dictionary<string, object?>();
+        if (!string.IsNullOrWhiteSpace(timezone)) triggerConfig["timezone"] = timezone;
         var trigger = JsonSerializer.Serialize(
-            new TriggerDefinition(triggerKind, cron, null, new Dictionary<string, object?>()), Json);
+            new TriggerDefinition(triggerKind, cron, null, triggerConfig), Json);
         var targets = JsonSerializer.Serialize(targetResourceIds, Json);
         var parametersJson = JsonSerializer.Serialize(parameters ?? new Dictionary<string, object?>(), Json);
         foreach (var (machine, profile) in pairs)
@@ -277,6 +280,36 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
         IEnumerable<(string Machine, string Profile)> pairs) =>
         pairs.Distinct().ToArray();
 
+    public async ValueTask<CollectionBindingDefinition> RekeyAsync(
+        CollectionBindingDefinition definition, string newId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(newId);
+        await using var context = db();
+        await using var tx = await context.Database.BeginTransactionAsync(ct);
+        var next = definition with { Id = newId, UpdatedAt = DateTimeOffset.UtcNow };
+        var rows = await context.Database.ExecuteSqlRawAsync(
+            """
+            UPDATE CollectionBindings
+               SET Id = {0}, Name = {1}, MachineId = {2}, WorkflowId = {3},
+                   WorkflowVersion = {4}, FileProfileId = {5}, SourceResourceId = {6},
+                   TargetJson = {7}, TriggerJson = {8}, ParametersJson = {9},
+                   Enabled = {10}, CreatedAt = {11}, UpdatedAt = {12}
+             WHERE Id = {13};
+            """,
+            [next.Id, next.Name, next.MachineId, next.WorkflowId, next.WorkflowVersion,
+             next.FileProfileId, next.SourceResourceId,
+             JsonSerializer.Serialize(next.TargetResourceIds, Json),
+             JsonSerializer.Serialize(next.Trigger, Json),
+             JsonSerializer.Serialize(next.Parameters ?? new Dictionary<string, object?>(), Json),
+             next.Enabled ? 1 : 0,
+             next.CreatedAt.ToString("O"), next.UpdatedAt.ToString("O"), definition.Id], ct);
+        if (rows != 1)
+            throw new InvalidOperationException(
+                $"binding '{definition.Id}' changed concurrently while changing its identity");
+        await tx.CommitAsync(ct);
+        return next;
+    }
+
     public async ValueTask<bool> RemoveAsync(string id, CancellationToken ct = default)
     {
         await using var context = db();
@@ -287,7 +320,7 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
     private static bool IsExcluded(string machine, string profile, IReadOnlyList<string>? exclusions) =>
         exclusions?.Contains($"{machine}:{profile}", StringComparer.Ordinal) == true;
 
-    private static string BindingId(string workflowId, int version, string machine, string profile) =>
+    public static string BindingId(string workflowId, int version, string machine, string profile) =>
         $"binding:{workflowId}:v{version}:{machine}:{profile}";
 
     private static CollectionBindingDefinition ToDefinition(BindingRow row) => new(

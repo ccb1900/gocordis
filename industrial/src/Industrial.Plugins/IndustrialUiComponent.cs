@@ -2079,7 +2079,7 @@ public sealed class IndustrialUiComponent : Component
         await bindings.CreateBulkAsync(request.MachineIds, request.FileProfileIds,
             request.WorkflowId, request.WorkflowVersion, request.SourceResourcePattern,
             request.TargetResourceIds, request.TriggerKind, request.Cron, request.Parameters,
-            request.Exclusions);
+            request.Exclusions, RequestTimezone(body, request));
     }
 
     private static IReadOnlyList<(string MachineId, string FileProfileId)> ReadCombinations(JsonObject body)
@@ -2116,7 +2116,8 @@ public sealed class IndustrialUiComponent : Component
         ValidateTrigger(request.TriggerKind, request.Cron, RequestTimezone(body, request), "create-combinations");
         await bindings.CreateCombinationsAsync(ReadCombinations(body), request.WorkflowId,
             request.WorkflowVersion, request.SourceResourcePattern, request.TargetResourceIds,
-            request.TriggerKind, request.Cron, request.Parameters);
+            request.TriggerKind, request.Cron, request.Parameters,
+            RequestTimezone(body, request));
     }
 
     private static async ValueTask SaveBindingAsync(
@@ -2161,7 +2162,7 @@ public sealed class IndustrialUiComponent : Component
             : new Dictionary<string, object?>(existing.Trigger.Config);
         if (!string.IsNullOrWhiteSpace(timezone)) triggerConfig["timezone"] = timezone;
         var triggerEvent = body.ContainsKey("eventName") ? Text(body, "eventName") : existing.Trigger.EventName;
-        await bindings.RegisterAsync(existing with
+        var updated = existing with
         {
             Name = Text(body, "name") ?? existing.Name,
             WorkflowId = workflowId, WorkflowVersion = version,
@@ -2173,7 +2174,19 @@ public sealed class IndustrialUiComponent : Component
                 ? enabled : existing.Enabled,
             CreatedAt = existing.CreatedAt,
             UpdatedAt = DateTimeOffset.UtcNow,
-        });
+        };
+        // Keep imported/custom IDs stable when only configuration changes.
+        // When an identity field really changes, move to the deterministic ID
+        // in one transaction so the ID always describes the current relation.
+        var identityChanged = workflowId != existing.WorkflowId ||
+                              version != existing.WorkflowVersion ||
+                              machineId != existing.MachineId ||
+                              profileId != existing.FileProfileId;
+        var targetId = identityChanged
+            ? Industrial.Core.CollectionBindingRegistry.BindingId(
+                workflowId, version, machineId, profileId)
+            : existing.Id;
+        await bindings.RekeyAsync(updated with { Id = targetId }, targetId);
     }
 
     private static async ValueTask DeleteCredentialAsync(

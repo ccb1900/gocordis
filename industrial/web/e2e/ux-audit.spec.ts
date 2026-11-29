@@ -62,6 +62,16 @@ test("relation matrix expresses non-Cartesian bindings through the UI", async ({
   await page.getByRole("button", { name: "清除分组" }).click();
   await page.getByLabel("机台 ID 列表").fill(`${m1},${m2},${m3}`);
   await expect(matrix.getByRole("row")).toHaveCount(4);
+
+  await page.getByRole("button", { name: `UX M1-${runId} 整行切换` }).click();
+  await expect(page.getByLabel(`UX M1-${runId} 使用 Profile A`)).not.toBeChecked();
+  await page.getByRole("button", { name: `UX M1-${runId} 整行切换` }).click();
+  await expect(page.getByLabel(`UX M1-${runId} 使用 Profile A`)).toBeChecked();
+  await page.getByRole("checkbox", { name: "全选文件格式 Profile B" }).click();
+  await expect(page.getByLabel(`UX M2-${runId} 使用 Profile B`)).not.toBeChecked();
+  await page.getByRole("checkbox", { name: "全选文件格式 Profile B" }).click();
+  await expect(page.getByLabel(`UX M2-${runId} 使用 Profile B`)).toBeChecked();
+
   await page.getByLabel(`UX M2-${runId} 使用 Profile B`).uncheck();
   await page.getByLabel(`UX M3-${runId} 使用 Profile A`).uncheck();
   await expect(page.getByLabel("例外规则")).toHaveValue(new RegExp(`${m2}:${pb}`));

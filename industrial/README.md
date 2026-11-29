@@ -27,6 +27,6 @@ run command through the owning Fiber's effect stack.
 - `src/Industrial.Elsa` — Elsa 3 PoC adapter (activity contributed by a plugin, Definition → Elsa publish).
 - `src/Industrial.Host` — ASP.NET Core host composing the existing Cordis Runtime/Registry/WebUiServer.
 
-See `docs/architecture/current-state.md` and `docs/architecture/gap-analysis.md`.
+See `docs/architecture/current-state.md` and `docs/architecture/gap-analysis.md`. For field installation and operations, see `docs/operations/field-deployment.md`.
 
 Execution/maintenance leases are renewed for the entire workflow, recovery and retry lifetime.

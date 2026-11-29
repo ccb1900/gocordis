@@ -35,8 +35,7 @@ export async function bindingStep(page: any, name: string) {
 
 async function openDetails(page: any, summary: string) {
   const summaryLocator = page.locator("summary").filter({ hasText: summary }).first();
-  const details = page.locator("details").filter({ has: summaryLocator }).first();
-  if (await details.count() === 0) return;
+  const details = summaryLocator.locator("xpath=..");
   if (!(await details.evaluate((element: HTMLDetailsElement) => element.open)))
     await summaryLocator.click();
 }

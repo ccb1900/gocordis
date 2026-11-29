@@ -187,6 +187,7 @@ STORY_TESTS = {
     ],
     "profile-version": [
         "BindingRunIntegrityTests.PinnedFileProfileVersionRunsTheHistoricalDefinition",
+        "FileProfileVersionTests.RemovingAProfileClearsItsVersionHistoryBeforeIdReuse",
     ],
 }
 STORY_ROWS = {
@@ -206,7 +207,7 @@ STORY_ROWS = {
     "manual and scheduled binding runs enforce machine and profile enabled at the same execution boundary": "binding-run-policy",
     "bounded execution/file query windows are applied in the ledger database and keep exact run/file identities": "query-paging",
     "local, UNC and FTP source resources share one association-first resolution contract": "source-resolution",
-    "file profile versions are immutable history and a binding can pin an exact version with a run snapshot": "profile-version",
+    "file profile versions are immutable history, a binding can pin an exact version with a run snapshot, and deletion clears history before id reuse": "profile-version",
 }
 industrial_code = next((s["exitCode"] for s in suites if s["suite"] == "industrial-dotnet"), 1)
 # console;verbosity=normal prints "  Passed Namespace.Class.Method [duration]".
@@ -267,7 +268,7 @@ report = {
         {"requirement": "bounded execution/file query windows are applied in the ledger database and keep exact run/file identities", "status": "failed", "evidence": "industrial-dotnet.log"},
         {"requirement": "manual and scheduled binding runs enforce machine and profile enabled at the same execution boundary", "status": "failed", "evidence": "industrial-dotnet.log"},
         {"requirement": "local, UNC and FTP source resources share one association-first resolution contract", "status": "failed", "evidence": "industrial-dotnet.log"},
-        {"requirement": "file profile versions are immutable history and a binding can pin an exact version with a run snapshot", "status": "failed", "evidence": "industrial-dotnet.log"},
+        {"requirement": "file profile versions are immutable history, a binding can pin an exact version with a run snapshot, and deletion clears history before id reuse", "status": "failed", "evidence": "industrial-dotnet.log"},
         {"requirement": "schedule trigger configuration and automatic cron run", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-browser-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"},
         {"requirement": "backfill preview before execution", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-browser-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"},
         {"requirement": "CSV imports for machines, file profiles and bindings with schedule/manual trigger policy persisted across restart", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 and next(s for s in suites if s["suite"] == "industrial-browser-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; ConfigurationImportTests.CsvImportsTriggerPolicyVersionUpgradeAndRestartPersist; industrial-browser-e2e.log; industrial/web/e2e/scale-e2e.spec.ts"},

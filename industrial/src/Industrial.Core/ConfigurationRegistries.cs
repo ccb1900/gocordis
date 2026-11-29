@@ -86,8 +86,14 @@ public sealed class FileProfileRegistry(Func<IndustrialDbContext> db) : IFilePro
             .ToListAsync(ct);
         if (references.FirstOrDefault()?.Value > 0)
             throw new InvalidOperationException($"file profile '{id}' is referenced by collection bindings");
+        await using var tx = await context.Database.BeginTransactionAsync(ct);
         var rows = await context.Database.ExecuteSqlRawAsync(
             "DELETE FROM FileProfiles WHERE Id = {0};", [id], ct);
+        // A deleted id may be reused. Keeping its old immutable versions would
+        // let a new binding pin a definition from a profile that no longer exists.
+        await context.Database.ExecuteSqlRawAsync(
+            "DELETE FROM FileProfileVersions WHERE Id = {0};", [id], ct);
+        await tx.CommitAsync(ct);
         return rows > 0;
     }
 

@@ -3,7 +3,7 @@
 This is the **only** place for current branch, entry commands, verified counts and known gaps. `README.md` is the front door. Everything under `docs/migration/` is archive except `existence-audit.md` and `completeness-ledger.md`; never read old SHAs or counts from the archive as current state.
 
 - **Branch**: `dotnet` (tracks `origin/dotnet`).
-- **Code / evidence**: latest product code commit `3469ffe721de9af33babcb6479f11c2261ce4cf6`; external evidence is bound to that commit. A later evidence-binding HEAD does not change product code.
+- **Code / evidence**: latest product code commit `f1bd44f8154fd2605fd758c7f9243040413e9b8a`; external evidence is bound to that commit. A later evidence-binding HEAD does not change product code.
 - **Rules / manuals**: `AGENTS.md`, `docs/guide/csharp-developer-manual.md`, `docs/guide/user-manual.md`.
 
 ## Product entry
@@ -72,7 +72,7 @@ bash tools/release/test-report.sh artifacts/test-report
 
 ## Current gate
 
-`bash tools/release/test-report.sh artifacts/test-report` at `3469ffe7`: **1111 passed / 7 skipped / 0 failed suites / 0 not-executed suites**. Real SQL Server, MySQL, Windows UNC, browser UNC and multi-target recovery evidence are bound to that commit. The only intentionally non-passed acceptance row is “Windows UNC/SMB execution on this macOS host”; Windows runner evidence is the acceptance proof.
+`bash tools/release/test-report.sh artifacts/test-report` at `f1bd44f8`: **1114 passed / 7 skipped / 0 failed suites / 0 not-executed suites**. Real SQL Server, MySQL, Windows UNC, browser UNC and multi-target recovery evidence are bound to that commit. The only intentionally non-passed acceptance row is “Windows UNC/SMB execution on this macOS host”; Windows runner evidence is the acceptance proof.
 
 ## Doc layers
 

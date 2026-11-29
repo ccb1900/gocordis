@@ -2,11 +2,11 @@
 
 本文件是**当前产品需求基线**，不是迁移历史。它回答一个问题：工业现场停机、断网、文件变化、数据库故障之后，用户的数据究竟能不能完整回来，并且配置和操作是否足够简单。
 
-规范词：**MUST**（必须）、**SHOULD**（应该）、**MAY**（可以）。状态列中的“部分”表示已有能力但不满足目标，不能当作完成。当前外部证据绑定于代码提交 `50fbf0a7`；当前 `HEAD a3858ce` 是证据之后的绑定提交，尚未重新绑定证据。
+规范词：**MUST**（必须）、**SHOULD**（应该）、**MAY**（可以）。状态列中的“部分”表示已有能力但不满足目标，不能当作完成。当前外部证据绑定于代码提交 `f1bd44f8`；当前 `HEAD` 是证据绑定提交，产品代码未再变化。
 
 | 编号 | 需求 | 当前状态 | 目标状态 / 验收证据 |
 |---|---|---|---|
-| PR-01 | Windows 优先部署 | 已有真实 UNC/SMB 会话、打包宿主与 Windows runner 证据；`windows-dotnet.yml` 现也构建/测试 `Industrial.slnx`；本机 macOS 跳过本地 UNC；外部证据绑定于 `50fbf0a7` | Windows 服务/安装包仍是已知限制（当前为手动启动打包宿主）；`windows-unc`、`windows-unc-browser` 证据绑定到代码提交 |
+| PR-01 | Windows 优先部署 | 已有真实 UNC/SMB 会话、打包宿主与 Windows runner 证据；`windows-dotnet.yml` 现也构建/测试 `Industrial.slnx`；本机 macOS 跳过本地 UNC；外部证据绑定于 `f1bd44f8` | Windows 服务/安装包仍是已知限制（当前为手动启动打包宿主）；`windows-unc`、`windows-unc-browser` 证据绑定到代码提交 |
 | PR-02 | 本地目录采集 | 已实现 `LocalFileSource`，支持目录/单文件路径、静默期与哈希身份 | 保持；`FileDiscoveryStabilityTests`、`BindingRunIntegrityTests` |
 | PR-03 | UNC/SMB 采集 | 已实现凭证会话、`SourceSessionScope` 整工作流 lease 与 Windows E2E；`FileSource.cs` 注释已与整工作流 lease 对齐 | 保持；`UncConnectionLease`、`SourceSessionScope`、Windows runner 证据 |
 | PR-04 | FTP/SFTP 采集 | 部分：FTP/FTPS 已实现（FluentFTP、资源凭证、下载到本地缓存后走同一条 ledger/stage 管线），UI 可选 FTP 资源；**SFTP 未实现，真实 FTP E2E 未绑定** | 真实 FTP E2E；SFTP 作为独立资源类型 |

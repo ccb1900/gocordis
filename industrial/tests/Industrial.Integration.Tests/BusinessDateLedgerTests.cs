@@ -76,6 +76,55 @@ public sealed class BusinessDateLedgerTests
     }
 
     [Fact]
+    public async Task NoDataDateCanBeReclaimedAndCompletedWhenTheLateFileArrives()
+    {
+        using var temp = new TempDir();
+        await using var runtime = CreateRuntime(temp.Root, temp.SourceRoot,
+            out _, out var ledger);
+        var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+        var firstRun = await ledger.StartAsync("late-file-binding");
+        var firstClaim = await ledger.ClaimDateAsync("late-file-binding", date, firstRun.Id,
+            TimeSpan.FromMinutes(5));
+        Assert.NotNull(firstClaim);
+        await ledger.CompleteDateAsync(firstClaim.Id, firstClaim.LeaseToken!,
+            CollectionDateStatus.NoData, 0, "no source file was discovered");
+
+        var secondRun = await ledger.StartAsync("late-file-binding");
+        var reprobe = await ledger.ClaimDateAsync("late-file-binding", date, secondRun.Id,
+            TimeSpan.FromMinutes(5));
+        Assert.NotNull(reprobe);
+        await ledger.CompleteDateAsync(reprobe.Id, reprobe.LeaseToken!,
+            CollectionDateStatus.Succeeded, 1, null);
+
+        var state = Assert.Single(await ledger.ListDatesAsync());
+        Assert.Equal(CollectionDateStatus.Succeeded, state.Status);
+        Assert.Equal(1, state.Files);
+        Assert.DoesNotContain(date, BusinessDatePlanner.Plan([state], "late-file-binding", date, 0));
+    }
+
+    [Fact]
+    public async Task ReopenDateDoesNotOverwriteASucceededDate()
+    {
+        using var temp = new TempDir();
+        await using var runtime = CreateRuntime(temp.Root, temp.SourceRoot,
+            out _, out var ledger);
+        var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-2);
+        var run = await ledger.StartAsync("succeeded-binding");
+        var claim = await ledger.ClaimDateAsync("succeeded-binding", date, run.Id,
+            TimeSpan.FromMinutes(5));
+        Assert.NotNull(claim);
+        await ledger.CompleteDateAsync(claim.Id, claim.LeaseToken!,
+            CollectionDateStatus.Succeeded, 1, null);
+
+        var reopened = await ledger.ReopenDateAsync("succeeded-binding", date);
+        Assert.NotNull(reopened);
+        Assert.Equal(CollectionDateStatus.Succeeded, reopened.Status);
+        Assert.DoesNotContain(date,
+            BusinessDatePlanner.Plan([reopened], "succeeded-binding",
+                DateOnly.FromDateTime(DateTime.UtcNow), 0));
+    }
+
+    [Fact]
     public void PlannerReprobesNoDataButNotMaintenance()
     {
         var target = new DateOnly(2026, 11, 20);
@@ -265,6 +314,37 @@ public sealed class BusinessDateLedgerTests
                 ["bindingId"] = "history-binding", ["date"] = today.ToString("yyyy-MM-dd"),
             }));
         Assert.Contains("completed business date", future.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BindingLateProbeDaysBoundsNoDataReprobe()
+    {
+        using var temp = new TempDir();
+        await using var runtime = CreateRuntime(temp.Root, temp.SourceRoot,
+            out var api, out var ledger);
+        await SaveAndPublishAsync(api, SourceOnlyTemplate("late-window-template"));
+        Assert.True(await api.ExecuteAsync("industrial/import-bindings", new JsonObject
+        {
+            ["csv"] = "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
+                      "sourceResourceId,targetResourceIds,triggerKind,cron,parameters\n" +
+                      "b-late,Late,machine,late-window-template,1,p,source-1,target,manual,," +
+                      "catchUpDays=0;lateProbeDays=3\n",
+        }));
+
+        var stale = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-6);
+        var run = await ledger.StartAsync("b-late");
+        var claim = await ledger.ClaimDateAsync("b-late", stale, run.Id, TimeSpan.FromMinutes(5));
+        Assert.NotNull(claim);
+        await ledger.CompleteDateAsync(claim.Id, claim.LeaseToken!,
+            CollectionDateStatus.NoData, 0, "upstream file not present");
+        var attempts = (await ledger.ListDatesAsync()).Single().Attempts;
+
+        Assert.True(await api.ExecuteAsync("industrial/run-binding",
+            new JsonObject { ["bindingId"] = "b-late" }));
+        var state = Assert.Single(await ledger.ListDatesAsync());
+        Assert.Equal(CollectionDateStatus.NoData, state.Status);
+        Assert.Equal(attempts, state.Attempts);
+        Assert.Contains("upstream file not present", state.Error ?? string.Empty);
     }
 
     [Fact]

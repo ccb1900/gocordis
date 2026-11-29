@@ -1687,7 +1687,8 @@ public sealed class IndustrialElsaComponent : Component
         var catchUpDays = ResolveCatchUpDays(id, binding.Parameters, explicitHistory,
             payloadCatchUp);
         var businessDates = BusinessDatePlanner.Plan(
-            await ledger.ListDatesAsync(ct), binding.Id, target, catchUpDays);
+            await ledger.ListDatesAsync(ct), binding.Id, target, catchUpDays,
+            lateProbeDays: ResolveLateProbeDays(id, binding.Parameters));
         var dateClaims = new List<(DateOnly Date, string Id, string Token)>();
         var businessRunId = $"binding-run-{binding.Id}-{Guid.NewGuid():N}";
         foreach (var businessDate in businessDates)
@@ -1915,6 +1916,22 @@ public sealed class IndustrialElsaComponent : Component
                 $"binding '{bindingId}' catchUpDays must be an integer between 0 and {maximum} " +
                 $"for {(explicitHistory ? "explicit history" : "automatic")} runs " +
                 $"(hard maximum {BusinessDatePlanner.MaxExplicitHistoryDays}); got '{raw}'");
+        }
+        return parsed;
+    }
+
+    private static int ResolveLateProbeDays(string bindingId,
+        IReadOnlyDictionary<string, object?>? parameters)
+    {
+        var configured = parameters?.FirstOrDefault(pair =>
+            string.Equals(pair.Key, "lateProbeDays", StringComparison.OrdinalIgnoreCase));
+        if (configured?.Value is not { } raw) return BusinessDatePlanner.DefaultLateProbeDays;
+        if (!int.TryParse(raw.ToString(), out var parsed) ||
+            parsed < 1 || parsed > BusinessDatePlanner.MaxExplicitHistoryDays)
+        {
+            throw new InvalidOperationException(
+                $"binding '{bindingId}' lateProbeDays must be an integer between 1 and " +
+                $"{BusinessDatePlanner.MaxExplicitHistoryDays}; got '{raw}'");
         }
         return parsed;
     }

@@ -1011,12 +1011,13 @@ public sealed class CollectionLedger : ICollectionLedger
                    LeaseExpiresAt = {2}, LastRunId = {3}, Error = NULL, UpdatedAt = {4}
              WHERE Id = {5} AND
                    (Status IN ({6}, {7}, {8}) OR
-                    (Status = {9} AND (LeaseExpiresAt IS NULL OR LeaseExpiresAt < {10})));
+                    (Status IN ({9}, {11}) AND
+                     (LeaseExpiresAt IS NULL OR LeaseExpiresAt < {10})));
             """,
             CollectionDateStatus.Running, token, now.Add(lease).ToString("O"), runId,
             now.ToString("O"), id, CollectionDateStatus.Pending, CollectionDateStatus.Failed,
             CollectionDateStatus.Interrupted, CollectionDateStatus.Running,
-            now.ToString("O"), ct);
+            now.ToString("O"), CollectionDateStatus.NoData, ct);
         if (rows != 1) return null;
         // Read the claimed row back: Attempts (and the lease) are owned by the
         // database, not by the caller's arithmetic. A competing claim that
@@ -1108,9 +1109,10 @@ public sealed class CollectionLedger : ICollectionLedger
                SET Status = {0}, ClaimToken = NULL, LeaseExpiresAt = NULL,
                    Error = '', UpdatedAt = {1}
              WHERE Id = {2}
+               AND Status <> {4}
                AND (ClaimToken IS NULL OR LeaseExpiresAt IS NULL OR LeaseExpiresAt <= {3});
             """,
-            CollectionDateStatus.Pending, now, id, now, ct);
+            CollectionDateStatus.Pending, now, id, now, CollectionDateStatus.Succeeded, ct);
         if (updated == 0)
         {
             await Exec(db,

@@ -43,6 +43,7 @@ test("binding run parameters reach the published template at runtime", async ({ 
   await page.getByLabel("来源资源模板").fill("params-source");
   await page.getByLabel("运行参数").fill("lookbackDays=7;shift=night");
   await page.getByRole("button", { name: "生成绑定" }).click();
+  await page.getByRole("button", { name: "确认创建" }).click();
 
   const bindingId = `binding:${template.workflowId}:v1:params-machine:p-params`;
   await expect.poll(async () => {

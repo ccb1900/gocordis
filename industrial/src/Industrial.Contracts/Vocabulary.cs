@@ -223,9 +223,14 @@ public sealed record CollectionBindingDefinition(
     bool Enabled, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     IReadOnlyDictionary<string, object?>? Parameters = null);
 
+public sealed record BindingPreviewItem(
+    string BindingId, string MachineId, string FileProfileId,
+    string SourceResourceId, string SourceResolution, string Status);
+
 public sealed record BindingPreview(
     int Total, int Created, IReadOnlyList<string> Conflicts,
-    IReadOnlyList<string> MissingResources, IReadOnlyList<string> Errors);
+    IReadOnlyList<string> MissingResources, IReadOnlyList<string> Errors,
+    IReadOnlyList<BindingPreviewItem>? Items = null);
 
 public interface IFileProfileRegistry
 {

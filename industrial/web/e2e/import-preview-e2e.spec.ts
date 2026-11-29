@@ -48,6 +48,7 @@ test("import preview reports row errors and bulk exclusions skip invalid combina
   await expect(page.getByTestId("import-error-row-4")).toContainText("unknown triggerKind");
 
   await page.getByRole("button", { name: "生成绑定" }).click();
+  await page.getByRole("button", { name: "确认创建" }).click();
   await expect.poll(async () => {
     const rows = (await (await page.request.get("/api/query/industrial/bindings")).json()).data;
     return rows.filter((row: { id: string }) => row.id.startsWith("binding:preview-template:v1:")).length;

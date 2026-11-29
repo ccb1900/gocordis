@@ -22,6 +22,14 @@ const workbookBase64 = (file: File) => new Promise<string>((resolve, reject) => 
   reader.readAsDataURL(file);
 });
 
+const previewColumns = [
+  { title: "机台", dataIndex: "machineId" },
+  { title: "文件格式", dataIndex: "fileProfileId" },
+  { title: "来源资源", dataIndex: "sourceResourceId" },
+  { title: "来源解析", dataIndex: "sourceResolution" },
+  { title: "结果", dataIndex: "status" },
+];
+
 export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx: Context }) {
   const [bindings, setBindings] = useState<any[]>([]);
   const [machines, setMachines] = useState<any[]>([]);
@@ -53,6 +61,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [upgradeVersion, setUpgradeVersion] = useState(1);
   const [filter, setFilter] = useState("");
   const [editingBinding, setEditingBinding] = useState<any>(null);
+  const [pendingCreate, setPendingCreate] = useState<{ payload: any; report: any } | null>(null);
   const [bindingParamsText, setBindingParamsText] = useState("");
   const [groupFilter, setGroupFilter] = useState("");
   const [copyFrom, setCopyFrom] = useState<string | undefined>();
@@ -239,11 +248,21 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         setError("当前关系矩阵为空，请先勾选至少一个有效的设备/格式组合");
         return;
       }
-      await ctx.hubCommand("industrial/create-combinations", payload);
+      setPendingCreate({ payload, report });
+    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    finally { setBusy(false); }
+  }, [bindingPayload, machineIds, profileIds, serverPreview, targetIds, workflowId]);
+
+  const confirmCreate = useCallback(async () => {
+    if (!pendingCreate) return;
+    setBusy(true); setError(null);
+    try {
+      await ctx.hubCommand("industrial/create-combinations", pendingCreate.payload);
+      setPendingCreate(null);
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
-  }, [bindingPayload, ctx, load, machineIds, profileIds, serverPreview, targetIds, workflowId]);
+  }, [ctx, load, pendingCreate]);
 
   const setEnabled = useCallback(async (binding: any, enabled: boolean) => {
     setBusy(true); setError(null);
@@ -547,6 +566,11 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           message={`批量预览：${bindingPreviewReport.total} 组合，创建 ${bindingPreviewReport.create}`}
           description={`冲突 ${bindingPreviewReport.conflicts?.length ?? 0}；缺失 ${bindingPreviewReport.missing?.length ?? 0}；错误 ${bindingPreviewReport.errors?.length ?? 0}`} />
       )}
+      {bindingPreviewReport?.items?.length > 0 && (
+        <Table rowKey="bindingId" size="small" pagination={false}
+          data-testid="binding-preview-items"
+          dataSource={bindingPreviewReport.items} columns={previewColumns} />
+      )}
       {importPreviewReport && (
         <Alert type={importPreviewReport.errors?.length ? "warning" : "success"} showIcon
           data-testid="import-preview-report"
@@ -683,6 +707,19 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
             </Typography.Text>;
           } },
         ]} />
+      <Modal open={pendingCreate !== null} data-testid="binding-create-confirm"
+        title="确认创建采集绑定" okText="确认创建" cancelText="取消"
+        onCancel={() => setPendingCreate(null)} onOk={() => void confirmCreate()}
+        width={880} confirmLoading={busy}>
+        {pendingCreate && <Space direction="vertical" style={{ width: "100%" }}>
+          <Alert type="info" showIcon
+            message={`即将创建 ${pendingCreate.report?.create ?? 0} 条绑定，共 ${pendingCreate.report?.total ?? 0} 个组合`}
+            description={`冲突 ${pendingCreate.report?.conflicts?.length ?? 0}；缺失 ${pendingCreate.report?.missing?.length ?? 0}；错误 ${pendingCreate.report?.errors?.length ?? 0}`} />
+          <Table rowKey="bindingId" size="small" pagination={false}
+            data-testid="binding-create-items"
+            dataSource={pendingCreate.report?.items ?? []} columns={previewColumns} />
+        </Space>}
+      </Modal>
       <Modal open={editingBinding !== null} title="编辑采集绑定"
         okText="保存绑定" cancelText="取消" onCancel={() => setEditingBinding(null)}
         onOk={() => void saveBinding()} width={720} confirmLoading={busy}>

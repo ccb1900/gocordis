@@ -68,8 +68,13 @@ test("relation matrix expresses non-Cartesian bindings through the UI", async ({
 
   await page.getByRole("button", { name: "预览绑定" }).click();
   await expect(page.getByTestId("binding-preview-report")).toContainText("4 组合");
+  await expect(page.getByTestId("binding-preview-items")).toContainText("pattern");
+  await expect(page.getByTestId("binding-preview-items")).toContainText("create");
 
   await page.getByRole("button", { name: "生成绑定" }).click();
+  await expect(page.getByRole("dialog", { name: "确认创建采集绑定" })).toBeVisible();
+  await expect(page.getByTestId("binding-create-items")).toContainText("create");
+  await page.getByRole("button", { name: "确认创建" }).click();
   await expect(page.getByTestId("binding-preview-report")).toContainText("创建 4");
   await expect(page.getByText(/服务端预览发现问题/)).toHaveCount(0);
   await expect.poll(async () => {

@@ -2069,6 +2069,12 @@ public sealed class IndustrialUiComponent : Component
         ["conflicts"] = new JsonArray(preview.Conflicts.Select(id => (JsonNode?)id).ToArray()),
         ["missing"] = new JsonArray(preview.MissingResources.Select(id => (JsonNode?)id).ToArray()),
         ["errors"] = new JsonArray(preview.Errors.Select(message => (JsonNode?)message).ToArray()),
+        ["items"] = new JsonArray((preview.Items ?? []).Select(item => (JsonNode?)new JsonObject
+        {
+            ["bindingId"] = item.BindingId, ["machineId"] = item.MachineId,
+            ["fileProfileId"] = item.FileProfileId, ["sourceResourceId"] = item.SourceResourceId,
+            ["sourceResolution"] = item.SourceResolution, ["status"] = item.Status,
+        }).ToArray()),
     };
 
     private static async ValueTask CreateBindingsAsync(JsonNode? payload, ICollectionBindingRegistry bindings)

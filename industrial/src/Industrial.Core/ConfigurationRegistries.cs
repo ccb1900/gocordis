@@ -195,8 +195,8 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
             .Where(m => machineIds.Contains(m.Id)).Select(m => m.Id).ToListAsync(ct)).ToHashSet();
         var existingProfiles = (await context.Database.SqlQueryRaw<IdRow>(
             "SELECT Id FROM FileProfiles;").ToListAsync(ct)).Select(r => r.Id).ToHashSet();
-        var existingResources = (await context.Resources.AsNoTracking()
-            .Select(r => r.Id).ToListAsync(ct)).ToHashSet();
+        var resources = await context.Resources.AsNoTracking().ToListAsync(ct);
+        var resourceIds = resources.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
         var published = await context.Workflows.AsNoTracking().AnyAsync(
             w => w.WorkflowId == workflowId && w.Version == workflowVersion &&
                  w.Kind == "Published", ct);
@@ -207,27 +207,34 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
             errors.Add($"file profile {profile} does not exist");
         var missing = new HashSet<string>(StringComparer.Ordinal);
         foreach (var target in targetResourceIds)
-            if (!existingResources.Contains(target)) missing.Add(target);
-        foreach (var machine in machineIds)
-        {
-            var source = sourceResourcePattern.Replace("{machine}", machine, StringComparison.Ordinal);
-            if (!existingResources.Contains(source)) missing.Add(source);
-        }
+            if (!resourceIds.Contains(target)) missing.Add(target);
         var existingIds = (await context.Database.SqlQueryRaw<IdRow>(
             "SELECT Id FROM CollectionBindings;").ToListAsync(ct))
             .Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
-        var conflicts = new List<string>();
-        var creatable = 0;
+
+        var items = new List<BindingPreviewItem>();
         foreach (var (machine, profile) in pairs)
         {
-            var source = sourceResourcePattern.Replace("{machine}", machine, StringComparison.Ordinal);
             var id = BindingId(workflowId, workflowVersion, machine, profile);
-            if (existingIds.Contains(id)) { conflicts.Add(id); continue; }
-            if (published && existingMachines.Contains(machine) && existingResources.Contains(source) &&
-                existingProfiles.Contains(profile)) creatable++;
+            var (sourceId, origin) = ResolveSource(machine, sourceResourcePattern, resources, errors);
+            string status;
+            if (existingIds.Contains(id)) status = "conflict";
+            else if (sourceId is null)
+            {
+                status = "missing-resource";
+                missing.Add(sourceResourcePattern.Replace("{machine}", machine, StringComparison.Ordinal));
+            }
+            else if (!published || !existingMachines.Contains(machine) || !existingProfiles.Contains(profile))
+                status = "error";
+            else status = "create";
+            items.Add(new BindingPreviewItem(id, machine, profile, sourceId ?? string.Empty,
+                origin, status));
         }
+        var conflicts = items.Where(item => item.Status == "conflict")
+            .Select(item => item.BindingId).ToList();
+        var creatable = items.Count(item => item.Status == "create");
         return new BindingPreview(pairs.Count, creatable, conflicts,
-            missing.OrderBy(id => id, StringComparer.Ordinal).ToArray(), errors);
+            missing.OrderBy(id => id, StringComparer.Ordinal).ToArray(), errors, items);
     }
 
     private async ValueTask<BindingPreview> CreatePairsAsync(
@@ -251,8 +258,9 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
             new TriggerDefinition(triggerKind, cron, null, triggerConfig), Json);
         var targets = JsonSerializer.Serialize(targetResourceIds, Json);
         var parametersJson = JsonSerializer.Serialize(parameters ?? new Dictionary<string, object?>(), Json);
-        foreach (var (machine, profile) in pairs)
+        foreach (var item in preview.Items ?? [])
         {
+            if (item.Status != "create") continue;
             var now = DateTimeOffset.UtcNow.ToString("O");
             created += await context.Database.ExecuteSqlRawAsync(
                 """
@@ -261,13 +269,32 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
                    SourceResourceId, TargetJson, TriggerJson, ParametersJson, Enabled, CreatedAt, UpdatedAt)
                 VALUES ({0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12});
                 """,
-                [BindingId(workflowId, workflowVersion, machine, profile), $"{machine} / {profile}",
-                 machine, workflowId, workflowVersion, profile,
-                 sourceResourcePattern.Replace("{machine}", machine, StringComparison.Ordinal),
-                 targets, trigger, parametersJson, 1, now, now], ct);
+                [item.BindingId, $"{item.MachineId} / {item.FileProfileId}",
+                 item.MachineId, workflowId, workflowVersion, item.FileProfileId,
+                 item.SourceResourceId, targets, trigger, parametersJson, 1, now, now], ct);
         }
         await tx.CommitAsync(ct);
         return preview with { Created = created };
+    }
+
+    private static (string? Id, string Origin) ResolveSource(
+        string machine, string pattern, IReadOnlyList<ResourceEntity> resources,
+        ICollection<string> errors)
+    {
+        var associated = resources.Where(resource => resource.MachineId == machine && resource.Enabled &&
+                resource.Type is "filesystem.local" or "filesystem.unc")
+            .ToArray();
+        if (associated.Length == 1) return (associated[0].Id, "machine-association");
+        if (associated.Length > 1)
+        {
+            var ids = string.Join(", ", associated.Select(resource => resource.Id));
+            errors.Add($"machine '{machine}' has multiple source resources ({ids}); unbind extras");
+            return (null, "ambiguous-machine-association");
+        }
+        var fromPattern = pattern.Replace("{machine}", machine, StringComparison.Ordinal);
+        return resources.Any(resource => resource.Id == fromPattern && resource.Enabled)
+            ? (fromPattern, "pattern")
+            : (null, "pattern");
     }
 
     private static IReadOnlyList<(string Machine, string Profile)> Expand(

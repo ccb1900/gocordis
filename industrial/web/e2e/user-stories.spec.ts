@@ -507,6 +507,7 @@ test("a user generates bulk bindings instead of copying workflows", async ({ pag
   await page.getByLabel("资源 ID 映射").fill("old-source=resource-bulk-1");
   await page.getByLabel("凭证别名映射").fill("old-cred=machine-credential");
   await page.getByRole("button", { name: "生成绑定" }).click();
+  await page.getByRole("button", { name: "确认创建" }).click();
   await expect.poll(async () => {
     const rows = (await (await page.request.get("/api/query/industrial/bindings")).json()).data;
     return rows.filter((row: { id: string }) => row.id.startsWith("binding:bulk-template:v1:")).length;

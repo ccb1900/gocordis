@@ -16,8 +16,7 @@ public sealed class SharedAssemblyRegistryTests
     public void UnapprovedNameCannotBePromotedIntoTheDefaultContext()
     {
         var name = "Unapproved." + Guid.NewGuid().ToString("N");
-        var dir = Path.Combine(Path.GetTempPath(), "gocordis-shared-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        using var dir = new TempDirectory("gocordis-shared-");
 
         Assert.False(SharedAssemblyRegistry.IsAllowed(name));
         var ex = Assert.Throws<SharedAssemblyNotAllowedException>(
@@ -31,8 +30,7 @@ public sealed class SharedAssemblyRegistryTests
         // Gocordis.Core is pre-approved and already loaded in the Default ALC.
         // A payload with the same name/version/MVID but different bytes must be
         // rejected on the content-hash dimension — no silent identity switch.
-        var dir = Path.Combine(Path.GetTempPath(), "gocordis-shared-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        using var dir = new TempDirectory("gocordis-shared-");
         var name = "Gocordis.Core";
         var source = typeof(Gocordis.Core.Component).Assembly.Location;
         var payload = Path.Combine(dir, name + ".dll");
@@ -58,8 +56,7 @@ public sealed class SharedAssemblyRegistryTests
     public void DeclaredNameMustMatchPayloadAssemblyName()
     {
         var name = "Mismatch." + Guid.NewGuid().ToString("N");
-        var dir = Path.Combine(Path.GetTempPath(), "gocordis-shared-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        using var dir = new TempDirectory("gocordis-shared-");
         File.Copy(typeof(Gocordis.Core.Component).Assembly.Location, Path.Combine(dir, name + ".dll"));
 
         // Seal is the only approval entry; the declared name must match the
@@ -76,8 +73,7 @@ public sealed class SharedAssemblyRegistryTests
     public void HostSealVerifiesAllCandidateCopiesThenLocksTheCanonicalIdentity()
     {
         var name = "Sealed." + Guid.NewGuid().ToString("N");
-        var dir = Path.Combine(Path.GetTempPath(), "gocordis-seal-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        using var dir = new TempDirectory("gocordis-seal-");
         var source = typeof(Gocordis.Core.Component).Assembly.Location;
         // Use an already-approved framework name so Seal need not load a new
         // assembly; two identical copies from distinct paths must be accepted.
@@ -104,6 +100,25 @@ public sealed class SharedAssemblyRegistryTests
                 ["Gocordis.Core"] = new[] { Path.Combine(c, "Gocordis.Core.dll") },
             }));
         Assert.Contains("already sealed", ex.Message);
+    }
+
+    private sealed class TempDirectory : IDisposable
+    {
+        public TempDirectory(string prefix)
+        {
+            Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                prefix + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path);
+        }
+
+        public string Path { get; }
+
+        public static implicit operator string(TempDirectory value) => value.Path;
+
+        public void Dispose()
+        {
+            if (Directory.Exists(Path)) Directory.Delete(Path, recursive: true);
+        }
     }
 
     [Fact]

@@ -17,7 +17,8 @@ public sealed class ProductionRootTests
     [Fact]
     public async Task ElsaLedgerAndStageUseTheSameNormalizedRoot()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"industrial-root-shared-{Guid.NewGuid():N}");
+        using var tempRoot = new TempDirectory("industrial-root-shared-");
+        var root = tempRoot.Path;
         await using var runtime = new Gocordis.Core.Runtime();
         var console = new ConsoleHost(runtime);
         await using var registry = new PluginRegistry(runtime);
@@ -40,6 +41,23 @@ public sealed class ProductionRootTests
             paths["elsaDb"]!.GetValue<string>());
         Assert.Equal(Path.Combine(Path.GetFullPath(root), "industrial-ledger.db"),
             paths["ledgerDb"]!.GetValue<string>());
+    }
+
+    private sealed class TempDirectory : IDisposable
+    {
+        public TempDirectory(string prefix)
+        {
+            Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                prefix + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path);
+        }
+
+        public string Path { get; }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(Path)) Directory.Delete(Path, recursive: true);
+        }
     }
 
     [Fact]

@@ -9,6 +9,7 @@ DRY_RUN="${DRY_RUN:-0}"
 RUN_UNC_BROWSER="${RUN_UNC_BROWSER:-0}"
 
 cd "$ROOT"
+bash "$ROOT/tools/release/cleanup-test-artifacts.sh" --stale >/dev/null 2>&1 || true
 
 changed() {
   {

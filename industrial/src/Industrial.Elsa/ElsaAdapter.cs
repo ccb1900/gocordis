@@ -2806,6 +2806,9 @@ public sealed class IndustrialElsaComponent : Component
                 {
                     Interlocked.Exchange(ref _anyFailure, 1);
                     stageComplete = false;
+                    var view = View(node.Id);
+                    view.Status = "Failed";
+                    view.Error = ex.Message;
                     await _ledger.FailDeliveryAsync(delivery.Id, claim.ClaimToken, ex.Message, ct);
                 }
             }
@@ -2891,6 +2894,9 @@ public sealed class IndustrialElsaComponent : Component
                 {
                     Interlocked.Exchange(ref _anyFailure, 1);
                     stageComplete = false;
+                    var view = View(node.Id);
+                    view.Status = "Failed";
+                    view.Error = ex.Message;
                     await _ledger.FailDeliveryAsync(delivery.Id, claim.ClaimToken, ex.Message, ct);
                 }
             }

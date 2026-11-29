@@ -63,10 +63,10 @@ test("designer guides, snapping, copy/paste, edge reconnect and deletion", async
     node.id !== "read" && node.id !== "store")!;
   expect(pasted.config.resourceId).toBe("source-1");
 
-  // The visible snap command and a native drag both commit grid-aligned
-  // positions; the alignment guide is observable in the real canvas.
+  // The snap command and a native drag both commit grid-aligned positions.
+  // Grid alignment is proven from node coordinates, not a stale global toast.
   await page.getByTestId("designer-snap").click();
-  await expect(page.getByTestId("align-guide")).toBeVisible();
+  await expect(page.getByTestId("align-guide")).toHaveCount(0);
   const dragPoints = await page.evaluate(() => {
     const graph = (document.querySelector('[data-testid="industrial-graph"]') as any).__industrialGraph;
     const src = graph.getNodeData().find((item: any) => item.id === "src");

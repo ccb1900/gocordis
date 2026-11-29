@@ -30,6 +30,10 @@ test("designer repairs collapsed layout, auto-arranges and supports history", as
   await page.request.post("/api/command/industrial/save-workflow", { data: collapsed });
   await page.goto("/industrial/designer?workflowId=usability-flow");
   await expect(page.getByTestId("designer-auto-layout")).toBeVisible();
+  await expect(page.getByTestId("designer-view-menu")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "适应画布", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "居中", exact: true })).toHaveCount(0);
+  await page.getByTestId("designer-view-menu").click();
   await expect(page.getByTestId("designer-fit")).toBeVisible();
   await expect(page.getByTestId("designer-center")).toBeVisible();
   await page.waitForFunction(() => {

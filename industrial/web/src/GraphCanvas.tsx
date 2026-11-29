@@ -5,7 +5,7 @@
 
 import type { Graph } from "@antv/g6";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { alignmentGuides, graphBehaviors, graphOptions, positionsFromG6, workflowToG6 } from "./graph-model";
+import { graphBehaviors, graphOptions, positionsFromG6, workflowToG6 } from "./graph-model";
 import type { ExecutionStateView, NodeDescriptor, WorkflowDefinition } from "./types";
 
 export interface GraphCanvasProps {
@@ -52,7 +52,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
   const connectionStateRef = useRef({ armed: false });
   const gestureOriginRef = useRef<{ x: number; y: number } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; type: "node" | "edge"; id: string } | null>(null);
-  const [alignGuides, setAlignGuides] = useState<string[]>([]);
   const callbacks = useRef<Callbacks>({ onSelect, onDropNode, onCreateEdge, onPositions });
   callbacks.current = { onSelect, onDropNode, onCreateEdge, onPositions, onSelectIds, onSelectEdge };
 
@@ -108,8 +107,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
           connectionState: connectionStateRef.current,
           allowedIds: () => allowedRef.current,
           onPositions: (positions) => callbacks.current.onPositions(positions),
-          onAlign: (guides) => setAlignGuides((previous) =>
-            guides.length > 0 ? guides : previous),
           onSelectIds: (ids) => onSelectIds?.(ids),
           onCreateEdge: (source, target) => callbacks.current.onCreateEdge(source, target),
         }),
@@ -178,8 +175,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
     }));
     const positions = positionsFromG6({ nodes, edges: [] }, allowedRef.current);
     callbacks.current.onPositions(positions);
-    const guides = alignmentGuides(positions);
-    setAlignGuides(guides.length > 0 ? guides : ["已对齐到网格"]);
   };
 
   const drop = (event: DragEvent<HTMLDivElement>) => {
@@ -217,11 +212,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
             <button onClick={() => { onDeleteEdgeById?.(menu.id); setMenu(null); }}>删除连线</button>
           </>}
         </div>}
-        {alignGuides.length > 0 && (
-          <div className="industrial-align-guide" data-testid="align-guide">
-            已对齐 {alignGuides.join(" · ")}
-          </div>
-        )}
         <div className="industrial-graph-hint">
           红色节点=最近运行失败 · Shift+点击多选 · Shift+拖拽框选 · Ctrl/⌘+A 全选 · 方向键微移 · 端口拖拽连线 · 滚轮缩放 · 空格/中键平移
           <button type="button" data-testid="designer-snap" onClick={snapToGrid}>对齐到网格</button>

@@ -242,7 +242,6 @@ export interface GraphBehaviorHandlers {
   /** Shared arm state so a port-origin drag remains a connect gesture until pointerup. */
   connectionState?: { armed: boolean };
   onPositions?: (positions: Record<string, { x: number; y: number }>) => void;
-  onAlign?: (guides: string[]) => void;
   onSelectIds?: (ids: string[]) => void;
   allowedIds?: () => ReadonlySet<string>;
   onCreateEdge?: (source: string, target: string) => { sourcePort: string; targetPort: string } | null;
@@ -289,11 +288,6 @@ export function graphBehaviors(handlers: GraphBehaviorHandlers = {}): any[] {
     const positions = positionsFromG6(
       { nodes, edges: [] }, handlers.allowedIds?.() ?? new Set<string>(), moved);
     handlers.onPositions(positions);
-    // Compare against every node, not only the moved ones: alignment is a
-    // relationship between the dragged node and the rest of the canvas.
-    const allPositions = positionsFromG6(
-      { nodes, edges: [] }, handlers.allowedIds?.() ?? new Set<string>());
-    handlers.onAlign?.(alignmentGuides(allPositions, moved));
   };
   return [
     "zoom-canvas",

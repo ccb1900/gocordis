@@ -361,6 +361,8 @@ for item in report["acceptance"]:
             ("e2e/ux-audit.spec.ts", "FTP resource form configures encryption and a safe default port"),
             ("e2e/ux-audit.spec.ts", "a single binding can be edited without changing its neighbours"),
             ("e2e/designer-selection.spec.ts", "designer supports real multi-selection, group edit and diagram JSON round-trip"),
+            ("e2e/designer-failure.spec.ts", "designer marks the failed node and locates it after an in-page run"),
+            ("e2e/designer-usability.spec.ts", "designer repairs collapsed layout, auto-arranges and supports history"),
         ])
 expected_non_passed = {"Windows UNC/SMB execution on this macOS host"}
 blocking_acceptance = [item["requirement"] for item in report["acceptance"]

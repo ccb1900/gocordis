@@ -3,7 +3,7 @@
 // facade. WorkflowDefinition is the single editable source of truth.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Drawer, InputNumber, Layout, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Drawer, Dropdown, InputNumber, Layout, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
 import { GraphCanvas } from "./GraphCanvas";
 import { NodePalette } from "./NodePalette";
 import { PropertyEditor } from "./PropertyEditor";
@@ -39,6 +39,7 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
   const [resourceIds, setResourceIds] = useState<string[]>([]);
   const [resources, setResources] = useState<ResourceOption[]>([]);
   const [resourceId, setResourceId] = useState("");
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [backfillDays, setBackfillDays] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
@@ -570,10 +571,37 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
               void importDiagram(event.target.files?.[0]);
               event.target.value = "";
             }} />
-          <Button size="small" data-testid="designer-fit" title="缩放并容纳所有节点"
-            onClick={() => graphRef.current?.fitView?.({ when: "always" })}>适应画布</Button>
-          <Button size="small" data-testid="designer-center" title="保持当前缩放并把画布居中"
-            onClick={() => graphRef.current?.fitCenter?.()}>居中</Button>
+          <Dropdown
+            open={viewMenuOpen}
+            onOpenChange={setViewMenuOpen}
+            trigger={["click"]}
+            menu={{
+              items: [
+                {
+                  key: "fit",
+                  label: (
+                    <button type="button" data-testid="designer-fit" title="缩放并容纳所有节点"
+                      onClick={() => {
+                        graphRef.current?.fitView?.({ when: "always" });
+                        setViewMenuOpen(false);
+                      }}>适应画布</button>
+                  ),
+                },
+                {
+                  key: "center",
+                  label: (
+                    <button type="button" data-testid="designer-center" title="保持当前缩放并把画布居中"
+                      onClick={() => {
+                        graphRef.current?.fitCenter?.();
+                        setViewMenuOpen(false);
+                      }}>居中</button>
+                  ),
+                },
+              ],
+            }}
+          >
+            <Button size="small" data-testid="designer-view-menu">视图</Button>
+          </Dropdown>
           <span className="industrial-toolbar-divider" />
           <Space size={4}>
             <Button size="small" loading={busy} onClick={() => void save()}>保存</Button>

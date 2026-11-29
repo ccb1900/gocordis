@@ -46,6 +46,11 @@ if ! curl -fsS "$URL/api/query/industrial/recovery" >/dev/null 2>&1; then
   exit 1
 fi
 
+# The product path must prove the client module comes from the installed
+# industrial.ui package, not from a host-side directory or pre-registration.
+curl -fsS "$URL/api/ui/client-modules" | grep -q 'industrial-designer'
+curl -fsS "$URL/client-modules/industrial-designer/module.js" >/dev/null
+
 NODES=$(curl -fsS "$URL/api/query/industrial/nodes")
 MACHINES=$(curl -fsS "$URL/api/query/industrial/machines")
 python3 - "$NODES" "$MACHINES" <<'PY'

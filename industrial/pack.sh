@@ -58,9 +58,9 @@ pack() {
         echo "industrial.ui package references missing bundle file: $ref" >&2
         exit 1
       fi
-    done < <(grep -rhoE '(from|import)"\./[A-Za-z0-9._-]+\.js"|import\("\./[A-Za-z0-9._-]+\.js"\)' \
+    done < <(grep -rhoE 'from[[:space:]]+"\./[A-Za-z0-9._-]+\.js"|import\("\./[A-Za-z0-9._-]+\.js"\)' \
       "$stage/ui/industrial-designer" | \
-      sed -E 's/^(from|import)"//; s/^import\("//; s/\)$//; s/"$//' | sort -u)
+      sed -E 's/.*"\.\/([A-Za-z0-9._-]+\.js)".*/\1/' | sort -u)
     cat > "$stage/gocordis-ui.json" <<'JSON'
 {
   "resources": [

@@ -6,13 +6,14 @@
 import type { Graph } from "@antv/g6";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { alignmentGuides, graphBehaviors, graphOptions, positionsFromG6, workflowToG6 } from "./graph-model";
-import type { NodeDescriptor, WorkflowDefinition } from "./types";
+import type { ExecutionStateView, NodeDescriptor, WorkflowDefinition } from "./types";
 
 export interface GraphCanvasProps {
   definition: WorkflowDefinition;
   catalog: ReadonlyMap<string, NodeDescriptor>;
   selectedId: string | null;
   selectedIds: string[];
+  execution?: ExecutionStateView | null;
   onSelect: (id: string | null) => void;
   onDropNode: (nodeTypeId: string, x: number, y: number) => void;
   onCreateEdge: (source: string, target: string) => { sourcePort: string; targetPort: string } | null;
@@ -41,7 +42,7 @@ const nodeIdOf = (event: unknown): string | undefined => {
 };
 
 export function GraphCanvas(props: GraphCanvasProps) {
-  const { definition, catalog, selectedId, selectedIds,
+  const { definition, catalog, selectedId, selectedIds, execution,
     onSelect, onDropNode, onCreateEdge, onPositions, onSelectIds, onGraphReady,
     onSelectEdge, onDeleteNodeById, onDuplicateNode, onDeleteEdgeById } = props;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -59,9 +60,9 @@ export function GraphCanvas(props: GraphCanvasProps) {
     ? selectedIds
     : selectedId ? [selectedId] : [];
   const data = useMemo(
-    () => workflowToG6(definition, catalog, effectiveSelection),
+    () => workflowToG6(definition, catalog, effectiveSelection, execution),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [definition, catalog, selectedIds, selectedId]);
+    [definition, catalog, selectedIds, selectedId, execution]);
   const initialData = useRef(data);
   initialData.current = data;
   const allowedRef = useRef<ReadonlySet<string>>(new Set());
@@ -222,7 +223,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           </div>
         )}
         <div className="industrial-graph-hint">
-          Shift+点击多选 · Shift+拖拽框选 · Ctrl/⌘+A 全选 · 方向键微移 · 端口拖拽连线 · 滚轮缩放 · 空格/中键平移
+          红色节点=最近运行失败 · Shift+点击多选 · 框选 · Ctrl/⌘+A 全选 · 方向键微移 · 端口拖拽连线 · 滚轮缩放 · 空格/中键平移
           <button type="button" data-testid="designer-snap" onClick={snapToGrid}>对齐到网格</button>
         </div>
       </div>

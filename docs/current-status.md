@@ -155,6 +155,8 @@ One host-owned `CapabilityCatalog` (`Gocordis.Core`) allocates a single `ICapabi
 - **Final acceptance (only when the change is complete):** `bash tools/release/test-report.sh artifacts/test-report`. This is the single full gate: all .NET solutions/frontend packages, the complete browser suite, packaged/blank-environment flows, real database integrations, and the evidence-bound Windows UNC backend + browser runs. External evidence workflows are triggered only by a product commit, never by an incremental local loop.
 - The 800-fire scheduler test and real external runner jobs are deliberately excluded from the incremental loop because they are slow; the final report includes them.
 
+**UI interaction audit:** `docs/ui-interaction-audit.md` is the current page-by-page keep/merge/delete/redesign list. Implemented: machine groups and group filtering, non-Cartesian relation matrix in the binding console, copy machine relations, cross-object navigation, file-profile trial parsing with the production reader, and failed-node highlighting/locate in the designer. Remaining: full draw.io-level graph management, true guided wizard for first-time users, and end-to-end late-file lifecycle verification.
+
 ## Doc layers
 
 0. **Industrial product requirements (current baseline)**: `docs/product-requirements.md`. It is the acceptance source for Windows-first deployment, sources/formats, 80×10 non-Cartesian scale, yesterday business date with maintenance/late-file semantics, and draw.io-level designer interaction.

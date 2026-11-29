@@ -2,7 +2,7 @@
 // binding rows, never 800 workflow definitions.
 
 import { Alert, Button, Input, InputNumber, Select, Space, Table, Typography } from "./facade-antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { unwrapData } from "./dto";
 
 interface Context {
@@ -51,6 +51,9 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [importReport, setImportReport] = useState<any>(null);
   const [upgradeVersion, setUpgradeVersion] = useState(1);
   const [filter, setFilter] = useState("");
+  const [groupFilter, setGroupFilter] = useState("");
+  const [copyFrom, setCopyFrom] = useState<string | undefined>();
+  const [copyTo, setCopyTo] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -64,6 +67,49 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }, [block?.query, ctx]);
   useEffect(() => { void load(); }, [load]);
+
+  // A machine coming from another page preselects its row in the matrix.
+  useEffect(() => {
+    const machineId = new URLSearchParams(window.location.search).get("machineId");
+    if (machineId) setMachineIds((current) => current.includes(machineId) ? current : [...current, machineId]);
+  }, []);
+
+  const pair = (machine: string, profile: string) => `${machine}:${profile}`;
+  const allPairs = useMemo(
+    () => machineIds.flatMap((machine) => profileIds.map((profile) => pair(machine, profile))),
+    [machineIds, profileIds]);
+  const excludedPairs = useMemo(
+    () => new Set(exclusions.split(/[,\n;]/).map((item: string) => item.trim()).filter(Boolean)),
+    [exclusions]);
+  const selectedRelations = useMemo(
+    () => new Set(allPairs.filter((item) => !excludedPairs.has(item))), [allPairs, excludedPairs]);
+  const groups = useMemo(
+    () => [...new Set(machines.map((machine) => machine.group).filter(Boolean))].sort() as string[],
+    [machines]);
+  const visibleMachines = useMemo(
+    () => machines.filter((machine) => !groupFilter || machine.group === groupFilter),
+    [groupFilter, machines]);
+
+  const setRelations = useCallback((next: Set<string>) => {
+    setExclusions(allPairs.filter((item) => !next.has(item)).join(","));
+  }, [allPairs]);
+
+  const toggleRelation = useCallback((machine: string, profile: string) => {
+    const next = new Set(selectedRelations);
+    const id = pair(machine, profile);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setRelations(next);
+  }, [selectedRelations, setRelations]);
+
+  const copyMachineRelations = useCallback(() => {
+    if (!copyFrom || !copyTo || copyFrom === copyTo) return;
+    const next = new Set(selectedRelations);
+    for (const profile of profileIds) {
+      if (selectedRelations.has(pair(copyFrom, profile))) next.add(pair(copyTo, profile));
+      else next.delete(pair(copyTo, profile));
+    }
+    setRelations(next);
+  }, [copyFrom, copyTo, profileIds, selectedRelations, setRelations]);
 
   const newRequestId = () => typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID() : `r-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -274,6 +320,61 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
       <Typography.Title level={4} style={{ margin: 0 }}>采集任务绑定</Typography.Title>
       {error && <Alert type="error" showIcon message={error} />}
+      <Typography.Title level={5} style={{ margin: 0 }}>1. 选择设备与格式关系</Typography.Title>
+      <Typography.Text type="secondary">
+        勾选表示“该设备使用该格式”并生成一条绑定；取消勾选等同于例外规则。关系会同步到下方例外字段，复用现有批量创建逻辑。
+      </Typography.Text>
+      <Space wrap>
+        <Select aria-label="设备分组筛选" allowClear placeholder="全部设备分组" value={groupFilter || undefined}
+          style={{ width: 200 }} onChange={(value: string | undefined) => setGroupFilter(value ?? "")}
+          options={groups.map((group) => ({ value: group, label: group }))} />
+        <Button size="small" onClick={() => setRelations(new Set(allPairs))}>全选关系</Button>
+        <Button size="small" onClick={() => setRelations(new Set())}>清空关系</Button>
+        <Select aria-label="复制来源设备" allowClear placeholder="复制来源设备" value={copyFrom}
+          onChange={(value: string | undefined) => setCopyFrom(value)}
+          options={machineIds.map((id) => ({ value: id, label: machines.find((m) => m.id === id)?.name ?? id }))} />
+        <Select aria-label="复制目标设备" allowClear placeholder="复制目标设备" value={copyTo}
+          onChange={(value: string | undefined) => setCopyTo(value)}
+          options={machineIds.map((id) => ({ value: id, label: machines.find((m) => m.id === id)?.name ?? id }))} />
+        <Button size="small" disabled={!copyFrom || !copyTo || copyFrom === copyTo}
+          onClick={copyMachineRelations}>复制设备关系</Button>
+      </Space>
+      <div data-testid="binding-relation-matrix" style={{ overflowX: "auto" }}>
+        <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12 }}>
+          <thead>
+            <tr>
+              <th style={{ textAlign: "left", padding: 4 }}>设备 / 格式</th>
+              {profileIds.map((profile) => (
+                <th key={profile} style={{ padding: 4 }}>
+                  {profiles.find((item) => item.id === profile)?.name ?? profile}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {visibleMachines.map((machine) => (
+              <tr key={machine.id} data-testid={`relation-row-${machine.id}`}>
+                <td style={{ padding: 4, whiteSpace: "nowrap" }}>
+                  {machine.name} <Typography.Text type="secondary">({machine.group || "未分组"})</Typography.Text>
+                </td>
+                {profileIds.map((profile) => {
+                  const id = pair(machine.id, profile);
+                  const checked = selectedRelations.has(id);
+                  return (
+                    <td key={profile} style={{ textAlign: "center", padding: 4 }}>
+                      <input type="checkbox" aria-label={`${machine.name} 使用 ${profiles.find((item) => item.id === profile)?.name ?? profile}`}
+                        checked={checked} onChange={() => toggleRelation(machine.id, profile)} />
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Typography.Title level={5} style={{ margin: 0 }}>2. 采集流程与参数</Typography.Title>
+      <details open>
+        <summary>高级：直接编辑工作流 ID、模板版本、来源资源模板等字段</summary>
       <Space wrap>
         <Input aria-label="工作流 ID" placeholder="工作流 ID" value={workflowId ?? ""}
           onChange={(e: any) => setWorkflowId(e.target.value)} />
@@ -307,6 +408,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         <Input aria-label="例外规则" placeholder="例外规则：机台:文件配置，逗号或换行分隔" value={exclusions}
           onChange={(e: any) => setExclusions(e.target.value)} />
       </Space>
+      </details>
+      <Typography.Title level={5} style={{ margin: 0 }}>3. 预览并创建</Typography.Title>
       <Space wrap>
         <Button size="small" onClick={() => setMachineIds(machines.map((item) => item.id))}>全选机台</Button>
         <Button size="small" onClick={() => setProfileIds(profiles.map((item) => item.id))}>全选文件配置</Button>
@@ -340,8 +443,10 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       </Space>
       <Typography.Title level={5} style={{ margin: 0 }}>批量导入机台（CSV）</Typography.Title>
       <Input.TextArea aria-label="机台 CSV" rows={4} value={csv}
-        placeholder="id,name,endpoint,credentialId" onChange={(e: any) => setCsv(e.target.value)} />
+        placeholder="id,name,endpoint,credentialId,group" onChange={(e: any) => setCsv(e.target.value)} />
       <Button loading={busy} onClick={() => void importCsv()}>导入机台</Button>
+      <details open>
+        <summary>更多批量导入：文件格式、采集绑定、Excel 与配置包</summary>
       <Input.TextArea aria-label="文件配置 CSV" rows={3} value={profileCsv}
         placeholder="id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required"
         onChange={(e: any) => setProfileCsv(e.target.value)} />
@@ -397,6 +502,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         onChange={(e: any) => setCredentialMap(e.target.value)} />
       <Input.TextArea aria-label="配置包" rows={5} value={packageText}
         placeholder="导出后可跨环境导入；资源 ID 需自行映射" onChange={(e: any) => setPackageText(e.target.value)} />
+      </details>
+      <Typography.Title level={5} style={{ margin: 0 }}>4. 已建立的采集配置</Typography.Title>
       <Input aria-label="绑定筛选" placeholder="按绑定名称/ID筛选" value={filter}
         onChange={(e: any) => setFilter(e.target.value)} />
       <Table rowKey="id" dataSource={bindings.filter((row) => {
@@ -426,6 +533,22 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
               <Button size="small" onClick={() => void runBinding(row, 7)}>补采 7 天</Button>
               <Button size="small" onClick={() => void runBinding(row, 1)}>运行</Button>
             </Space> },
+          { title: "关联对象", key: "links", render: (_: unknown, row: any) => (
+            <Space size={2}>
+              <Button size="small" onClick={() => {
+                window.location.href = `/industrial/designer?workflowId=${encodeURIComponent(row.workflowId)}`;
+              }}>流程</Button>
+              <Button size="small" onClick={() => {
+                window.location.href = `/industrial/machines`;
+              }}>设备</Button>
+              <Button size="small" onClick={() => {
+                window.location.href = `/industrial/file-profiles`;
+              }}>格式</Button>
+              <Button size="small" onClick={() => {
+                window.location.href = `/industrial/execution`;
+              }}>日志</Button>
+            </Space>
+          ) },
           { title: "排障", key: "diagnostics", render: (_: unknown, row: any) => {
             const runs = (status?.runs ?? []).filter((run: any) =>
               run.workflowId === row.workflowId);

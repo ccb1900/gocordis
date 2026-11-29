@@ -48,6 +48,8 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
   const [commentPrefix, setCommentPrefix] = useState("");
   const [columnMapText, setColumnMapText] = useState("");
   const [contentMetadataText, setContentMetadataText] = useState("");
+  const [sampleText, setSampleText] = useState("");
+  const [trialReport, setTrialReport] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -134,6 +136,33 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
   }, [commentPrefix, columnMapText, contentMetadataText, ctx, draft, extensions, load, mapping,
     metadataText, required, skipLines]);
 
+  const trialParse = useCallback(async () => {
+    if (!draft) return;
+    setError(null);
+    try {
+      const columnMap: Record<string, string> = {};
+      for (const pair of columnMapText.split(/[,;]/)) {
+        const [target, source] = pair.split("=").map((part) => part?.trim());
+        if (target && source) columnMap[target] = source;
+      }
+      const rules = contentMetadataText.split(/\r?\n/).map((line) => line.split("|"))
+        .filter((parts) => parts.length >= 2 && parts[0].trim() && parts[1].trim())
+        .map((parts) => ({ pattern: parts[0].trim(), key: parts[1].trim(),
+          required: parts[2]?.trim() !== "false" }));
+      const requestId = typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID() : `trial-${Date.now()}`;
+      await ctx.hubCommand("industrial/preview-file-profile", {
+        requestId, sample: sampleText, delimiter: draft.delimiter,
+        hasHeader: draft.hasHeader, encoding: draft.encoding,
+        skipLines: Math.max(0, Number.parseInt(skipLines, 10) || 0), commentPrefix,
+        columnMap, contentMetadataRules: rules,
+      });
+      setTrialReport(await ctx.hubQuery(`industrial/preview-result/${requestId}`));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [columnMapText, commentPrefix, contentMetadataText, ctx, draft, sampleText, skipLines]);
+
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
       <Space style={{ width: "100%", justifyContent: "space-between" }}>
@@ -190,6 +219,23 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
           <Input.TextArea aria-label="内容元数据规则" rows={2}
             placeholder="每行：正则(?P&lt;value&gt;...)|字段名|required，从原始数据行提取工单等字段"
             value={contentMetadataText} onChange={(e: any) => setContentMetadataText(e.target.value)} />
+          <Typography.Text type="secondary">配置试运行：粘贴真实文件样本，使用生产解析器查看前 20 条结果</Typography.Text>
+          <Input.TextArea aria-label="文件样本" rows={3} placeholder="粘贴 CSV / log / txt 样本"
+            value={sampleText} onChange={(e: any) => setSampleText(e.target.value)} />
+          <Button size="small" onClick={() => void trialParse()}>试解析样本</Button>
+          {trialReport && (
+            <div data-testid="profile-trial-result">
+              <Typography.Text type="secondary">
+                解析 {trialReport.count} 行，告警 {trialReport.warnings}
+              </Typography.Text>
+              <Table rowKey="__index" size="small" pagination={false}
+                dataSource={(trialReport.records ?? []).map((row: any, index: number) =>
+                  ({ ...row, __index: index }))}
+                columns={Object.keys(trialReport.records?.[0] ?? {})
+                  .filter((key) => key !== "__index")
+                  .map((key) => ({ title: key, dataIndex: key, key }))} />
+            </div>
+          )}
         </Space>}
       </Modal>
     </Space>

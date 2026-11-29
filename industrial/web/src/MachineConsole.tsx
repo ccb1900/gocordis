@@ -17,6 +17,7 @@ interface MachineRow {
   endpoint: string;
   credentialId: string | null;
   enabled: boolean;
+  group?: string | null;
 }
 
 interface ResourceRow {
@@ -47,6 +48,7 @@ export function MachineConsole({ block, ctx }: {
   const [name, setName] = useState("");
   const [endpoint, setEndpoint] = useState("");
   const [credentialId, setCredentialId] = useState<string | undefined>();
+  const [group, setGroup] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,8 +66,8 @@ export function MachineConsole({ block, ctx }: {
   useEffect(() => { void load(); }, [load]);
 
   const openCreate = useCallback(() => {
-    setEditing({ id: newId(), name: "", endpoint: "", credentialId: null, enabled: true });
-    setName(""); setEndpoint(""); setCredentialId(undefined); setEnabled(true); setError(null);
+    setEditing({ id: newId(), name: "", endpoint: "", credentialId: null, enabled: true, group: "" });
+    setName(""); setEndpoint(""); setCredentialId(undefined); setGroup(""); setEnabled(true); setError(null);
   }, []);
 
   const openEdit = useCallback((machine: MachineRow) => {
@@ -73,6 +75,7 @@ export function MachineConsole({ block, ctx }: {
     setName(machine.name);
     setEndpoint(machine.endpoint);
     setCredentialId(machine.credentialId ?? undefined);
+    setGroup(machine.group ?? "");
     setEnabled(machine.enabled);
     setError(null);
   }, []);
@@ -84,14 +87,14 @@ export function MachineConsole({ block, ctx }: {
     try {
       await ctx.hubCommand("industrial/save-machine", {
         id: editing.id, name: name.trim(), endpoint: endpoint.trim(),
-        credentialId: credentialId ?? null, enabled,
+        credentialId: credentialId ?? null, enabled, group: group.trim() || null,
       });
       setEditing(null);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, [ctx, credentialId, editing, endpoint, enabled, load, name]);
+  }, [ctx, credentialId, editing, endpoint, enabled, group, load, name]);
 
   const remove = useCallback(async (machine: MachineRow) => {
     setError(null);
@@ -141,6 +144,8 @@ export function MachineConsole({ block, ctx }: {
       <Table rowKey="id" dataSource={machines} pagination={false}
         columns={[
           { title: "设备", dataIndex: "name" },
+          { title: "分组", dataIndex: "group",
+            render: (value: string | null | undefined) => value || "未分组" },
           { title: "台账地址", dataIndex: "endpoint" },
           { title: "凭证", dataIndex: "credentialId",
             render: (value: string | null) => credentials.find((item) => item.id === value)?.name ?? "—" },
@@ -151,6 +156,10 @@ export function MachineConsole({ block, ctx }: {
           { title: "操作", key: "actions", render: (_: unknown, row: MachineRow) =>
             <Space>
               <Button size="small" onClick={() => openEdit(row)}>编辑</Button>
+              <Button size="small"
+                onClick={() => { window.location.href = `/industrial/bindings?machineId=${encodeURIComponent(row.id)}`; }}>
+                采集配置
+              </Button>
               <Button size="small" danger onClick={() => void remove(row)}>删除</Button>
             </Space> },
         ]} />
@@ -175,6 +184,8 @@ export function MachineConsole({ block, ctx }: {
         <Space direction="vertical" style={{ width: "100%" }}>
           <Input aria-label="设备名称" placeholder="设备名称" value={name}
             onChange={(event: { target: { value: string } }) => setName(event.target.value)} />
+          <Input aria-label="设备分组" placeholder="分组，例如 A车间 / 生产线1" value={group}
+            onChange={(event: { target: { value: string } }) => setGroup(event.target.value)} />
           <Input aria-label="设备地址" placeholder="台账地址 / IP" value={endpoint}
             onChange={(event: { target: { value: string } }) => setEndpoint(event.target.value)} />
           <Select aria-label="设备凭证" style={{ width: "100%" }} allowClear

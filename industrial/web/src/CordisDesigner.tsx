@@ -334,6 +334,14 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [cloneSelected, commit, definition, deleteSelected, redo, selectNodes, selectedIds, undo]);
 
+  const locateFailedNode = useCallback(() => {
+    const failed = execution?.nodes.find((node) => Boolean(node.error) ||
+      /fail|error|interrupted/i.test(node.status ?? ""));
+    if (!failed) { messageApi.info("最近运行没有失败节点"); return; }
+    selectNodes([failed.nodeId]);
+    messageApi.warning(failed.error || `节点 ${failed.nodeId} 运行失败`);
+  }, [execution, messageApi, selectNodes]);
+
   const autoArrange = useCallback(() => {
     commit(autoLayout(definition));
     requestAnimationFrame(() => graphRef.current?.fitView?.({ when: "always" }));
@@ -541,6 +549,10 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
           <Button size="small" data-testid="designer-align" disabled={selectedIds.length < 2}
             title="把选中节点的左边缘对齐到第一个选中节点"
             onClick={alignSelected}>左对齐</Button>
+          <Button size="small" data-testid="designer-locate-failure"
+            disabled={!execution?.nodes.some((node) => Boolean(node.error) ||
+              /fail|error|interrupted/i.test(node.status ?? ""))}
+            onClick={locateFailedNode}>定位失败节点</Button>
           <Button size="small" data-testid="designer-auto-layout" onClick={autoArrange}>自动布局</Button>
           <Button size="small" data-testid="designer-export" onClick={exportDiagram}>导出图</Button>
           <Button size="small" data-testid="designer-import" onClick={() => importRef.current?.click()}>导入图</Button>
@@ -614,6 +626,7 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
             catalog={catalog}
             selectedId={selectedId}
             selectedIds={selectedIds}
+            execution={execution}
             onSelect={(id) => selectNodes(id ? [id] : [])}
             onDropNode={dropNode}
             onCreateEdge={createEdge}

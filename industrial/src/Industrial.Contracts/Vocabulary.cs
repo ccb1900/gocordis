@@ -114,7 +114,8 @@ public sealed record MachineDefinition(
     string? CredentialId,
     bool Enabled,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? Group = null);
 
 public interface IMachineRegistry
 {

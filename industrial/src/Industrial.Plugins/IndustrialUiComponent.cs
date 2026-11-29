@@ -513,6 +513,7 @@ public sealed class IndustrialUiComponent : Component
                         ? null
                         : JsonValue.Create(machine.CredentialId),
                     ["enabled"] = machine.Enabled,
+                    ["group"] = machine.Group is null ? null : JsonValue.Create(machine.Group),
                 }).ToArray())),
             ("industrial/machine-resources", () => new JsonArray(resources.ListAsync()
                 .GetAwaiter().GetResult()
@@ -741,6 +742,8 @@ public sealed class IndustrialUiComponent : Component
                 }, owner);
                 api.RegisterCommand("industrial/save-file-profile", payload =>
                     new ValueTask(SaveFileProfileAsync(payload, fileProfiles).AsTask()), owner);
+                api.RegisterCommand("industrial/preview-file-profile", payload =>
+                    new ValueTask(PreviewFileProfileAsync(payload, api, owner).AsTask()), owner);
                 api.RegisterCommand("industrial/preview-bindings", payload =>
                 {
                     var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
@@ -1237,7 +1240,8 @@ public sealed class IndustrialUiComponent : Component
             body["enabled"] is JsonValue enabled && enabled.TryGetValue<bool>(out var isEnabled)
                 ? isEnabled : existing?.Enabled ?? true,
             existing?.CreatedAt ?? DateTimeOffset.UtcNow,
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow,
+            body.ContainsKey("group") ? Text(body, "group") : existing?.Group));
     }
 
     private static async ValueTask DeleteMachineAsync(
@@ -1823,7 +1827,72 @@ public sealed class IndustrialUiComponent : Component
                 Cell(header, cells, "endpoint"),
                 Cell(header, cells, "credentialId", existing?.CredentialId ?? string.Empty),
                 existing?.Enabled ?? true,
-                existing?.CreatedAt ?? DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+                existing?.CreatedAt ?? DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+                Cell(header, cells, "group", existing?.Group ?? string.Empty)));
+        }
+    }
+
+    /// <summary>Configuration trial run: parse a real sample with the same
+    /// reader used in production and publish the result as a request-scoped query.</summary>
+    private async ValueTask PreviewFileProfileAsync(
+        JsonNode? payload, ApiGateway api, ContributionOwner owner)
+    {
+        var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
+        var requestId = ReadRequestId(body);
+        var sample = Text(body, "sample") ?? string.Empty;
+        var path = Path.Combine(Path.GetTempPath(), $"industrial-profile-preview-{Guid.NewGuid():N}.csv");
+        try
+        {
+            await File.WriteAllTextAsync(path, sample);
+            var root = Path.GetDirectoryName(path) ?? Path.GetTempPath();
+            var identity = FileIdentityFactory.Create(path, root, "preview");
+            var file = new DiscoveredFile(identity, path, DateTimeOffset.UtcNow, "preview");
+            var config = new Dictionary<string, object?>
+            {
+                ["delimiter"] = Text(body, "delimiter") ?? ",",
+                ["hasHeaderRecord"] = body["hasHeader"] is JsonValue header &&
+                                      header.TryGetValue<bool>(out var hasHeader) ? hasHeader : true,
+                ["encoding"] = Text(body, "encoding") ?? "utf-8",
+                ["skipLines"] = body["skipLines"] is JsonValue skip &&
+                                skip.TryGetValue<int>(out var lines) ? Math.Max(0, lines) : 0,
+                ["commentPrefix"] = Text(body, "commentPrefix") ?? string.Empty,
+                ["columnMap"] = body["columnMap"] is JsonObject map
+                    ? JsonSerializer.Deserialize<Dictionary<string, string>>(map.ToJsonString())
+                      ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+                ["contentMetadataRules"] = body["contentMetadataRules"] is JsonArray rules
+                    ? rules.Select(node => node?.AsObject())
+                        .Where(node => node is not null)
+                        .Select(node => new Dictionary<string, object?>
+                        {
+                            ["pattern"] = Text(node, "pattern") ?? string.Empty,
+                            ["key"] = Text(node, "key") ?? string.Empty,
+                            ["required"] = node!["required"] is JsonValue flag &&
+                                           flag.TryGetValue<bool>(out var required) && required,
+                        }).ToArray()
+                    : [],
+            };
+            var reader = new CsvRecordReader(config);
+            var records = new List<JsonObject>();
+            await foreach (var record in reader.ReadAsync(file))
+            {
+                if (records.Count >= 20) break;
+                var row = new JsonObject();
+                foreach (var (key, value) in record.Values)
+                    row[key] = value is null ? null : JsonValue.Create(value.ToString());
+                records.Add(row);
+            }
+            var report = new JsonObject
+            {
+                ["count"] = records.Count,
+                ["warnings"] = reader.Warnings,
+                ["records"] = new JsonArray(records.Select(row => (JsonNode?)row).ToArray()),
+            };
+            PublishPreview(api, owner, requestId, report);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
         }
     }
 

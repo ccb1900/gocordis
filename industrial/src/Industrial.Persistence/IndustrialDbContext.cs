@@ -107,6 +107,7 @@ public sealed class MachineEntity
     public bool Enabled { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    public string? Group { get; set; }
 }
 
 public sealed class CredentialEntity
@@ -408,6 +409,7 @@ public static class IndustrialStore
         Execute(context, "ALTER TABLE CollectionRuns ADD COLUMN DefinitionJson TEXT NULL;");
         Execute(context, "ALTER TABLE FileDeliveries ADD COLUMN LastAttemptRunId TEXT NULL;");
         Execute(context, "ALTER TABLE Resources ADD COLUMN MachineId TEXT NULL;");
+        Execute(context, "ALTER TABLE Machines ADD COLUMN \"Group\" TEXT NULL;");
         Execute(context, "ALTER TABLE ScheduleCheckpoints ADD COLUMN BacklogTruncated INTEGER NOT NULL DEFAULT 0;");
         Execute(context, "ALTER TABLE CollectionBindings ADD COLUMN ParametersJson TEXT NOT NULL DEFAULT '{{}}';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN DirectoryPattern TEXT NOT NULL DEFAULT '';");

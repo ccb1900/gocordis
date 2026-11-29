@@ -28,12 +28,13 @@ public sealed class MachineRegistry : IMachineRegistry
         entity.Endpoint = machine.Endpoint;
         entity.CredentialId = machine.CredentialId;
         entity.Enabled = machine.Enabled;
+        entity.Group = machine.Group;
         entity.UpdatedAt = machine.UpdatedAt;
         if (entity.CreatedAt == default) entity.CreatedAt = machine.CreatedAt;
         if (existing is null) db.Machines.Add(entity);
         await db.SaveChangesAsync(ct);
         return new MachineDefinition(entity.Id, entity.Name, entity.Endpoint, entity.CredentialId,
-            entity.Enabled, entity.CreatedAt, entity.UpdatedAt);
+            entity.Enabled, entity.CreatedAt, entity.UpdatedAt, entity.Group);
     }
 
     public async ValueTask<MachineDefinition?> GetAsync(string id, CancellationToken ct = default)
@@ -43,7 +44,7 @@ public sealed class MachineRegistry : IMachineRegistry
         return entity is null
             ? null
             : new MachineDefinition(entity.Id, entity.Name, entity.Endpoint, entity.CredentialId,
-                entity.Enabled, entity.CreatedAt, entity.UpdatedAt);
+                entity.Enabled, entity.CreatedAt, entity.UpdatedAt, entity.Group);
     }
 
     public async ValueTask<IReadOnlyList<MachineDefinition>> ListAsync(CancellationToken ct = default)
@@ -51,7 +52,8 @@ public sealed class MachineRegistry : IMachineRegistry
         await using var db = _db();
         var rows = await db.Machines.AsNoTracking().OrderBy(x => x.Id).ToListAsync(ct);
         return rows.Select(entity => new MachineDefinition(entity.Id, entity.Name, entity.Endpoint,
-            entity.CredentialId, entity.Enabled, entity.CreatedAt, entity.UpdatedAt)).ToArray();
+            entity.CredentialId, entity.Enabled, entity.CreatedAt, entity.UpdatedAt,
+            entity.Group)).ToArray();
     }
 
     public async ValueTask<bool> RemoveAsync(string id, CancellationToken ct = default)

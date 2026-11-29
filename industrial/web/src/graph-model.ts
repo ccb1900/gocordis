@@ -3,7 +3,7 @@
 // draw on the SAME graph instance (never destroy/recreate — that regression
 // produced an infinite re-render loop in the previous designer).
 
-import type { NodeDescriptor, WorkflowDefinition } from "./types";
+import type { ExecutionStateView, NodeDescriptor, WorkflowDefinition } from "./types";
 
 const NODE_WIDTH = 148;
 const NODE_HEIGHT = 46;
@@ -60,9 +60,14 @@ export function workflowToG6(
   definition: WorkflowDefinition,
   catalog: ReadonlyMap<string, NodeDescriptor> = new Map(),
   selection?: string | string[] | null,
+  execution?: ExecutionStateView | null,
 ): G6GraphData {
   const selectedIds = new Set(
     Array.isArray(selection) ? selection : selection ? [selection] : []);
+  const failedIds = new Set((execution?.nodes ?? [])
+    .filter((node) => Boolean(node.error) ||
+      /fail|error|interrupted/i.test(node.status ?? ""))
+    .map((node) => node.nodeId));
   return {
     nodes: definition.nodes.map((node) => {
       const descriptor = catalog.get(node.type);
@@ -82,8 +87,8 @@ export function workflowToG6(
           x: node.x,
           y: node.y,
           fill: colorOf(category),
-          stroke: selected ? "#111111" : colorOf(category),
-          lineWidth: selected ? 3 : 1.5,
+          stroke: failedIds.has(node.id) ? "#ff4d4f" : selected ? "#111111" : colorOf(category),
+          lineWidth: failedIds.has(node.id) || selected ? 3 : 1.5,
           radius: 10,
           port: true,
           ports: [

@@ -1999,6 +1999,8 @@ public sealed class IndustrialElsaComponent : Component
                     ["resourceId"] = resourceId,
                 }, workflows, ledger, resources, vault, planner, source, reader, stage,
                     sinkFactories, sink, archive, ElsaDbPath, callerCt: ct);
+                // Only a completed run clears a previous watch diagnostic.
+                _lastScheduleError.TryRemove(diagKey, out _);
             }
             catch (Exception ex)
             {
@@ -2010,7 +2012,6 @@ public sealed class IndustrialElsaComponent : Component
                 // diagnostic and can retry explicitly; the timer never storms.
                 _fileWatchStates[stateKey] = identity;
             }
-            _lastScheduleError.TryRemove(diagKey, out _);
         }
     }
 

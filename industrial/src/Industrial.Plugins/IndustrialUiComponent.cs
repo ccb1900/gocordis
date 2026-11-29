@@ -855,10 +855,22 @@ public sealed class IndustrialUiComponent : Component
                                                !CollectionStatus.IsTerminal(run.Status))
                                  .Select(run => run.InstanceId!)
                                  .ToHashSet(StringComparer.Ordinal);
+                // A terminal run can still own an incomplete delivery. Its
+                // committed stage is the retry source; keep it until no
+                // delivery can be claimed again.
+                var retryableInstances = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var delivery in await ledger.GetRetriableDeliveriesAsync(null, ct))
+                {
+                    foreach (var runId in await ledger.GetRunIdsByDeliveryAsync(delivery.Id, ct))
+                    {
+                        var run = await ledger.GetRunAsync(runId, ct);
+                        if (run?.InstanceId is not null) retryableInstances.Add(run.InstanceId);
+                    }
+                }
                 var terminal = runs.Where(run => run.InstanceId is not null &&
                                                  CollectionStatus.IsTerminal(run.Status))
                                    .Select(run => run.InstanceId!)
-                                   .Where(id => !active.Contains(id))
+                                   .Where(id => !active.Contains(id) && !retryableInstances.Contains(id))
                                    .ToHashSet(StringComparer.Ordinal);
                 _lastStageReport = await stageStore.CleanupAsync(
                     terminal, retention, lease, ct);

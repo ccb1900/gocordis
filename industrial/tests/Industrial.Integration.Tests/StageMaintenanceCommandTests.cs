@@ -73,6 +73,65 @@ public sealed class StageMaintenanceCommandTests
         }
     }
 
+    [Fact]
+    public async Task StageMaintenanceKeepsSpoolWhenAFailedDeliveryCanStillRetry()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"industrial-stage-retry-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            await using var runtime = new Runtime();
+            var console = new ConsoleHost(runtime);
+            await using var registry = new PluginRegistry(runtime);
+            console.AttachRegistry(registry);
+            registry.ExternalCapabilities.Add(UiContributionRegistry.Key);
+            registry.ExternalCapabilities.Add(ApiGateway.Key);
+            registry.ExternalCapabilities.Add(TimerKeys.Service);
+            await runtime.LoadAsync(new ConsoleCapabilitiesComponent(console));
+            await runtime.LoadAsync(new TimerExtensionComponent());
+            IndustrialComponents.RegisterFactories(registry, new Dictionary<string, object?>
+            {
+                ["root"] = root,
+                ["allowDevelopmentKey"] = "true",
+                ["stageRetentionDays"] = "7",
+            });
+            await registry.ApplyAsync(IndustrialComponents.Types
+                .Select(type => IndustrialComponents.Declaration(type)).ToArray());
+
+            var ledger = runtime.RequireCapability(IndustrialKeys.CollectionLedger);
+            var store = (StageOutputStore)runtime.RequireCapability(IndustrialKeys.StageOutputStore);
+            var run = await ledger.StartAsync("retry-workflow");
+            Assert.True(await ledger.SetRunInstanceAsync(run.Id, "retry-instance"));
+            await ledger.BeginRunAsync(run.Id);
+
+            var path = Path.Combine(root, "retry.csv");
+            await File.WriteAllTextAsync(path, "record_id,reading\n1,42\n");
+            var discovered = await ledger.DiscoverAsync(run.Id, new DiscoveredFile(
+                FileIdentityFactory.Create(path, root, "source-1"), path,
+                DateTimeOffset.UtcNow, "source-1"));
+            var delivery = await ledger.StartDeliveryAsync(
+                discovered.Id, "target-1", "retry-key", runId: run.Id);
+            await ledger.FailDeliveryAsync(delivery.Id, "sink unavailable");
+            var spool = await store.SpoolAsync("retry-instance", "read", "fp-retry",
+                new CsvRecordReader().ReadAsync(new DiscoveredFile(
+                    FileIdentityFactory.Create(path, root, "source-1"), path,
+                    DateTimeOffset.UtcNow, "source-1")));
+            await ledger.CompleteRunAsync(run.Id, CollectionStatus.Failed, "sink unavailable");
+            Backdate(root, "retry-instance");
+
+            Assert.True(await console.Api.ExecuteAsync("industrial/stage-maintenance", null));
+            var status = Assert.IsType<JsonObject>(console.Api.Query("industrial/snapshot-status"));
+            var stage = Assert.IsType<JsonObject>(status["stage"]);
+            Assert.Equal(0, stage["rowsDeleted"]!.GetValue<int>());
+            Assert.True(File.Exists(spool.SpoolPath));
+            Assert.Single(await store.ListAsync("retry-instance"));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
     private static async Task<DatasetRef> SpoolForRunAsync(
         ICollectionLedger ledger, StageOutputStore store, string root, string instanceId,
         string name, bool terminal)

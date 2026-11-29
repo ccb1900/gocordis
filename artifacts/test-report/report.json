@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-29T14:53:03.535262+00:00",
+  "generatedAt": "2026-11-29T16:13:10.043835+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "130cd7e685f366271cd5707616e6fdffa15ca001",
+  "commit": "8d645694ae7fba43d555529cf6f07211a4587a5b",
   "statusVocabulary": [
     "passed",
     "skipped",
@@ -60,7 +60,7 @@
       "exitCode": 0,
       "executionStatus": "passed",
       "countStatus": "parsed",
-      "passed": 39,
+      "passed": 40,
       "skipped": 0,
       "log": "industrial-browser-e2e.log"
     },
@@ -156,7 +156,7 @@
     }
   ],
   "totals": {
-    "passed": 1120,
+    "passed": 1121,
     "skipped": 7,
     "failedSuites": [],
     "unparsedSuites": [],
@@ -549,7 +549,7 @@
     {
       "requirement": "UI interaction audit: staged binding flow with collapsed advanced fields, non-Cartesian relation matrix, itemized source-aware preview with create confirmation, group filter and production-reader trial parsing",
       "status": "passed",
-      "evidence": "industrial-browser-e2e.log; e2e/ux-audit.spec.ts::relation matrix expresses non-Cartesian bindings through the UI=passed; e2e/ux-audit.spec.ts::file profile trial run parses a real sample with the production reader=passed; e2e/ux-audit.spec.ts::FTP resource form configures encryption and a safe default port=passed; e2e/ux-audit.spec.ts::a single binding can be edited without changing its neighbours=passed; e2e/designer-selection.spec.ts::designer supports real multi-selection, group edit and diagram JSON round-trip=passed"
+      "evidence": "industrial-browser-e2e.log; e2e/ux-audit.spec.ts::relation matrix expresses non-Cartesian bindings through the UI=passed; e2e/ux-audit.spec.ts::file profile trial run parses a real sample with the production reader=passed; e2e/ux-audit.spec.ts::FTP resource form configures encryption and a safe default port=passed; e2e/ux-audit.spec.ts::a single binding can be edited without changing its neighbours=passed; e2e/designer-selection.spec.ts::designer supports real multi-selection, group edit and diagram JSON round-trip=passed; e2e/designer-failure.spec.ts::designer marks the failed node and locates it after an in-page run=passed; e2e/designer-usability.spec.ts::designer repairs collapsed layout, auto-arranges and supports history=passed"
     },
     {
       "requirement": "real packaged-plugin E2E",
@@ -629,7 +629,7 @@
     {
       "requirement": "unified test report",
       "status": "failed",
-      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1120, \"skipped\": 7, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
+      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1121, \"skipped\": 7, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
     },
     {
       "requirement": "run path unification: legacy run-collection command is removed; collections run only through Elsa and the shared ledger",

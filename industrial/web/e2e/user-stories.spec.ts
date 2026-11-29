@@ -175,7 +175,18 @@ test("the execution center shows real runs and per-target retry actions", async 
   await expect(page.getByRole("columnheader", { name: "文件 ID" })).toBeVisible();
   await expect(page.getByRole("button", { name: "下一页" })).toBeVisible();
   await expect(page.getByText(flow.workflowId, { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "重试此目标" }).first()).toBeDisabled();
+  await expect.poll(async () => {
+    const center = await (await page.request.get("/api/query/industrial/execution-center")).json();
+    return (center.data?.runs ?? []).some((item: any) =>
+      item.workflowId === flow.workflowId);
+  }).toBe(true);
+  const center = await (await page.request.get("/api/query/industrial/execution-center")).json();
+  const runId = center.data.runs.find((item: any) => item.workflowId === flow.workflowId).runId;
+  const ownRows = page.getByRole("row")
+    .filter({ has: page.getByRole("cell", { name: runId, exact: true }) });
+  const retryButtons = ownRows.getByRole("button", { name: "重试此目标" });
+  for (let index = 0; index < await retryButtons.count(); index++)
+    await expect(retryButtons.nth(index)).toBeDisabled();
 });
 
 test("a user edits a resource without losing its connection configuration", async ({ page }) => {

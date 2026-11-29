@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-29T14:01:57.265244+00:00",
+  "generatedAt": "2026-11-29T14:53:03.535262+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "9525ab524580bc89a7064db8b002b9e23677d36f",
+  "commit": "130cd7e685f366271cd5707616e6fdffa15ca001",
   "statusVocabulary": [
     "passed",
     "skipped",
@@ -69,7 +69,7 @@
       "exitCode": 0,
       "executionStatus": "passed",
       "countStatus": "parsed",
-      "passed": 236,
+      "passed": 237,
       "skipped": 0,
       "log": "industrial-dotnet.log"
     },
@@ -156,7 +156,7 @@
     }
   ],
   "totals": {
-    "passed": 1119,
+    "passed": 1120,
     "skipped": 7,
     "failedSuites": [],
     "unparsedSuites": [],
@@ -281,9 +281,9 @@
       "evidence": "industrial-dotnet.log; CollectionBindingTests.AssociatedSourceResourceWinsOverPatternAndAppearsInPreview=passed; CollectionBindingTests.FtpAssociatedSourceWinsOverPatternAndAppearsInPreview=passed"
     },
     {
-      "requirement": "file profile versions are immutable history and a binding can pin an exact version with a run snapshot",
+      "requirement": "file profile versions are immutable history, a binding can pin an exact version with a run snapshot, and deletion clears history before id reuse",
       "status": "passed",
-      "evidence": "industrial-dotnet.log; BindingRunIntegrityTests.PinnedFileProfileVersionRunsTheHistoricalDefinition=passed"
+      "evidence": "industrial-dotnet.log; BindingRunIntegrityTests.PinnedFileProfileVersionRunsTheHistoricalDefinition=passed; FileProfileVersionTests.RemovingAProfileClearsItsVersionHistoryBeforeIdReuse=passed"
     },
     {
       "requirement": "schedule trigger configuration and automatic cron run",
@@ -629,7 +629,7 @@
     {
       "requirement": "unified test report",
       "status": "failed",
-      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1119, \"skipped\": 7, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
+      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1120, \"skipped\": 7, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
     },
     {
       "requirement": "run path unification: legacy run-collection command is removed; collections run only through Elsa and the shared ledger",

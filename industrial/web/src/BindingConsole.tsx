@@ -74,8 +74,12 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
 
   const load = useCallback(async () => {
     try {
-      setBindings(rows(await ctx.hubQuery(
-        pagedQuery(block?.query ?? "industrial/bindings", bindingPage))));
+      // A typed filter needs the whole list to stay meaningful; the default
+      // unfiltered view remains bounded to one named page window.
+      const query = filter.trim()
+        ? (block?.query ?? "industrial/bindings")
+        : pagedQuery(block?.query ?? "industrial/bindings", bindingPage);
+      setBindings(rows(await ctx.hubQuery(query)));
       const loadedMachines = rows(await ctx.hubQuery("industrial/machines"));
       setMachines(loadedMachines);
       setMachineIds((current) =>
@@ -85,7 +89,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       setResourceOptions(rows(await ctx.hubQuery("industrial/resources")));
       try { setStatus(await ctx.hubQuery("industrial/binding-status")); } catch { /* diagnostics only */ }
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-  }, [block?.query, bindingPage, ctx]);
+  }, [block?.query, bindingPage, ctx, filter]);
   useEffect(() => { void load(); }, [load]);
 
   // A machine coming from another page preselects its row in the matrix.
@@ -674,9 +678,10 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         失败交付 {(status?.deliveries ?? []).filter((delivery: any) =>
           delivery.status === "Failed").length} 条（不按绑定归属拆分）
       </Typography.Text>
-      <PageControls page={bindingPage} hasNext={bindings.length > 0} onPage={setBindingPage} />
+      <PageControls page={bindingPage} hasNext={!filter.trim() && bindings.length > 0}
+        onPage={setBindingPage} />
       <Input aria-label="绑定筛选" placeholder="按绑定名称/ID筛选" value={filter}
-        onChange={(e: any) => setFilter(e.target.value)} />
+        onChange={(e: any) => { setFilter(e.target.value); setBindingPage(0); }} />
       <Table rowKey="id" dataSource={bindings.filter((row) => {
         const needle = filter.trim().toLocaleLowerCase();
         if (!needle) return true;

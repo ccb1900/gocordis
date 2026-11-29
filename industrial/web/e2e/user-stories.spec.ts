@@ -540,5 +540,5 @@ test("a user generates bulk bindings instead of copying workflows", async ({ pag
   expect(exported).not.toContain("blank-secret");
   await page.getByLabel("配置包").fill(exported);
   await page.getByRole("button", { name: "导入配置" }).click();
-  await expect(page.getByText("采集任务绑定", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /采集任务绑定/ })).toBeVisible();
 });

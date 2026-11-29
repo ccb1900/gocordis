@@ -7,7 +7,7 @@ function Qe() {
     throw new Error("[industrial-designer] console facade is not available");
   return et;
 }
-const f = (...e) => Qe().jsxRuntime.jsx(...e), E = (...e) => Qe().jsxRuntime.jsxs(...e), kr = (e) => Qe().jsxRuntime.jsx(Qe().jsxRuntime.Fragment, e), au = (...e) => Qe().React.createElement(...e), L = (...e) => Qe().React.useCallback(...e), ke = (...e) => Qe().React.useEffect(...e), Rr = (...e) => Qe().React.useMemo(...e), je = (...e) => Qe().React.useRef(...e), C = (...e) => Qe().React.useState(...e), Ce = (e) => {
+const f = (...e) => Qe().jsxRuntime.jsx(...e), E = (...e) => Qe().jsxRuntime.jsxs(...e), kr = (e) => Qe().jsxRuntime.jsx(Qe().jsxRuntime.Fragment, e), au = (...e) => Qe().React.createElement(...e), L = (...e) => Qe().React.useCallback(...e), ke = (...e) => Qe().React.useEffect(...e), Rr = (...e) => Qe().React.useMemo(...e), Fe = (...e) => Qe().React.useRef(...e), C = (...e) => Qe().React.useState(...e), Ce = (e) => {
   const r = (t) => {
     const n = e.split(".").reduce((a, s) => a == null ? void 0 : a[s], Qe().antd);
     if (!n) throw new Error(`[industrial-designer] antd.${e} is unavailable`);
@@ -24,7 +24,7 @@ const f = (...e) => Qe().jsxRuntime.jsx(...e), E = (...e) => Qe().jsxRuntime.jsx
 }), ut = Ce("InputNumber"), hv = Object.assign(Ce("Layout"), {
   Header: Ce("Layout.Header"),
   Content: Ce("Layout.Content")
-}), _r = Ce("Modal"), Re = Ce("Select"), V = Ce("Space"), Cp = Ce("Spin"), Kr = Ce("Switch"), Le = Ce("Table"), rr = Ce("Tag"), F = Object.assign(Ce("Typography"), {
+}), wr = Ce("Modal"), Re = Ce("Select"), V = Ce("Space"), Cp = Ce("Spin"), Kr = Ce("Switch"), Le = Ce("Table"), rr = Ce("Tag"), F = Object.assign(Ce("Typography"), {
   Title: Ce("Typography.Title"),
   Text: Ce("Typography.Text"),
   Paragraph: Ce("Typography.Paragraph")
@@ -293,15 +293,15 @@ function _v(e) {
     onDeleteNodeById: g,
     onDuplicateNode: y,
     onDeleteEdgeById: v
-  } = e, m = je(null), A = je(null), k = je(!1), _ = je(!1), $ = je({ armed: !1 }), B = je(null), [b, x] = C(null), [N, Y] = C([]), U = je({ onSelect: i, onDropNode: o, onCreateEdge: u, onPositions: c });
+  } = e, m = Fe(null), A = Fe(null), k = Fe(!1), _ = Fe(!1), $ = Fe({ armed: !1 }), B = Fe(null), [b, x] = C(null), [N, Y] = C([]), U = Fe({ onSelect: i, onDropNode: o, onCreateEdge: u, onPositions: c });
   U.current = { onSelect: i, onDropNode: o, onCreateEdge: u, onPositions: c, onSelectIds: l, onSelectEdge: p };
   const z = a.length ? a : n ? [n] : [], X = Rr(
     () => gv(r, t, z, s),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [r, t, a, n, s]
-  ), ne = je(X);
+  ), ne = Fe(X);
   ne.current = X;
-  const oe = je(/* @__PURE__ */ new Set());
+  const oe = Fe(/* @__PURE__ */ new Set());
   oe.current = new Set(r.nodes.map((W) => W.id)), ke(() => {
     const W = (O) => {
       O.code === "Space" && !O.repeat && (_.current = !0);
@@ -317,7 +317,7 @@ function _v(e) {
     const W = m.current;
     if (!W || k.current) return;
     let P = !1;
-    return import("./esm-DGxtHtDs.js").then(({ Graph: J }) => {
+    return import("./esm-BeSbtcU8.js").then(({ Graph: J }) => {
       if (P || !m.current || k.current) return;
       const O = vv(ne.current, W), q = new J({
         ...O,
@@ -537,23 +537,23 @@ function bt(e, r) {
         return { sourcePort: t.name, targetPort: n.name };
   return null;
 }
-const Ue = (e, r, t) => ({ path: e, code: r, message: t });
+const Ve = (e, r, t) => ({ path: e, code: r, message: t });
 function Tp(e, r) {
   return e.source === r.source && e.sourcePort === r.sourcePort && e.target === r.target && e.targetPort === r.targetPort;
 }
 function Cv(e, r, t) {
   const n = `edges.${e.edges.length}`, a = e.nodes.find((l) => l.id === r.source), s = e.nodes.find((l) => l.id === r.target);
   if (!a || !s)
-    return { definition: e, issue: Ue(n, "ENDPOINT_MISSING", "edge endpoint is not on the canvas") };
+    return { definition: e, issue: Ve(n, "ENDPOINT_MISSING", "edge endpoint is not on the canvas") };
   if (e.edges.some((l) => Tp(l, r)))
     return { definition: e };
   const i = sr(t, a.type), o = sr(t, s.type);
   if (!i || !o)
-    return { definition: e, issue: Ue(n, "NODE_TYPE_UNKNOWN", "endpoint has no node descriptor") };
+    return { definition: e, issue: Ve(n, "NODE_TYPE_UNKNOWN", "endpoint has no node descriptor") };
   const u = St(i, r.sourcePort, "outputs"), c = St(o, r.targetPort, "inputs");
-  return !u || !c ? { definition: e, issue: Ue(n, "PORT_MISSING", "declared port does not exist") } : fu(u.type, c.type) ? { definition: { ...e, edges: [...e.edges, r] } } : {
+  return !u || !c ? { definition: e, issue: Ve(n, "PORT_MISSING", "declared port does not exist") } : fu(u.type, c.type) ? { definition: { ...e, edges: [...e.edges, r] } } : {
     definition: e,
-    issue: Ue(
+    issue: Ve(
       n,
       "PORT_TYPE_INCOMPATIBLE",
       `${u.type} → ${c.type} is not a legal connection`
@@ -621,15 +621,15 @@ function Sv(e) {
 }
 function ul(e, r, t) {
   const n = [];
-  e.workflowId.trim() || n.push(Ue("workflow", "INVALID_IDENTITY", "workflowId is required")), e.version < 1 && n.push(Ue("workflow", "INVALID_VERSION", "version must be positive"));
+  e.workflowId.trim() || n.push(Ve("workflow", "INVALID_IDENTITY", "workflowId is required")), e.version < 1 && n.push(Ve("workflow", "INVALID_VERSION", "version must be positive"));
   const a = /* @__PURE__ */ new Map();
   for (const o of e.nodes)
-    a.has(o.id) && n.push(Ue(`nodes.${o.id}`, "DUPLICATE_NODE_ID", `duplicate node '${o.id}'`)), a.set(o.id, o);
+    a.has(o.id) && n.push(Ve(`nodes.${o.id}`, "DUPLICATE_NODE_ID", `duplicate node '${o.id}'`)), a.set(o.id, o);
   const s = /* @__PURE__ */ new Map();
   for (const o of e.nodes) {
     const u = sr(r, o.type);
     if (!u) {
-      n.push(Ue(
+      n.push(Ve(
         `nodes.${o.id}`,
         "UNKNOWN_NODE_TYPE",
         `node type '${o.type}' is not registered`
@@ -640,13 +640,13 @@ function ul(e, r, t) {
     const c = u.configurationSchema.required ?? [];
     for (const l of c) {
       const d = o.config[l];
-      (d == null || d === "") && n.push(Ue(
+      (d == null || d === "") && n.push(Ve(
         `nodes.${o.id}.config.${l}`,
         "REQUIRED_CONFIG_MISSING",
         `required configuration '${l}' is missing`
       ));
     }
-    t && typeof o.config.resourceId == "string" && (t.has(o.config.resourceId) || n.push(Ue(
+    t && typeof o.config.resourceId == "string" && (t.has(o.config.resourceId) || n.push(Ve(
       `nodes.${o.id}.config.resourceId`,
       "RESOURCE_MISSING",
       `resource '${o.config.resourceId}' does not exist`
@@ -655,17 +655,17 @@ function ul(e, r, t) {
   e.edges.forEach((o, u) => {
     const c = a.get(o.source), l = a.get(o.target);
     if (!c || !l) {
-      n.push(Ue(`edges.${u}`, "ENDPOINT_MISSING", "edge endpoint is missing"));
+      n.push(Ve(`edges.${u}`, "ENDPOINT_MISSING", "edge endpoint is missing"));
       return;
     }
     const d = s.get(o.source), p = s.get(o.target);
     if (!d || !p) return;
     const g = St(d, o.sourcePort, "outputs"), y = St(p, o.targetPort, "inputs");
     if (!g || !y) {
-      n.push(Ue(`edges.${u}`, "PORT_MISSING", "edge references an unknown port"));
+      n.push(Ve(`edges.${u}`, "PORT_MISSING", "edge references an unknown port"));
       return;
     }
-    fu(g.type, y.type) || n.push(Ue(
+    fu(g.type, y.type) || n.push(Ve(
       `edges.${u}`,
       "PORT_TYPE_INCOMPATIBLE",
       `${g.type} → ${y.type} is not a legal connection`
@@ -675,14 +675,14 @@ function ul(e, r, t) {
     const u = s.get(o.id);
     if (u)
       for (const c of u.inputs.filter((l) => l.required))
-        e.edges.some((l) => l.target === o.id && l.targetPort === c.name && a.has(l.source)) || n.push(Ue(
+        e.edges.some((l) => l.target === o.id && l.targetPort === c.name && a.has(l.source)) || n.push(Ve(
           `nodes.${o.id}.inputs.${c.name}`,
           "MISSING_INPUT",
           `required input '${c.name}' is not connected`
         ));
   }
   const i = Sv(e);
-  return i && n.push(Ue(`nodes.${i[0]}`, "GRAPH_CYCLE", `cycle: ${i.join(" → ")}`)), n;
+  return i && n.push(Ve(`nodes.${i[0]}`, "GRAPH_CYCLE", `cycle: ${i.join(" → ")}`)), n;
 }
 const ou = (e) => e !== null && typeof e == "object" && !Array.isArray(e) ? e : {};
 function xv(e) {
@@ -1238,7 +1238,7 @@ const ve = (e) => e !== null && typeof e == "object" && !Array.isArray(e) ? e : 
   for (const t of r)
     if (e[t] !== void 0 && e[t] !== null) return e[t];
 };
-function Be(e) {
+function Ue(e) {
   const r = ve(e);
   if (Object.prototype.hasOwnProperty.call(r, "data")) return r.data;
   if (typeof r.code == "string" && typeof r.message == "string")
@@ -1284,11 +1284,11 @@ function Fv(e) {
   } : null;
 }
 function Pp(e) {
-  const r = Be(e), t = Array.isArray(r) ? r : Ne(w(ve(r), "nodes", "items")), n = /* @__PURE__ */ new Set();
+  const r = Ue(e), t = Array.isArray(r) ? r : Ne(w(ve(r), "nodes", "items")), n = /* @__PURE__ */ new Set();
   return t.map(Fv).filter((a) => a !== null).filter((a) => n.has(a.nodeTypeId) ? !1 : (n.add(a.nodeTypeId), !0));
 }
 function Ap(e) {
-  const r = Be(e), t = Array.isArray(r) ? r : Ne(w(ve(r), "resources", "items")), n = /* @__PURE__ */ new Set();
+  const r = Ue(e), t = Array.isArray(r) ? r : Ne(w(ve(r), "resources", "items")), n = /* @__PURE__ */ new Set();
   return t.map((a) => {
     const s = ve(a), i = D(w(s, "id")).trim();
     return !i || n.has(i) ? null : (n.add(i), {
@@ -1310,7 +1310,7 @@ function Op(e) {
   } : null;
 }
 function Np(e) {
-  const r = Be(e);
+  const r = Ue(e);
   return (Array.isArray(r) ? r : Ne(w(ve(r), "workflows", "items"))).map(Op).filter((n) => n !== null);
 }
 function xt(e) {
@@ -1341,7 +1341,7 @@ function Bv(e) {
   };
 }
 function dl(e) {
-  const r = Be(e), t = ve(r), n = Op(t) ?? { workflowId: "", name: "", version: 1 }, a = Ne(w(t, "nodes")).map(zv).filter((u) => u !== null), s = Ne(w(t, "edges")).map(Bv).filter((u) => u !== null), i = ve(w(t, "trigger")), o = {
+  const r = Ue(e), t = ve(r), n = Op(t) ?? { workflowId: "", name: "", version: 1 }, a = Ne(w(t, "nodes")).map(zv).filter((u) => u !== null), s = Ne(w(t, "edges")).map(Bv).filter((u) => u !== null), i = ve(w(t, "trigger")), o = {
     kind: D(w(i, "kind", "type"), "manual"),
     cron: w(i, "cron") === void 0 ? null : D(i.cron),
     eventName: w(i, "eventName", "event_name") === void 0 ? null : D(w(i, "eventName", "event_name")),
@@ -1360,7 +1360,7 @@ function dl(e) {
 }
 const Ur = (e) => e === !0 || typeof e == "string" && e.toLowerCase() === "true";
 function Gv(e) {
-  const r = Be(e);
+  const r = Ue(e);
   return (Array.isArray(r) ? r : Ne(w(ve(r), "resources", "items"))).map((n) => {
     const a = ve(n), s = w(a, "credentialId", "credential_id");
     return {
@@ -1376,7 +1376,7 @@ function Gv(e) {
   });
 }
 function Dp(e) {
-  const r = Be(e);
+  const r = Ue(e);
   return (Array.isArray(r) ? r : Ne(w(ve(r), "credentials", "items"))).map((n) => {
     const a = ve(n);
     return {
@@ -1388,7 +1388,7 @@ function Dp(e) {
   });
 }
 function Uv(e) {
-  const r = Be(e);
+  const r = Ue(e);
   return (Array.isArray(r) ? r : Ne(w(ve(r), "tests", "items"))).map((n) => {
     const a = ve(n);
     return {
@@ -1408,7 +1408,7 @@ const Mp = (e) => {
   };
 };
 function Kv(e) {
-  const r = Be(e);
+  const r = Ue(e);
   return Ne(w(ve(r), "triggers", "items")).map((n) => {
     const a = ve(n), s = (i) => w(a, i) == null ? null : D(w(a, i));
     return {
@@ -1433,7 +1433,7 @@ function Kv(e) {
 }
 function Vv(e) {
   if (e == null) return null;
-  const r = Be(e), t = ve(r);
+  const r = Ue(e), t = ve(r);
   if (Object.keys(t).length === 0) return null;
   const n = Ne(w(t, "files")).map((s) => {
     const i = ve(s);
@@ -1464,7 +1464,7 @@ function Vv(e) {
   };
 }
 function Hv(e) {
-  const r = Be(e);
+  const r = Ue(e);
   return (Array.isArray(r) ? r : Ne(w(ve(r), "files", "items"))).map((n) => {
     const a = ve(n);
     return {
@@ -1501,7 +1501,7 @@ function Hv(e) {
   });
 }
 function Wv(e) {
-  const r = Be(e), t = ve(r), n = Ne(w(t, "runs")).map((s) => {
+  const r = Ue(e), t = ve(r), n = Ne(w(t, "runs")).map((s) => {
     const i = ve(s);
     return {
       id: D(w(i, "id"), "—"),
@@ -1533,7 +1533,7 @@ function Wv(e) {
 }
 function Qv(e) {
   if (e == null) return null;
-  const r = Be(e), t = ve(r);
+  const r = Ue(e), t = ve(r);
   if (Object.keys(t).length === 0) return null;
   const n = Ne(w(t, "nodes")).slice(0, 64).map((a) => {
     const s = ve(a);
@@ -1583,7 +1583,7 @@ function Xv({
   }, [s, e]);
   const g = c.find((v) => v.workflowId === i);
   return /* @__PURE__ */ f(
-    _r,
+    wr,
     {
       open: e,
       title: "触发器配置",
@@ -1738,7 +1738,7 @@ function ey({
     }
   }, [t, s, a, n]);
   return /* @__PURE__ */ f(
-    _r,
+    wr,
     {
       open: e,
       title: "补采预览",
@@ -2554,7 +2554,7 @@ function bu() {
   return ya = a, ya;
 }
 var ma, Sc;
-function Ir() {
+function Cr() {
   if (Sc) return ma;
   Sc = 1;
   var e = dt(), r = yu();
@@ -2567,7 +2567,7 @@ var ba, xc;
 function Or() {
   if (xc) return ba;
   xc = 1;
-  var e = Fp(), r = bu(), t = Ir();
+  var e = Fp(), r = bu(), t = Cr();
   function n(a) {
     return t(a) ? e(a) : r(a);
   }
@@ -2615,7 +2615,7 @@ var Ca, Pc;
 function jr() {
   if (Pc) return Ca;
   Pc = 1;
-  var e = Fp(), r = $y(), t = Ir();
+  var e = Fp(), r = $y(), t = Cr();
   function n(a) {
     return t(a) ? e(a, !0) : r(a);
   }
@@ -3001,11 +3001,11 @@ var ti, dd;
 function eg() {
   if (dd) return ti;
   dd = 1;
-  var e = Mt(), r = vu(), t = Lt(), n = Dy(), a = Ly(), s = Bp(), i = Gp(), o = jy(), u = Fy(), c = Wp(), l = zy(), d = Qr(), p = Ky(), g = Qy(), y = Zp(), v = De(), m = Wr(), A = Jy(), k = nr(), _ = Zy(), $ = Or(), B = jr(), b = 1, x = 2, N = 4, Y = "[object Arguments]", U = "[object Array]", z = "[object Boolean]", X = "[object Date]", ne = "[object Error]", oe = "[object Function]", j = "[object GeneratorFunction]", le = "[object Map]", W = "[object Number]", P = "[object Object]", J = "[object RegExp]", O = "[object Set]", q = "[object String]", R = "[object Symbol]", H = "[object WeakMap]", Q = "[object ArrayBuffer]", we = "[object DataView]", qe = "[object Float32Array]", Ee = "[object Float64Array]", lr = "[object Int8Array]", Br = "[object Int16Array]", Nr = "[object Int32Array]", Gr = "[object Uint8Array]", cr = "[object Uint8ClampedArray]", qr = "[object Uint16Array]", Ge = "[object Uint32Array]", ye = {};
-  ye[Y] = ye[U] = ye[Q] = ye[we] = ye[z] = ye[X] = ye[qe] = ye[Ee] = ye[lr] = ye[Br] = ye[Nr] = ye[le] = ye[W] = ye[P] = ye[J] = ye[O] = ye[q] = ye[R] = ye[Gr] = ye[cr] = ye[qr] = ye[Ge] = !0, ye[ne] = ye[oe] = ye[H] = !1;
-  function Ke(he, ge, Fe, Ie, Je, Ve) {
-    var Oe, dr = ge & b, Er = ge & x, ue = ge & N;
-    if (Fe && (Oe = Je ? Fe(he, Ie, Je, Ve) : Fe(he)), Oe !== void 0)
+  var e = Mt(), r = vu(), t = Lt(), n = Dy(), a = Ly(), s = Bp(), i = Gp(), o = jy(), u = Fy(), c = Wp(), l = zy(), d = Qr(), p = Ky(), g = Qy(), y = Zp(), v = De(), m = Wr(), A = Jy(), k = nr(), _ = Zy(), $ = Or(), B = jr(), b = 1, x = 2, N = 4, Y = "[object Arguments]", U = "[object Array]", z = "[object Boolean]", X = "[object Date]", ne = "[object Error]", oe = "[object Function]", j = "[object GeneratorFunction]", le = "[object Map]", W = "[object Number]", P = "[object Object]", J = "[object RegExp]", O = "[object Set]", q = "[object String]", R = "[object Symbol]", H = "[object WeakMap]", Q = "[object ArrayBuffer]", we = "[object DataView]", qe = "[object Float32Array]", Ee = "[object Float64Array]", lr = "[object Int8Array]", Br = "[object Int16Array]", Nr = "[object Int32Array]", Gr = "[object Uint8Array]", cr = "[object Uint8ClampedArray]", Er = "[object Uint16Array]", Ke = "[object Uint32Array]", ye = {};
+  ye[Y] = ye[U] = ye[Q] = ye[we] = ye[z] = ye[X] = ye[qe] = ye[Ee] = ye[lr] = ye[Br] = ye[Nr] = ye[le] = ye[W] = ye[P] = ye[J] = ye[O] = ye[q] = ye[R] = ye[Gr] = ye[cr] = ye[Er] = ye[Ke] = !0, ye[ne] = ye[oe] = ye[H] = !1;
+  function He(he, ge, ze, Ie, Je, je) {
+    var Oe, dr = ge & b, vr = ge & x, ue = ge & N;
+    if (ze && (Oe = Je ? ze(he, Ie, Je, je) : ze(he)), Oe !== void 0)
       return Oe;
     if (!k(he))
       return he;
@@ -3018,29 +3018,29 @@ function eg() {
       if (m(he))
         return s(he, dr);
       if (Ae == P || Ae == Y || ir && !Je) {
-        if (Oe = Er || ir ? {} : y(he), !dr)
-          return Er ? u(he, a(Oe, he)) : o(he, n(Oe, he));
+        if (Oe = vr || ir ? {} : y(he), !dr)
+          return vr ? u(he, a(Oe, he)) : o(he, n(Oe, he));
       } else {
         if (!ye[Ae])
           return Je ? he : {};
         Oe = g(he, Ae, dr);
       }
     }
-    Ve || (Ve = new e());
-    var vr = Ve.get(he);
-    if (vr)
-      return vr;
-    Ve.set(he, Oe), _(he) ? he.forEach(function(Xe) {
-      Oe.add(Ke(Xe, ge, Fe, Xe, he, Ve));
-    }) : A(he) && he.forEach(function(Xe, ze) {
-      Oe.set(ze, Ke(Xe, ge, Fe, ze, he, Ve));
+    je || (je = new e());
+    var yr = je.get(he);
+    if (yr)
+      return yr;
+    je.set(he, Oe), _(he) ? he.forEach(function(Xe) {
+      Oe.add(He(Xe, ge, ze, Xe, he, je));
+    }) : A(he) && he.forEach(function(Xe, Be) {
+      Oe.set(Be, He(Xe, ge, ze, Be, he, je));
     });
-    var Sr = ue ? Er ? l : c : Er ? B : $, fr = ae ? void 0 : Sr(he);
-    return r(fr || he, function(Xe, ze) {
-      fr && (ze = Xe, Xe = he[ze]), t(Oe, ze, Ke(Xe, ge, Fe, ze, he, Ve));
+    var Sr = ue ? vr ? l : c : vr ? B : $, fr = ae ? void 0 : Sr(he);
+    return r(fr || he, function(Xe, Be) {
+      fr && (Be = Xe, Xe = he[Be]), t(Oe, Be, He(Xe, ge, ze, Be, he, je));
     }), Oe;
   }
-  return ti = Ke, ti;
+  return ti = He, ti;
 }
 var ni, fd;
 function em() {
@@ -3100,7 +3100,7 @@ var ui, yd;
 function tm() {
   if (yd) return ui;
   yd = 1;
-  var e = Ir();
+  var e = Cr();
   function r(t, n) {
     return function(a, s) {
       if (a == null)
@@ -3716,7 +3716,7 @@ function Im() {
   return Yi = a, Yi;
 }
 var Ji, of;
-function Cr() {
+function qr() {
   if (of) return Ji;
   of = 1;
   var e = hm(), r = _m(), t = Fr(), n = De(), a = Im();
@@ -3729,7 +3729,7 @@ var Xi, uf;
 function pg() {
   if (uf) return Xi;
   uf = 1;
-  var e = Up(), r = nm(), t = Cr(), n = De();
+  var e = Up(), r = nm(), t = qr(), n = De();
   function a(s, i) {
     var o = n(s) ? e : r;
     return o(s, t(i, 3));
@@ -3760,7 +3760,7 @@ var rs, df;
 function qm() {
   if (df) return rs;
   df = 1;
-  var e = bu(), r = Qr(), t = ht(), n = De(), a = Ir(), s = Wr(), i = zt(), o = pt(), u = "[object Map]", c = "[object Set]", l = Object.prototype, d = l.hasOwnProperty;
+  var e = bu(), r = Qr(), t = ht(), n = De(), a = Cr(), s = Wr(), i = zt(), o = pt(), u = "[object Map]", c = "[object Set]", l = Object.prototype, d = l.hasOwnProperty;
   function p(g) {
     if (g == null)
       return !0;
@@ -3791,7 +3791,7 @@ var ns, hf;
 function yg() {
   if (hf) return ns;
   hf = 1;
-  var e = Gt(), r = Ir();
+  var e = Gt(), r = Cr();
   function t(n, a) {
     var s = -1, i = r(n) ? Array(n.length) : [];
     return e(n, function(o, u, c) {
@@ -3804,7 +3804,7 @@ var as, pf;
 function mg() {
   if (pf) return as;
   pf = 1;
-  var e = Ut(), r = Cr(), t = yg(), n = De();
+  var e = Ut(), r = qr(), t = yg(), n = De();
   function a(s, i) {
     var o = n(s) ? e : t;
     return o(s, r(i, 3));
@@ -3838,7 +3838,7 @@ var os, yf;
 function bg() {
   if (yf) return os;
   yf = 1;
-  var e = Em(), r = Gt(), t = Cr(), n = Sm(), a = De();
+  var e = Em(), r = Gt(), t = qr(), n = Sm(), a = De();
   function s(i, o, u) {
     var c = a(i) ? e : n, l = arguments.length < 3;
     return c(i, t(o, 4), u, l, r);
@@ -3898,7 +3898,7 @@ var hs, Cf;
 function Am() {
   if (Cf) return hs;
   Cf = 1;
-  var e = bu(), r = Qr(), t = Ir(), n = xm(), a = Pm(), s = "[object Map]", i = "[object Set]";
+  var e = bu(), r = Qr(), t = Cr(), n = xm(), a = Pm(), s = "[object Map]", i = "[object Set]";
   function o(u) {
     if (u == null)
       return 0;
@@ -3913,7 +3913,7 @@ var ps, qf;
 function Om() {
   if (qf) return ps;
   qf = 1;
-  var e = vu(), r = Xp(), t = Eu(), n = Cr(), a = Bt(), s = De(), i = Wr(), o = dt(), u = nr(), c = pt();
+  var e = vu(), r = Xp(), t = Eu(), n = qr(), a = Bt(), s = De(), i = Wr(), o = dt(), u = nr(), c = pt();
   function l(d, p, g) {
     var y = s(d), v = y || i(d) || c(d);
     if (p = n(p, 4), g == null) {
@@ -4154,7 +4154,7 @@ var As, Bf;
 function Cg() {
   if (Bf) return As;
   Bf = 1;
-  var e = Ir(), r = gr();
+  var e = Cr(), r = gr();
   function t(n) {
     return r(n) && e(n);
   }
@@ -4842,7 +4842,7 @@ var no, hh;
 function Wt() {
   if (hh) return no;
   hh = 1;
-  var e = Vr(), r = Ir(), t = jt(), n = nr();
+  var e = Vr(), r = Cr(), t = jt(), n = nr();
   function a(s, i, o) {
     if (!n(o))
       return !1;
@@ -4871,7 +4871,7 @@ var io, gh;
 function lb() {
   if (gh) return io;
   gh = 1;
-  var e = Cr(), r = Ir(), t = Or();
+  var e = qr(), r = Cr(), t = Or();
   function n(a) {
     return function(s, i, o) {
       var u = Object(s);
@@ -4962,7 +4962,7 @@ var fo, wh;
 function pb() {
   if (wh) return fo;
   wh = 1;
-  var e = Ig(), r = Cr(), t = hb(), n = Math.max;
+  var e = Ig(), r = qr(), t = hb(), n = Math.max;
   function a(s, i, o) {
     var u = s == null ? 0 : s.length;
     if (!u)
@@ -5014,7 +5014,7 @@ var yo, Sh;
 function mb() {
   if (Sh) return yo;
   Sh = 1;
-  var e = $t(), r = Eu(), t = Cr();
+  var e = $t(), r = Eu(), t = qr();
   function n(a, s) {
     var i = {};
     return s = t(s, 3), r(a, function(o, u, c) {
@@ -5189,7 +5189,7 @@ var Po, Fh;
 function Rb() {
   if (Fh) return Po;
   Fh = 1;
-  var e = ku(), r = Cr(), t = Ng();
+  var e = ku(), r = qr(), t = Ng();
   function n(a, s) {
     return a && a.length ? e(a, r(s, 2), t) : void 0;
   }
@@ -5355,7 +5355,7 @@ var Uo, Zh;
 function zb() {
   if (Zh) return Uo;
   Zh = 1;
-  var e = Ut(), r = Vt(), t = Cr(), n = yg(), a = Lb(), s = Ft(), i = Fb(), o = Fr(), u = De();
+  var e = Ut(), r = Vt(), t = qr(), n = yg(), a = Lb(), s = Ft(), i = Fb(), o = Fr(), u = De();
   function c(l, d, p) {
     d.length ? d = e(d, function(v) {
       return u(v) ? function(m) {
@@ -5482,12 +5482,12 @@ function Hb(e, r) {
   if (e !== "_next" && e !== "_prev")
     return r;
 }
-var mr = Pe, Wb = ur.Graph, Qb = Vb, Yb = Xb, Jb = mr.constant(1);
+var br = Pe, Wb = ur.Graph, Qb = Vb, Yb = Xb, Jb = br.constant(1);
 function Xb(e, r) {
   if (e.nodeCount() <= 1)
     return [];
   var t = e_(e, r || Jb), n = Zb(t.graph, t.buckets, t.zeroIdx);
-  return mr.flatten(mr.map(n, function(a) {
+  return br.flatten(br.map(n, function(a) {
     return e.outEdges(a.v, a.w);
   }), !0);
 }
@@ -5509,26 +5509,26 @@ function Zb(e, r, t) {
 }
 function Qo(e, r, t, n, a) {
   var s = a ? [] : void 0;
-  return mr.forEach(e.inEdges(n.v), function(i) {
+  return br.forEach(e.inEdges(n.v), function(i) {
     var o = e.edge(i), u = e.node(i.v);
     a && s.push({ v: i.v, w: i.w }), u.out -= o, lu(r, t, u);
-  }), mr.forEach(e.outEdges(n.v), function(i) {
+  }), br.forEach(e.outEdges(n.v), function(i) {
     var o = e.edge(i), u = i.w, c = e.node(u);
     c.in -= o, lu(r, t, c);
   }), e.removeNode(n.v), s;
 }
 function e_(e, r) {
   var t = new Wb(), n = 0, a = 0;
-  mr.forEach(e.nodes(), function(o) {
+  br.forEach(e.nodes(), function(o) {
     t.setNode(o, { v: o, in: 0, out: 0 });
-  }), mr.forEach(e.edges(), function(o) {
+  }), br.forEach(e.edges(), function(o) {
     var u = t.edge(o.v, o.w) || 0, c = r(o), l = u + c;
     t.setEdge(o.v, o.w, l), a = Math.max(a, t.node(o.v).out += c), n = Math.max(n, t.node(o.w).in += c);
   });
-  var s = mr.range(a + n + 3).map(function() {
+  var s = br.range(a + n + 3).map(function() {
     return new Qb();
   }), i = n + 1;
-  return mr.forEach(t.nodes(), function(o) {
+  return br.forEach(t.nodes(), function(o) {
     lu(s, i, t.node(o));
   }), { graph: t, buckets: s, zeroIdx: i };
 }
@@ -5785,7 +5785,7 @@ function T_(e, r, t) {
     r.node(n).rank += t;
   });
 }
-var wr = Pe, k_ = Fg, P_ = Yt.slack, A_ = Yt.longestPath, O_ = ur.alg.preorder, N_ = ur.alg.postorder, D_ = Ye.simplify, M_ = zr;
+var Ir = Pe, k_ = Fg, P_ = Yt.slack, A_ = Yt.longestPath, O_ = ur.alg.preorder, N_ = ur.alg.postorder, D_ = Ye.simplify, M_ = zr;
 zr.initLowLimValues = Au;
 zr.initCutValues = Pu;
 zr.calcCutValue = zg;
@@ -5801,7 +5801,7 @@ function zr(e) {
 }
 function Pu(e, r) {
   var t = N_(e, e.nodes());
-  t = t.slice(0, t.length - 1), wr.forEach(t, function(n) {
+  t = t.slice(0, t.length - 1), Ir.forEach(t, function(n) {
     $_(e, r, n);
   });
 }
@@ -5811,7 +5811,7 @@ function $_(e, r, t) {
 }
 function zg(e, r, t) {
   var n = e.node(t), a = n.parent, s = !0, i = r.edge(t, a), o = 0;
-  return i || (s = !1, i = r.edge(a, t)), o = i.weight, wr.forEach(r.nodeEdges(t), function(u) {
+  return i || (s = !1, i = r.edge(a, t)), o = i.weight, Ir.forEach(r.nodeEdges(t), function(u) {
     var c = u.v === t, l = c ? u.w : u.v;
     if (l !== a) {
       var d = c === s, p = r.edge(u).weight;
@@ -5827,12 +5827,12 @@ function Au(e, r) {
 }
 function Bg(e, r, t, n, a) {
   var s = t, i = e.node(n);
-  return r[n] = !0, wr.forEach(e.neighbors(n), function(o) {
-    wr.has(r, o) || (t = Bg(e, r, t, o, n));
+  return r[n] = !0, Ir.forEach(e.neighbors(n), function(o) {
+    Ir.has(r, o) || (t = Bg(e, r, t, o, n));
   }), i.low = s, i.lim = t++, a ? i.parent = a : delete i.parent, t;
 }
 function Gg(e) {
-  return wr.find(e.edges(), function(r) {
+  return Ir.find(e.edges(), function(r) {
     return e.edge(r).cutvalue < 0;
   });
 }
@@ -5841,10 +5841,10 @@ function Ug(e, r, t) {
   r.hasEdge(n, a) || (n = t.w, a = t.v);
   var s = e.node(n), i = e.node(a), o = s, u = !1;
   s.lim > i.lim && (o = i, u = !0);
-  var c = wr.filter(r.edges(), function(l) {
+  var c = Ir.filter(r.edges(), function(l) {
     return u === ap(e, e.node(l.v), o) && u !== ap(e, e.node(l.w), o);
   });
-  return wr.minBy(c, function(l) {
+  return Ir.minBy(c, function(l) {
     return P_(r, l);
   });
 }
@@ -5853,10 +5853,10 @@ function Kg(e, r, t, n) {
   e.removeEdge(a, s), e.setEdge(n.v, n.w, {}), Au(e), Pu(e, r), L_(e, r);
 }
 function L_(e, r) {
-  var t = wr.find(e.nodes(), function(a) {
+  var t = Ir.find(e.nodes(), function(a) {
     return !r.node(a).parent;
   }), n = O_(e, t);
-  n = n.slice(1), wr.forEach(n, function(a) {
+  n = n.slice(1), Ir.forEach(n, function(a) {
     var s = e.node(a).parent, i = r.edge(a, s), o = !1;
     i || (i = r.edge(s, a), o = !0), r.node(a).rank = r.node(s).rank + (o ? i.minlen : -i.minlen);
   });
@@ -5927,17 +5927,17 @@ function Y_(e) {
   }
   return cu.forEach(e.children(), n), r;
 }
-var br = Pe, du = Ye, J_ = {
+var _r = Pe, du = Ye, J_ = {
   run: X_,
   cleanup: rw
 };
 function X_(e) {
-  var r = du.addDummyNode(e, "root", {}, "_root"), t = Z_(e), n = br.max(br.values(t)) - 1, a = 2 * n + 1;
-  e.graph().nestingRoot = r, br.forEach(e.edges(), function(i) {
+  var r = du.addDummyNode(e, "root", {}, "_root"), t = Z_(e), n = _r.max(_r.values(t)) - 1, a = 2 * n + 1;
+  e.graph().nestingRoot = r, _r.forEach(e.edges(), function(i) {
     e.edge(i).minlen *= a;
   });
   var s = ew(e) + 1;
-  br.forEach(e.children(), function(i) {
+  _r.forEach(e.children(), function(i) {
     Hg(e, r, a, s, n, t, i);
   }), e.graph().nodeRankFactor = a;
 }
@@ -5948,7 +5948,7 @@ function Hg(e, r, t, n, a, s, i) {
     return;
   }
   var u = du.addBorderNode(e, "_bt"), c = du.addBorderNode(e, "_bb"), l = e.node(i);
-  e.setParent(u, i), l.borderTop = u, e.setParent(c, i), l.borderBottom = c, br.forEach(o, function(d) {
+  e.setParent(u, i), l.borderTop = u, e.setParent(c, i), l.borderBottom = c, _r.forEach(o, function(d) {
     Hg(e, r, t, n, a, s, d);
     var p = e.node(d), g = p.borderTop ? p.borderTop : d, y = p.borderBottom ? p.borderBottom : d, v = p.borderTop ? n : 2 * n, m = g !== y ? 1 : a - s[i] + 1;
     e.setEdge(u, g, {
@@ -5966,22 +5966,22 @@ function Z_(e) {
   var r = {};
   function t(n, a) {
     var s = e.children(n);
-    s && s.length && br.forEach(s, function(i) {
+    s && s.length && _r.forEach(s, function(i) {
       t(i, a + 1);
     }), r[n] = a;
   }
-  return br.forEach(e.children(), function(n) {
+  return _r.forEach(e.children(), function(n) {
     t(n, 1);
   }), r;
 }
 function ew(e) {
-  return br.reduce(e.edges(), function(r, t) {
+  return _r.reduce(e.edges(), function(r, t) {
     return r + e.edge(t).weight;
   }, 0);
 }
 function rw(e) {
   var r = e.graph();
-  e.removeNode(r.nestingRoot), delete r.nestingRoot, br.forEach(e.edges(), function(t) {
+  e.removeNode(r.nestingRoot), delete r.nestingRoot, _r.forEach(e.edges(), function(t) {
     var n = e.edge(t);
     n.nestingEdge && e.removeEdge(t);
   });
@@ -6048,26 +6048,26 @@ function Xo(e) {
   var r = e.x;
   e.x = e.y, e.y = r;
 }
-var yr = Pe, cw = dw;
+var mr = Pe, cw = dw;
 function dw(e) {
-  var r = {}, t = yr.filter(e.nodes(), function(o) {
+  var r = {}, t = mr.filter(e.nodes(), function(o) {
     return !e.children(o).length;
-  }), n = yr.max(yr.map(t, function(o) {
+  }), n = mr.max(mr.map(t, function(o) {
     return e.node(o).rank;
-  })), a = yr.map(yr.range(n + 1), function() {
+  })), a = mr.map(mr.range(n + 1), function() {
     return [];
   });
   function s(o) {
-    if (!yr.has(r, o)) {
+    if (!mr.has(r, o)) {
       r[o] = !0;
       var u = e.node(o);
-      a[u.rank].push(o), yr.forEach(e.successors(o), s);
+      a[u.rank].push(o), mr.forEach(e.successors(o), s);
     }
   }
-  var i = yr.sortBy(t, function(o) {
+  var i = mr.sortBy(t, function(o) {
     return e.node(o).rank;
   });
-  return yr.forEach(i, s), a;
+  return mr.forEach(i, s), a;
 }
 var xr = Pe, fw = hw;
 function hw(e, r) {
@@ -6821,14 +6821,14 @@ function ru(e, r, t) {
 const { Header: Z1, Content: eI } = hv;
 function rI({ ctx: e }) {
   var Ze, hr;
-  const [r, t] = pv.useMessage(), [n, a] = C([]), [s, i] = C([]), [o, u] = C([]), [c, l] = C([]), [d, p] = C(""), [g, y] = C(1), [v, m] = C(!0), [A, k] = C([]), [_, $] = C(() => Et()), [B, b] = C([]), x = B[0] ?? null, [N, Y] = C(null), [U, z] = C([]), [X, ne] = C(!1), [oe, j] = C(!0), [le, W] = C(!1), [P, J] = C(!1), [O, q] = C(0), R = je([]), H = je([]), Q = je(null), we = je([]), qe = je(null), [Ee, lr] = C(null), [Br, Nr] = C({}), [Gr, cr] = C(!1), [qr, Ge] = C(!1), ye = je(1), Ke = je(e);
-  Ke.current = e;
-  const he = je(_.trigger);
+  const [r, t] = pv.useMessage(), [n, a] = C([]), [s, i] = C([]), [o, u] = C([]), [c, l] = C([]), [d, p] = C(""), [g, y] = C(1), [v, m] = C(!0), [A, k] = C([]), [_, $] = C(() => Et()), [B, b] = C([]), x = B[0] ?? null, [N, Y] = C(null), [U, z] = C([]), [X, ne] = C(!1), [oe, j] = C(!0), [le, W] = C(!1), [P, J] = C(!1), [O, q] = C(0), R = Fe([]), H = Fe([]), Q = Fe(null), we = Fe([]), qe = Fe(null), [Ee, lr] = C(null), [Br, Nr] = C({}), [Gr, cr] = C(!1), [Er, Ke] = C(!1), ye = Fe(1), He = Fe(e);
+  He.current = e;
+  const he = Fe(_.trigger);
   ke(() => {
     he.current = _.trigger;
   }, [_.trigger]), ke(() => {
     let I = !0;
-    const T = Ke.current.hubQuery;
+    const T = He.current.hubQuery;
     return Promise.allSettled([
       T("industrial/nodes"),
       T("industrial/workflows"),
@@ -6841,7 +6841,7 @@ function rI({ ctx: e }) {
         const me = Np(Z.value);
         i(me);
         const pe = new URLSearchParams(window.location.search).get("workflowId"), Se = pe && me.some((tr) => tr.workflowId === pe) ? pe : (Me = me[0]) == null ? void 0 : Me.workflowId;
-        Se && Ve(Se);
+        Se && je(Se);
       } else de.push(`工作流: ${String(Z.reason)}`);
       if (re.status === "fulfilled") {
         const me = Ap(re.value);
@@ -6851,7 +6851,7 @@ function rI({ ctx: e }) {
       } else de.push(`资源: ${String(re.reason)}`);
       k(de);
       try {
-        const me = await Ke.current.hubQuery("industrial/file-samples");
+        const me = await He.current.hubQuery("industrial/file-samples");
         I && Nr((me == null ? void 0 : me.data) ?? me ?? {});
       } catch {
       }
@@ -6864,7 +6864,7 @@ function rI({ ctx: e }) {
   const ge = Rr(
     () => new Map(n.map((I) => [I.nodeTypeId, I])),
     [n]
-  ), Fe = _.nodes.find((I) => I.id === x) ?? null, Ie = L((I) => {
+  ), ze = _.nodes.find((I) => I.id === x) ?? null, Ie = L((I) => {
     const T = I.filter(Boolean);
     b(T), Y(null), T.length && W(!0);
   }, []), Je = L(async (I, T, ee) => {
@@ -6876,9 +6876,9 @@ function rI({ ctx: e }) {
     } finally {
       ne(!1);
     }
-  }, [r]), Ve = L(async (I) => {
+  }, [r]), je = L(async (I) => {
     try {
-      const T = await e.hubQuery("industrial/workflow-definitions"), Z = (Be(T) ?? []).find((me) => {
+      const T = await e.hubQuery("industrial/workflow-definitions"), Z = (Ue(T) ?? []).find((me) => {
         const pe = me;
         return String((pe == null ? void 0 : pe.workflowId) ?? "") === I;
       }), re = Z === void 0 ? { ...Et(I), name: I } : dl(Z), de = mp(re);
@@ -6914,7 +6914,7 @@ function rI({ ctx: e }) {
       layout: { ..._.layout, lookbackDays: g }
     };
     await Je("industrial/save-workflow", T, "已保存") && ($(T), J(!1));
-  }, [Je, _, g]), Er = L(async () => {
+  }, [Je, _, g]), vr = L(async () => {
     if (P) {
       r.warning("草稿尚未保存，请先保存再发布");
       return;
@@ -6938,7 +6938,7 @@ function rI({ ctx: e }) {
   }, [_]), ir = L(() => {
     const I = H.current.pop();
     I && (R.current.push(_), $(I), J(!0), q((T) => T + 1));
-  }, [_]), vr = L(() => {
+  }, [_]), yr = L(() => {
     if (N) {
       const I = _.edges.findIndex((T) => Sp(T) === N);
       I >= 0 && ae(an(_, I)), Y(null);
@@ -6979,7 +6979,7 @@ function rI({ ctx: e }) {
         return;
       }
       if (T.key === "Delete" || T.key === "Backspace") {
-        T.preventDefault(), vr();
+        T.preventDefault(), yr();
         return;
       }
       if (re && Z === "a") {
@@ -7005,7 +7005,7 @@ function rI({ ctx: e }) {
       }
     };
     return window.addEventListener("keydown", I), () => window.removeEventListener("keydown", I);
-  }, [Sr, ae, _, vr, ir, Ie, B, Ae]);
+  }, [Sr, ae, _, yr, ir, Ie, B, Ae]);
   const fr = L(() => {
     var T, ee;
     const I = Ee == null ? void 0 : Ee.nodes.find((Z) => !!Z.error || /fail|error|interrupted/i.test(Z.status ?? ""));
@@ -7023,15 +7023,15 @@ function rI({ ctx: e }) {
       var I, T;
       return (T = (I = Q.current) == null ? void 0 : I.fitView) == null ? void 0 : T.call(I, { when: "always" });
     });
-  }, [ae, _]), ze = L((I, T, ee) => {
+  }, [ae, _]), Be = L((I, T, ee) => {
     const Z = sr(ge, I);
     if (!Z) return;
     const re = `n${ye.current++}`, de = ru(_, T, ee);
     ae({ ..._, nodes: [..._.nodes, tn(Z, re, de.x, de.y)] }), Ie([re]), z([]);
   }, [ge, ae, _, Ie]), Jt = L((I) => {
     const T = ye.current - 1;
-    ze(I, 80 + T % 3 * 190, 80 + Math.floor(T / 3) * 130);
-  }, [ze]), Dr = L((I, T) => {
+    Be(I, 80 + T % 3 * 190, 80 + Math.floor(T / 3) * 130);
+  }, [Be]), Dr = L((I, T) => {
     const ee = _.nodes.find((tr) => tr.id === I), Z = _.nodes.find((tr) => tr.id === T);
     if (!ee || !Z)
       return r.warning("连线失败：端点不在画布上"), null;
@@ -7100,7 +7100,7 @@ function rI({ ctx: e }) {
       ..._,
       edges: _.edges.map((pe, Se) => Se === I ? Me : pe)
     });
-  }, [ge, ae, _, r]), He = L(() => {
+  }, [ge, ae, _, r]), We = L(() => {
     if (B.length < 2) return;
     const I = _.nodes.find((T) => T.id === x);
     I && ae(sn(
@@ -7162,7 +7162,7 @@ function rI({ ctx: e }) {
           {
             size: "small",
             "data-testid": "open-backfill-preview",
-            onClick: () => Ge(!0),
+            onClick: () => Ke(!0),
             children: "补采预览"
           }
         ),
@@ -7193,7 +7193,7 @@ function rI({ ctx: e }) {
             "data-testid": "designer-align",
             disabled: B.length < 2,
             title: "把选中节点的左边缘对齐到第一个选中节点",
-            onClick: He,
+            onClick: We,
             children: "左对齐"
           }
         ),
@@ -7257,7 +7257,7 @@ function rI({ ctx: e }) {
         /* @__PURE__ */ E(V, { size: 4, children: [
           /* @__PURE__ */ f(M, { size: "small", loading: X, onClick: () => void dr(), children: "保存" }),
           /* @__PURE__ */ f(M, { size: "small", onClick: Xt, children: "校验" }),
-          /* @__PURE__ */ f(M, { size: "small", loading: X, onClick: () => void Er(), children: "发布" }),
+          /* @__PURE__ */ f(M, { size: "small", loading: X, onClick: () => void vr(), children: "发布" }),
           /* @__PURE__ */ f(M, { size: "small", type: "primary", loading: X, onClick: () => void ue(), children: "运行" })
         ] }),
         /* @__PURE__ */ E(
@@ -7298,7 +7298,7 @@ function rI({ ctx: e }) {
             size: "small",
             value: _.workflowId,
             placeholder: "选择工作流",
-            onChange: (I) => void Ve(I),
+            onChange: (I) => void je(I),
             options: s.map((I) => ({ value: I.workflowId, label: I.name }))
           }
         ),
@@ -7324,7 +7324,7 @@ function rI({ ctx: e }) {
             selectedIds: B,
             execution: Ee,
             onSelect: (I) => Ie(I ? [I] : []),
-            onDropNode: ze,
+            onDropNode: Be,
             onCreateEdge: Dr,
             onPositions: (I) => ae(sn(_, I)),
             onSelectIds: (I) => Ie(I),
@@ -7390,8 +7390,8 @@ function rI({ ctx: e }) {
           /* @__PURE__ */ f(
             Nv,
             {
-              node: Fe,
-              descriptor: Fe ? sr(ge, Fe.type) ?? null : null,
+              node: ze,
+              descriptor: ze ? sr(ge, ze.type) ?? null : null,
               nodes: _.nodes,
               edges: _.edges,
               catalog: ge,
@@ -7411,7 +7411,7 @@ function rI({ ctx: e }) {
                 return (I = e.navigate) == null ? void 0 : I.call(e, "/industrial/resources");
               },
               selectedEdgeId: N,
-              sampleLines: Fe ? Br[String(((Ze = Fe.config) == null ? void 0 : Ze.resourceId) ?? ((hr = Fe.config) == null ? void 0 : hr.targetResourceId) ?? "")] ?? [] : [],
+              sampleLines: ze ? Br[String(((Ze = ze.config) == null ? void 0 : Ze.resourceId) ?? ((hr = ze.config) == null ? void 0 : hr.targetResourceId) ?? "")] ?? [] : [],
               onSelectNode: (I) => Ie([I])
             }
           )
@@ -7432,11 +7432,11 @@ function rI({ ctx: e }) {
         }
       }
     ),
-    qr && /* @__PURE__ */ f(
+    Er && /* @__PURE__ */ f(
       ey,
       {
-        open: qr,
-        onClose: () => Ge(!1),
+        open: Er,
+        onClose: () => Ke(!1),
         ctx: e,
         workflowId: _.workflowId,
         resourceId: d,
@@ -7504,7 +7504,7 @@ function tI({ block: e, ctx: r }) {
       }
     ),
     /* @__PURE__ */ f(
-      _r,
+      wr,
       {
         open: a,
         title: "新建采集工作流",
@@ -7714,7 +7714,7 @@ function iI({ block: e, ctx: r }) {
       }
     ),
     /* @__PURE__ */ f(
-      _r,
+      wr,
       {
         open: l,
         title: u.id ? "编辑资源" : "新建资源",
@@ -7979,7 +7979,7 @@ function sI({ block: e, ctx: r }) {
       }
     ),
     /* @__PURE__ */ f(
-      _r,
+      wr,
       {
         open: i,
         title: N ? "轮换凭证" : "新建凭证",
@@ -8286,7 +8286,7 @@ function lI({ block: e, ctx: r }) {
   ] });
 }
 const nu = (e) => {
-  const r = Be(e);
+  const r = Ue(e);
   return Array.isArray(r) ? r : [];
 }, cI = () => `machine-${typeof crypto < "u" && "randomUUID" in crypto ? crypto.randomUUID().replace(/-/g, "").slice(0, 12) : Date.now().toString(36)}`;
 function dI({ block: e, ctx: r }) {
@@ -8449,7 +8449,7 @@ function dI({ block: e, ctx: r }) {
       }
     ),
     /* @__PURE__ */ f(
-      _r,
+      wr,
       {
         open: u !== null,
         title: u != null && u.name ? "编辑设备" : "新增设备",
@@ -8626,7 +8626,7 @@ function pI({ block: e, ctx: r }) {
   ] });
 }
 const gI = (e) => {
-  const r = Be(e);
+  const r = Ue(e);
   return Array.isArray(r) ? r : [];
 }, vI = () => ({
   id: `profile-${typeof crypto < "u" && "randomUUID" in crypto ? crypto.randomUUID().replace(/-/g, "").slice(0, 10) : Date.now().toString(36)}`,
@@ -8808,7 +8808,7 @@ function yI({ block: e, ctx: r }) {
       }
     ),
     /* @__PURE__ */ f(
-      _r,
+      wr,
       {
         open: a !== null,
         title: a != null && a.version ? "编辑文件配置" : "新建文件配置",
@@ -9007,7 +9007,7 @@ function yI({ block: e, ctx: r }) {
   ] });
 }
 const Zr = (e) => {
-  const r = Be(e);
+  const r = Ue(e);
   return Array.isArray(r) ? r : [];
 }, mI = (e) => new Promise((r, t) => {
   const n = new FileReader();
@@ -9021,13 +9021,12 @@ const Zr = (e) => {
 ];
 function bI({ block: e, ctx: r }) {
   var zu, Bu, Gu, Uu, Ku, Vu, Hu, Wu, Qu, Yu, Ju, Xu, Zu, el, rl, tl, nl;
-  const [t, n] = C([]), [a, s] = C([]), [i, o] = C([]), [u, c] = C([]), [l, d] = C([]), [p, g] = C([]), [y, v] = C([]), [m, A] = C(), [k, _] = C(1), [$, B] = C("resource-{machine}"), [b, x] = C([]), [N, Y] = C(""), [U, z] = C(""), [X, ne] = C(null), [oe, j] = C(""), [le, W] = C(""), [P, J] = C(null), [O, q] = C("manual"), [R, H] = C(""), [Q, we] = C(""), [qe, Ee] = C(""), [lr, Br] = C(""), [Nr, Gr] = C(""), [cr, qr] = C(""), [Ge, ye] = C(null), [Ke, he] = C(null), [ge, Fe] = C(null), [Ie, Je] = C(1), [Ve, Oe] = C(""), [dr, Er] = C(0), [ue, ae] = C(null), [Ae, ir] = C(null), [vr, Sr] = C(""), [fr, Xe] = C(""), [ze, Jt] = C(), [Dr, Xt] = C(""), [Jr, Zt] = C("machine maintenance"), [vt, se] = C(null), [He, _e] = C(!1), xe = L(async () => {
+  const [t, n] = C([]), [a, s] = C([]), [i, o] = C([]), [u, c] = C([]), [l, d] = C([]), [p, g] = C([]), [y, v] = C([]), [m, A] = C(), [k, _] = C(1), [$, B] = C("resource-{machine}"), [b, x] = C([]), [N, Y] = C(""), [U, z] = C(""), [X, ne] = C(null), [oe, j] = C(""), [le, W] = C(""), [P, J] = C(null), [O, q] = C("manual"), [R, H] = C(""), [Q, we] = C(""), [qe, Ee] = C(""), [lr, Br] = C(""), [Nr, Gr] = C(""), [cr, Er] = C(""), [Ke, ye] = C(null), [He, he] = C(null), [ge, ze] = C(null), [Ie, Je] = C(1), [je, Oe] = C(""), [dr, vr] = C(0), [ue, ae] = C(null), [Ae, ir] = C(null), [yr, Sr] = C(""), [fr, Xe] = C(""), [Be, Jt] = C(), [Dr, Xt] = C(""), [Jr, Zt] = C("machine maintenance"), [vt, se] = C(null), [We, _e] = C(!1), xe = L(async () => {
     try {
-      n(Zr(await r.hubQuery(
-        Mu((e == null ? void 0 : e.query) ?? "industrial/bindings", dr)
-      )));
-      const h = Zr(await r.hubQuery("industrial/machines"));
-      s(h), g((S) => S.filter((K) => h.some((te) => te.id === K))), o(Zr(await r.hubQuery("industrial/file-profiles"))), c(Zr(await r.hubQuery("industrial/workflows"))), d(Zr(await r.hubQuery("industrial/resources")));
+      const h = je.trim() ? (e == null ? void 0 : e.query) ?? "industrial/bindings" : Mu((e == null ? void 0 : e.query) ?? "industrial/bindings", dr);
+      n(Zr(await r.hubQuery(h)));
+      const S = Zr(await r.hubQuery("industrial/machines"));
+      s(S), g((K) => K.filter((te) => S.some((Ge) => Ge.id === te))), o(Zr(await r.hubQuery("industrial/file-profiles"))), c(Zr(await r.hubQuery("industrial/workflows"))), d(Zr(await r.hubQuery("industrial/resources")));
       try {
         J(await r.hubQuery("industrial/binding-status"));
       } catch {
@@ -9035,7 +9034,7 @@ function bI({ block: e, ctx: r }) {
     } catch (h) {
       se(h instanceof Error ? h.message : String(h));
     }
-  }, [e == null ? void 0 : e.query, dr, r]);
+  }, [e == null ? void 0 : e.query, dr, r, je]);
   ke(() => {
     xe();
   }, [xe]), ke(() => {
@@ -9059,7 +9058,7 @@ function bI({ block: e, ctx: r }) {
     [fr, p, a]
   ), re = L((h) => {
     const S = [...I].filter((te) => !hr.includes(te)), K = hr.filter((te) => !h.has(te));
-    qr([.../* @__PURE__ */ new Set([...S, ...K])].join(","));
+    Er([.../* @__PURE__ */ new Set([...S, ...K])].join(","));
   }, [hr, I]), de = L((h, S) => {
     const K = new Set(T), te = Ze(h, S);
     K.has(te) ? K.delete(te) : K.add(te), re(K);
@@ -9076,7 +9075,7 @@ function bI({ block: e, ctx: r }) {
   }, [T, re, Z]), pe = () => typeof crypto < "u" && "randomUUID" in crypto ? crypto.randomUUID() : `r-${Date.now()}-${Math.random().toString(36).slice(2)}`, Se = L((h) => {
     ae({ ...h }), Sr(Object.entries(h.parameters ?? {}).map(([S, K]) => `${S}=${K}`).join(";")), se(null);
   }, []), tr = L(async () => {
-    var h, S, K, te, We;
+    var h, S, K, te, Ge;
     if (ue) {
       _e(!0), se(null);
       try {
@@ -9092,8 +9091,8 @@ function bI({ block: e, ctx: r }) {
           triggerKind: ((h = ue.trigger) == null ? void 0 : h.kind) ?? "manual",
           cron: ((S = ue.trigger) == null ? void 0 : S.cron) ?? null,
           eventName: ((K = ue.trigger) == null ? void 0 : K.eventName) ?? null,
-          timezone: ((We = (te = ue.trigger) == null ? void 0 : te.config) == null ? void 0 : We.timezone) ?? null,
-          parameters: Object.fromEntries(vr.split(";").map((ce) => ce.split("=")).filter((ce) => ce.length === 2 && ce[0].trim() && ce[1].trim()).map((ce) => [ce[0].trim(), ce[1].trim()])),
+          timezone: ((Ge = (te = ue.trigger) == null ? void 0 : te.config) == null ? void 0 : Ge.timezone) ?? null,
+          parameters: Object.fromEntries(yr.split(";").map((ce) => ce.split("=")).filter((ce) => ce.length === 2 && ce[0].trim() && ce[1].trim()).map((ce) => [ce[0].trim(), ce[1].trim()])),
           enabled: ue.enabled
         }), ae(null), await xe();
       } catch (ce) {
@@ -9102,15 +9101,15 @@ function bI({ block: e, ctx: r }) {
         _e(!1);
       }
     }
-  }, [vr, r, ue, xe]), $u = L(async (h) => {
-    if (!ze || !/^\d{4}-\d{2}-\d{2}$/.test(Dr)) {
+  }, [yr, r, ue, xe]), $u = L(async (h) => {
+    if (!Be || !/^\d{4}-\d{2}-\d{2}$/.test(Dr)) {
       se("请选择绑定并输入 yyyy-MM-dd 日期");
       return;
     }
     _e(!0), se(null);
     try {
       await r.hubCommand(h, {
-        bindingId: ze,
+        bindingId: Be,
         date: Dr,
         reason: Jr
       }), await xe();
@@ -9119,7 +9118,7 @@ function bI({ block: e, ctx: r }) {
     } finally {
       _e(!1);
     }
-  }, [r, xe, ze, Dr, Jr]), Lu = () => {
+  }, [r, xe, Be, Dr, Jr]), Lu = () => {
     if (O !== "schedule") return null;
     const h = R.trim().split(/\s+/).filter(Boolean);
     if (h.length < 5 || h.length > 7)
@@ -9166,7 +9165,7 @@ function bI({ block: e, ctx: r }) {
     const K = await r.hubQuery(`industrial/preview-result/${S}`);
     return ye(K), K;
   }, [r]), Zg = L(async () => {
-    var K, te, We;
+    var K, te, Ge;
     if (!m || p.length === 0 || y.length === 0 || b.length === 0) {
       se("请选择工作流、机台、文件配置和目标资源");
       return;
@@ -9180,7 +9179,7 @@ function bI({ block: e, ctx: r }) {
     _e(!0), se(null);
     try {
       const ce = await mt(S);
-      if ((((K = ce == null ? void 0 : ce.errors) == null ? void 0 : K.length) ?? 0) > 0 || (((te = ce == null ? void 0 : ce.missing) == null ? void 0 : te.length) ?? 0) > 0 || (((We = ce == null ? void 0 : ce.conflicts) == null ? void 0 : We.length) ?? 0) > 0) {
+      if ((((K = ce == null ? void 0 : ce.errors) == null ? void 0 : K.length) ?? 0) > 0 || (((te = ce == null ? void 0 : ce.missing) == null ? void 0 : te.length) ?? 0) > 0 || (((Ge = ce == null ? void 0 : ce.conflicts) == null ? void 0 : Ge.length) ?? 0) > 0) {
         se("服务端预览发现问题，请检查冲突、缺失资源或例外规则后再创建");
         return;
       }
@@ -9304,16 +9303,16 @@ function bI({ block: e, ctx: r }) {
     try {
       const h = await r.hubQuery("industrial/export-config"), S = (h == null ? void 0 : h.data) ?? h, K = JSON.stringify(S, null, 2);
       z(K), ne(S);
-      const te = new Blob([K], { type: "application/json" }), We = window.URL.createObjectURL(te), ce = document.createElement("a");
-      ce.href = We, ce.download = `gocordis-industrial-config-v${(S == null ? void 0 : S.formatVersion) ?? 1}.json`, ce.click(), window.URL.revokeObjectURL(We);
+      const te = new Blob([K], { type: "application/json" }), Ge = window.URL.createObjectURL(te), ce = document.createElement("a");
+      ce.href = Ge, ce.download = `gocordis-industrial-config-v${(S == null ? void 0 : S.formatVersion) ?? 1}.json`, ce.click(), window.URL.revokeObjectURL(Ge);
     } catch (h) {
       se(h instanceof Error ? h.message : String(h));
     }
   }, [r]), Fu = (h) => {
     const S = {};
     for (const K of h.split(/[\n,;]/)) {
-      const [te, We] = K.split("=").map((ce) => ce == null ? void 0 : ce.trim());
-      te && We && (S[te] = We);
+      const [te, Ge] = K.split("=").map((ce) => ce == null ? void 0 : ce.trim());
+      te && Ge && (S[te] = Ge);
     }
     return S;
   }, lv = L(async (h) => {
@@ -9327,12 +9326,12 @@ function bI({ block: e, ctx: r }) {
       }
     }
   }, []), cv = L(async () => {
-    _e(!0), se(null), Fe(null);
+    _e(!0), se(null), ze(null);
     try {
       const h = JSON.parse(U), S = Fu(oe), K = Fu(le);
       Object.keys(S).length > 0 && (h.resourceMap = { ...h.resourceMap ?? {}, ...S }), Object.keys(K).length > 0 && (h.credentialMap = { ...h.credentialMap ?? {}, ...K });
       const te = pe();
-      await r.hubCommand("industrial/import-config", { ...h, requestId: te }), Fe(await r.hubQuery(`industrial/preview-result/${te}`)), await xe();
+      await r.hubCommand("industrial/import-config", { ...h, requestId: te }), ze(await r.hubQuery(`industrial/preview-result/${te}`)), await xe();
     } catch (h) {
       se(h instanceof Error ? h.message : String(h));
     } finally {
@@ -9411,7 +9410,7 @@ function bI({ block: e, ctx: r }) {
           "aria-label": "维护绑定",
           allowClear: !0,
           placeholder: "选择绑定以管理业务日期",
-          value: ze,
+          value: Be,
           style: { minWidth: 220 },
           onChange: (h) => Jt(h ?? void 0),
           options: t.map((h) => ({ value: h.id, label: `${h.name} (${h.id})` }))
@@ -9438,7 +9437,7 @@ function bI({ block: e, ctx: r }) {
         M,
         {
           size: "small",
-          loading: He,
+          loading: We,
           onClick: () => void $u("industrial/mark-date-maintenance"),
           children: "标记维护日"
         }
@@ -9447,7 +9446,7 @@ function bI({ block: e, ctx: r }) {
         M,
         {
           size: "small",
-          loading: He,
+          loading: We,
           onClick: () => void $u("industrial/reopen-date"),
           children: "重开日期"
         }
@@ -9512,13 +9511,13 @@ function bI({ block: e, ctx: r }) {
           ] })
         ] }),
         y.map((S) => {
-          var We;
+          var Ge;
           const K = Ze(h.id, S), te = T.has(K);
           return /* @__PURE__ */ f("td", { style: { textAlign: "center", padding: 4 }, children: /* @__PURE__ */ f(
             "input",
             {
               type: "checkbox",
-              "aria-label": `${h.name} 使用 ${((We = i.find((ce) => ce.id === S)) == null ? void 0 : We.name) ?? S}`,
+              "aria-label": `${h.name} 使用 ${((Ge = i.find((ce) => ce.id === S)) == null ? void 0 : Ge.name) ?? S}`,
               checked: te,
               onChange: () => de(h.id, S)
             }
@@ -9629,7 +9628,7 @@ function bI({ block: e, ctx: r }) {
             "aria-label": "例外规则",
             placeholder: "例外规则：机台:文件配置，逗号或换行分隔",
             value: cr,
-            onChange: (h) => qr(h.target.value)
+            onChange: (h) => Er(h.target.value)
           }
         )
       ] })
@@ -9640,43 +9639,43 @@ function bI({ block: e, ctx: r }) {
         g(a.map((h) => h.id)), v(i.map((h) => h.id));
       }, children: "全选范围" }),
       /* @__PURE__ */ f(M, { size: "small", onClick: () => {
-        qr([...I].filter((h) => !hr.includes(h)).join(",")), g([]), v([]);
+        Er([...I].filter((h) => !hr.includes(h)).join(",")), g([]), v([]);
       }, children: "清空范围" })
     ] }),
     /* @__PURE__ */ E(V, { wrap: !0, children: [
-      /* @__PURE__ */ f(M, { type: "primary", loading: He, onClick: () => void Zg(), children: "生成绑定" }),
-      /* @__PURE__ */ f(M, { loading: He, onClick: () => void av(), children: "预览绑定" }),
-      /* @__PURE__ */ f(M, { loading: He, onClick: () => void iv(), children: "预览导入" })
+      /* @__PURE__ */ f(M, { type: "primary", loading: We, onClick: () => void Zg(), children: "生成绑定" }),
+      /* @__PURE__ */ f(M, { loading: We, onClick: () => void av(), children: "预览绑定" }),
+      /* @__PURE__ */ f(M, { loading: We, onClick: () => void iv(), children: "预览导入" })
     ] }),
-    Ge && /* @__PURE__ */ f(
+    Ke && /* @__PURE__ */ f(
       $e,
       {
         type: "info",
         showIcon: !0,
         "data-testid": "binding-preview-report",
-        message: `批量预览：${Ge.total} 组合，创建 ${Ge.create}`,
-        description: `冲突 ${((zu = Ge.conflicts) == null ? void 0 : zu.length) ?? 0}；缺失 ${((Bu = Ge.missing) == null ? void 0 : Bu.length) ?? 0}；错误 ${((Gu = Ge.errors) == null ? void 0 : Gu.length) ?? 0}`
+        message: `批量预览：${Ke.total} 组合，创建 ${Ke.create}`,
+        description: `冲突 ${((zu = Ke.conflicts) == null ? void 0 : zu.length) ?? 0}；缺失 ${((Bu = Ke.missing) == null ? void 0 : Bu.length) ?? 0}；错误 ${((Gu = Ke.errors) == null ? void 0 : Gu.length) ?? 0}`
       }
     ),
-    ((Uu = Ge == null ? void 0 : Ge.items) == null ? void 0 : Uu.length) > 0 && /* @__PURE__ */ f(
+    ((Uu = Ke == null ? void 0 : Ke.items) == null ? void 0 : Uu.length) > 0 && /* @__PURE__ */ f(
       Le,
       {
         rowKey: "bindingId",
         size: "small",
         pagination: !1,
         "data-testid": "binding-preview-items",
-        dataSource: Ge.items,
+        dataSource: Ke.items,
         columns: wp
       }
     ),
-    Ke && /* @__PURE__ */ f(
+    He && /* @__PURE__ */ f(
       $e,
       {
-        type: (Ku = Ke.errors) != null && Ku.length ? "warning" : "success",
+        type: (Ku = He.errors) != null && Ku.length ? "warning" : "success",
         showIcon: !0,
         "data-testid": "import-preview-report",
-        message: `导入预览：${Ke.valid ?? 0}/${Ke.total ?? 0} 行有效`,
-        description: (Ke.errors ?? []).map((h, S) => /* @__PURE__ */ E("div", { "data-testid": `import-error-row-${h.row}`, children: [
+        message: `导入预览：${He.valid ?? 0}/${He.total ?? 0} 行有效`,
+        description: (He.errors ?? []).map((h, S) => /* @__PURE__ */ E("div", { "data-testid": `import-error-row-${h.row}`, children: [
           "第 ",
           h.row,
           " 行：",
@@ -9694,7 +9693,7 @@ function bI({ block: e, ctx: r }) {
           onChange: (h) => Je(Number(h) || 1)
         }
       ),
-      /* @__PURE__ */ f(M, { loading: He, onClick: () => void sv(), children: "升级当前工作流绑定版本" })
+      /* @__PURE__ */ f(M, { loading: We, onClick: () => void sv(), children: "升级当前工作流绑定版本" })
     ] }),
     /* @__PURE__ */ f(F.Title, { level: 5, style: { margin: 0 }, children: "批量导入机台（CSV）" }),
     /* @__PURE__ */ f(
@@ -9707,7 +9706,7 @@ function bI({ block: e, ctx: r }) {
         onChange: (h) => Y(h.target.value)
       }
     ),
-    /* @__PURE__ */ f(M, { loading: He, onClick: () => void ov(), children: "导入机台" }),
+    /* @__PURE__ */ f(M, { loading: We, onClick: () => void ov(), children: "导入机台" }),
     /* @__PURE__ */ E("details", { open: !0, children: [
       /* @__PURE__ */ f("summary", { children: "更多批量导入：文件格式、采集绑定、Excel 与配置包" }),
       /* @__PURE__ */ f(
@@ -9720,7 +9719,7 @@ function bI({ block: e, ctx: r }) {
           onChange: (h) => Ee(h.target.value)
         }
       ),
-      /* @__PURE__ */ f(M, { loading: He, onClick: () => void tv(), children: "导入文件配置" }),
+      /* @__PURE__ */ f(M, { loading: We, onClick: () => void tv(), children: "导入文件配置" }),
       /* @__PURE__ */ f(
         G.TextArea,
         {
@@ -9731,7 +9730,7 @@ function bI({ block: e, ctx: r }) {
           onChange: (h) => Br(h.target.value)
         }
       ),
-      /* @__PURE__ */ f(M, { loading: He, onClick: () => void nv(), children: "导入采集绑定" }),
+      /* @__PURE__ */ f(M, { loading: We, onClick: () => void nv(), children: "导入采集绑定" }),
       /* @__PURE__ */ f(F.Title, { level: 5, style: { margin: 0 }, children: "Excel 批量导入（.xlsx，选择即导入）" }),
       /* @__PURE__ */ E(V, { wrap: !0, children: [
         /* @__PURE__ */ E("label", { children: [
@@ -9783,7 +9782,7 @@ function bI({ block: e, ctx: r }) {
       /* @__PURE__ */ f(F.Title, { level: 5, style: { margin: 0 }, children: "配置包（不含凭证）" }),
       /* @__PURE__ */ E(V, { wrap: !0, children: [
         /* @__PURE__ */ f(M, { onClick: () => void uv(), children: "导出配置" }),
-        /* @__PURE__ */ f(M, { loading: He, onClick: () => void cv(), children: "导入配置" }),
+        /* @__PURE__ */ f(M, { loading: We, onClick: () => void cv(), children: "导入配置" }),
         /* @__PURE__ */ E("label", { children: [
           "上传配置文件",
           /* @__PURE__ */ f(
@@ -9862,14 +9861,23 @@ function bI({ block: e, ctx: r }) {
       ((P == null ? void 0 : P.deliveries) ?? []).filter((h) => h.status === "Failed").length,
       " 条（不按绑定归属拆分）"
     ] }),
-    /* @__PURE__ */ f(Du, { page: dr, hasNext: t.length > 0, onPage: Er }),
+    /* @__PURE__ */ f(
+      Du,
+      {
+        page: dr,
+        hasNext: !je.trim() && t.length > 0,
+        onPage: vr
+      }
+    ),
     /* @__PURE__ */ f(
       G,
       {
         "aria-label": "绑定筛选",
         placeholder: "按绑定名称/ID筛选",
-        value: Ve,
-        onChange: (h) => Oe(h.target.value)
+        value: je,
+        onChange: (h) => {
+          Oe(h.target.value), vr(0);
+        }
       }
     ),
     /* @__PURE__ */ f(
@@ -9877,7 +9885,7 @@ function bI({ block: e, ctx: r }) {
       {
         rowKey: "id",
         dataSource: t.filter((h) => {
-          const S = Ve.trim().toLocaleLowerCase();
+          const S = je.trim().toLocaleLowerCase();
           return S ? [
             h.id,
             h.name,
@@ -9926,7 +9934,7 @@ function bI({ block: e, ctx: r }) {
       }
     ),
     /* @__PURE__ */ f(
-      _r,
+      wr,
       {
         open: Ae !== null,
         "data-testid": "binding-create-confirm",
@@ -9936,7 +9944,7 @@ function bI({ block: e, ctx: r }) {
         onCancel: () => ir(null),
         onOk: () => void ev(),
         width: 880,
-        confirmLoading: He,
+        confirmLoading: We,
         children: Ae && /* @__PURE__ */ E(V, { direction: "vertical", style: { width: "100%" }, children: [
           /* @__PURE__ */ f(
             $e,
@@ -9962,7 +9970,7 @@ function bI({ block: e, ctx: r }) {
       }
     ),
     /* @__PURE__ */ f(
-      _r,
+      wr,
       {
         open: ue !== null,
         title: "编辑采集绑定",
@@ -9971,7 +9979,7 @@ function bI({ block: e, ctx: r }) {
         onCancel: () => ae(null),
         onOk: () => void tr(),
         width: 720,
-        confirmLoading: He,
+        confirmLoading: We,
         children: ue && /* @__PURE__ */ E(V, { direction: "vertical", style: { width: "100%" }, children: [
           /* @__PURE__ */ f(
             G,
@@ -10072,7 +10080,7 @@ function bI({ block: e, ctx: r }) {
             G,
             {
               "aria-label": "编辑运行参数",
-              value: vr,
+              value: yr,
               placeholder: "key=value;key2=value2",
               onChange: (h) => Sr(h.target.value)
             }

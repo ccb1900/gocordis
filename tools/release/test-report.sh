@@ -153,7 +153,8 @@ STORY_TESTS = {
         "StageMaintenanceCommandTests.StageMaintenanceKeepsSpoolWhenAFailedDeliveryCanStillRetry",
     ],
     "format-broker": [
-        "FileProfileRuntimeTests.SharedReaderBrokerRoutesLogAndTextExtensions",
+        "FileProfileRuntimeTests.SharedReaderBrokerRoutesLogExtension",
+        "FileProfileRuntimeTests.SharedReaderBrokerRoutesTextExtension",
         "FileProfileRuntimeTests.LogFileProfileRunsThroughThePublishedWorkflowToTheTarget",
     ],
     "multi-target-recovery": [

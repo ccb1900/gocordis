@@ -103,10 +103,15 @@ public sealed class FileProfileRuntimeTests
         }
     }
 
-    [Theory]
-    [InlineData(".log")]
-    [InlineData(".txt")]
-    public async Task SharedReaderBrokerRoutesLogAndTextExtensions(string extension)
+    [Fact]
+    public Task SharedReaderBrokerRoutesLogExtension() =>
+        AssertSharedReaderBrokerRoute(".log");
+
+    [Fact]
+    public Task SharedReaderBrokerRoutesTextExtension() =>
+        AssertSharedReaderBrokerRoute(".txt");
+
+    private async Task AssertSharedReaderBrokerRoute(string extension)
     {
         var root = Path.Combine(Path.GetTempPath(),
             $"industrial-reader-route-{Guid.NewGuid():N}");

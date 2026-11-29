@@ -1,0 +1,33 @@
+{
+  "data": [
+    {
+      "id": "file-1",
+      "collectionId": "run-1",
+      "runId": "run-1",
+      "path": "20261128.csv",
+      "identityKey": "sha256:file-1",
+      "sourceResourceId": "source-1",
+      "length": 20,
+      "sourceDate": "2026-11-28T00:00:00.0000000+00:00",
+      "collectedAt": "2026-11-29T00:00:00.0000000+00:00",
+      "status": "Succeeded",
+      "deliveries": [
+        {
+          "id": "delivery-1",
+          "collectionFileId": "file-1",
+          "runId": "run-1",
+          "targetId": "target-1",
+          "targetKind": "record",
+          "status": "Succeeded",
+          "attempts": 1,
+          "records": 1,
+          "accepted": 1,
+          "rejected": 0,
+          "warnings": 0,
+          "error": null,
+          "diagnosis": null
+        }
+      ]
+    }
+  ]
+}

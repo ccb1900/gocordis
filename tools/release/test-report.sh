@@ -163,6 +163,10 @@ STORY_TESTS = {
         "IndustrialBoundaryTests.HostsAreTheOnlyCompositionRoots",
         "IndustrialBoundaryTests.PluginsConsumeStageMaintenanceThroughTheSharedContract",
     ],
+    "industrial-dto-contract": [
+        "IndustrialDtoContractTests.ExecutionCenterWireShapeMatchesTheSharedFixture",
+        "IndustrialDtoContractTests.FileDetailsWireShapeMatchesTheSharedFixture",
+    ],
     "multi-target-recovery": [
         "CrashRecoveryTests.TwoTargetMidWriteCrashResumesAndRetriesOnlyTheIncompleteTarget",
         "CrashRecoveryTests.DeliveryRetryReusesPublishedMappingAndValidation",
@@ -216,6 +220,7 @@ STORY_ROWS = {
     "stage output resume and EF migrations": "stage-integrity",
     "log and text extensions use the shared reader broker and reach the persisted target": "format-broker",
     "industrial plugin graph keeps composition roots at the hosts and consumes cleanup through shared contracts": "industrial-boundaries",
+    "industrial query DTO fixtures are consumed by both C# assertions and the real frontend parsers": "industrial-dto-contract",
     "multi-target partial failure retries only the failed target and preserves successful targets": "multi-target-recovery",
     "snapshot cleanup is coordinated with workflow start/recovery through the ledger maintenance lock; concurrent cleanup cannot delete a snapshot a new run will use": "maintenance-coordination",
     "partial source-session acquisition failure releases already-held leases; source nodes are identified by node contract": "unc-session",
@@ -351,6 +356,7 @@ report = {
         {"requirement": "stage output resume and EF migrations", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log"},
         {"requirement": "log and text extensions use the shared reader broker and reach the persisted target", "status": "failed", "evidence": "industrial-dotnet.log"},
         {"requirement": "industrial plugin graph keeps composition roots at the hosts and consumes cleanup through shared contracts", "status": "failed", "evidence": "industrial-dotnet.log"},
+        {"requirement": "industrial query DTO fixtures are consumed by both C# assertions and the real frontend parsers", "status": "failed", "evidence": "industrial-dotnet.log; industrial-frontend.log; industrial/web/test-fixtures"},
         {"requirement": "multi-target partial failure retries only the failed target and preserves successful targets", "status": "passed" if multi_target_evidence.get("status") == "passed" and next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "passingResult": multi_target_evidence.get("url") if multi_target_evidence.get("status") == "passed" else None, "evidence": "industrial-dotnet.log; CrashRecoveryTests.TwoTargetMidWriteCrashResumesAndRetriesOnlyTheIncompleteTarget; CrashRecoveryTests.DeliveryRetryReusesPublishedMappingAndValidation; LedgerCorrectnessTests.RetryCanTargetOneFailedDelivery; LedgerCorrectnessTests.SuccessfulRetryRollsUpFileStatus; CollectionPipelineTests.ArchiveFailureIsRetriedWithoutRepeatingDatabaseDelivery; artifacts/multi-target-result.json; artifacts/multi-target-blocker.md"},
         {"requirement": "stage cleanup cannot bypass the unified cleanup lease; preflight and delivery share one immutable file handle; crash orphans are reclaimed", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; StageOutputStore.CleanupAsync requires MaintenanceLease; StageOutputStore.ReadAsync validate+deliver on one FileStream; StageOutputStoreTests.OrphanSpoolsAndPartialsAreReclaimedAfterSafetyWindow"},
         {"requirement": "disconnect and large-file recovery", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log"},

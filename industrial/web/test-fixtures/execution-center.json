@@ -1,0 +1,30 @@
+{
+  "data": {
+    "runs": [
+      {
+        "id": "run-1",
+        "runId": "run-1",
+        "collectionId": "run-1",
+        "workflowId": "workflow-1",
+        "status": "Succeeded",
+        "startedAt": "2026-11-29T00:00:00.0000000+00:00",
+        "finishedAt": "2026-11-29T00:01:00.0000000+00:00",
+        "error": null
+      }
+    ],
+    "deliveries": [
+      {
+        "id": "delivery-1",
+        "collectionFileId": "file-1",
+        "runId": "run-1",
+        "targetId": "target-1",
+        "targetKind": "record",
+        "status": "Succeeded",
+        "attempts": 1,
+        "records": 1,
+        "error": null,
+        "diagnosis": null
+      }
+    ]
+  }
+}

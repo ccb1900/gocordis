@@ -78,14 +78,14 @@ public sealed class IndustrialUiPluginTests
         Assert.Contains(designer.Views!.AsArray(), block =>
             block?["kind"]?.GetValue<string>() == "industrial-workflow-canvas");
         var catalog = runtime.RequireCapability(IndustrialKeys.NodeCatalog);
-        Assert.Equal(13, (await catalog.ListAsync()).Count);
+        Assert.Equal(14, (await catalog.ListAsync()).Count);
 
         await registry.ApplyAsync(WithUi(false));
         Assert.DoesNotContain(console.Ui.Pages(), page => page.Owner.ComponentId == "industrial-ui");
         Assert.DoesNotContain(console.Ui.Routes(), route => route.Owner.ComponentId == "industrial-ui");
         Assert.DoesNotContain(console.Ui.Navigations(), nav => nav.Owner.ComponentId == "industrial-ui");
         Assert.Null(console.Api.Query("industrial/dashboard"));
-        Assert.Equal(13, (await catalog.ListAsync()).Count);
+        Assert.Equal(14, (await catalog.ListAsync()).Count);
 
         await registry.ApplyAsync(WithUi(true));
         Assert.Equal(13, console.Ui.Pages().Count);

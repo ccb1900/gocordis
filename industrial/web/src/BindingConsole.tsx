@@ -87,8 +87,9 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
     () => [...new Set(machines.map((machine) => machine.group).filter(Boolean))].sort() as string[],
     [machines]);
   const visibleMachines = useMemo(
-    () => machines.filter((machine) => !groupFilter || machine.group === groupFilter),
-    [groupFilter, machines]);
+    () => machines.filter((machine) => machineIds.includes(machine.id) &&
+      (!groupFilter || machine.group === groupFilter)),
+    [groupFilter, machineIds, machines]);
 
   const setRelations = useCallback((next: Set<string>) => {
     setExclusions(allPairs.filter((item) => !next.has(item)).join(","));

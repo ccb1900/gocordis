@@ -4,6 +4,7 @@
 import { Alert, Button, Space, Table, Tag, Typography } from "./facade-antd";
 import { useCallback, useEffect, useState } from "react";
 import { parseExecutionCenter } from "./dto";
+import { PageControls, pagedQuery } from "./PageControls";
 import type { DeliveryRow, ExecutionRunRow } from "./types";
 
 interface Context {
@@ -21,19 +22,21 @@ export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ct
   const [deliveries, setDeliveries] = useState<DeliveryRow[]>([]);
   const [workflowFilter, setWorkflowFilter] = useState(() =>
     new URLSearchParams(window.location.search).get("workflowId") ?? "");
+  const [page, setPage] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const view = parseExecutionCenter(await ctx.hubQuery(block?.query ?? "industrial/execution-center"));
+      const query = pagedQuery(block?.query ?? "industrial/execution-center", page);
+      const view = parseExecutionCenter(await ctx.hubQuery(query));
       setRuns(view.runs);
       setDeliveries(view.deliveries);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, [block?.query, ctx]);
+  }, [block?.query, ctx, page]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -57,6 +60,8 @@ export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ct
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
       <Typography.Title level={4} style={{ margin: 0 }}>执行记录</Typography.Title>
+      <PageControls page={page} hasNext={runs.length > 0 || deliveries.length > 0}
+        onPage={setPage} />
       {error && <Alert type="error" showIcon message={error} />}
       {notice && <Alert type="success" showIcon message={notice} />}
       {workflowFilter && (
@@ -73,6 +78,7 @@ export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ct
         pagination={false}
         title={() => "采集运行"}
         columns={[
+          { title: "运行 ID", dataIndex: "runId" },
           { title: "工作流", dataIndex: "workflowId" },
           { title: "状态", dataIndex: "status", render: (v: string) => <Tag color={statusColor(v)}>{v}</Tag> },
           { title: "开始", dataIndex: "startedAt" },
@@ -86,6 +92,8 @@ export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ct
         pagination={false}
         title={() => "交付目标"}
         columns={[
+          { title: "运行 ID", dataIndex: "runId" },
+          { title: "文件 ID", dataIndex: "collectionFileId" },
           { title: "目标", dataIndex: "targetId" },
           { title: "状态", dataIndex: "status", render: (v: string) => <Tag color={statusColor(v)}>{v}</Tag> },
           { title: "记录数", dataIndex: "records" },
@@ -104,13 +112,24 @@ export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ct
             title: "操作",
             key: "actions",
             render: (_: unknown, row: DeliveryRow) => (
-              <Button
-                size="small"
-                disabled={busy || (row.status !== "Failed" && row.status !== "Interrupted")}
-                onClick={() => void retry(row)}
-              >
-                重试此目标
-              </Button>
+              <Space size={4}>
+                <Button size="small" disabled={!row.runId || !row.collectionFileId}
+                  onClick={() => {
+                    const params = new URLSearchParams({
+                      runId: row.runId, fileId: row.collectionFileId,
+                    });
+                    window.location.href = `/industrial/files?${params.toString()}`;
+                  }}>
+                  查看文件
+                </Button>
+                <Button
+                  size="small"
+                  disabled={busy || (row.status !== "Failed" && row.status !== "Interrupted")}
+                  onClick={() => void retry(row)}
+                >
+                  重试此目标
+                </Button>
+              </Space>
             ),
           },
         ]}

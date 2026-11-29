@@ -413,6 +413,8 @@ export function parseFileDetails(raw: unknown): FileDetailRow[] {
     const o = asObj(item);
     return {
       id: text(pick(o, "id"), "—"),
+      collectionId: text(pick(o, "collectionId", "runId"), ""),
+      runId: text(pick(o, "runId", "collectionId"), ""),
       path: text(pick(o, "path"), "—"),
       identityKey: text(pick(o, "identityKey"), ""),
       sourceResourceId: text(pick(o, "sourceResourceId"), ""),
@@ -425,6 +427,8 @@ export function parseFileDetails(raw: unknown): FileDetailRow[] {
         return {
           id: text(pick(d, "id"), "—"),
           collectionFileId: text(pick(d, "collectionFileId"), ""),
+          runId: text(pick(d, "runId"), ""),
+          collectionId: text(pick(d, "collectionId", "runId"), ""),
           targetId: text(pick(d, "targetId"), "—"),
           targetKind: text(pick(d, "targetKind"), "record"),
           status: text(pick(d, "status"), "—"),
@@ -448,6 +452,8 @@ export function parseExecutionCenter(raw: unknown): ExecutionCenterView {
     const run = asObj(item);
     return {
       id: text(pick(run, "id"), "—"),
+      runId: text(pick(run, "runId", "id"), "—"),
+      collectionId: text(pick(run, "collectionId", "id"), "—"),
       workflowId: text(pick(run, "workflowId", "workflow_id"), "—"),
       status: text(pick(run, "status"), "—"),
       startedAt: text(pick(run, "startedAt", "started_at"), ""),
@@ -461,6 +467,8 @@ export function parseExecutionCenter(raw: unknown): ExecutionCenterView {
     return {
       id: text(pick(delivery, "id"), "—"),
       collectionFileId: text(pick(delivery, "collectionFileId", "collection_file_id"), ""),
+      runId: text(pick(delivery, "runId"), ""),
+      collectionId: text(pick(delivery, "collectionId", "runId"), ""),
       targetId: text(pick(delivery, "targetId", "target_id"), "—"),
       targetKind: text(pick(delivery, "targetKind", "target_kind"), "record"),
       status: text(pick(delivery, "status"), "—"),

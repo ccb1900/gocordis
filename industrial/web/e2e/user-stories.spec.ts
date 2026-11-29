@@ -94,6 +94,7 @@ test("a user sees per-file processing details and classified failures", async ({
 
   await page.goto("/industrial/files");
   await expect(page.getByText("文件处理详情", { exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "运行 ID" })).toBeVisible();
   await expect(page.getByText(/recent\.csv/).first()).toBeVisible();
   await page.locator(".ant-table-row-expand-icon").first().click();
   await expect(page.getByText("原因与下一步", { exact: true })).toBeVisible();
@@ -170,6 +171,9 @@ test("the execution center shows real runs and per-target retry actions", async 
   await page.goto("/industrial/executions");
   await expect(page.getByText("采集运行", { exact: true })).toBeVisible();
   await expect(page.getByText("交付目标", { exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "运行 ID" }).first()).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "文件 ID" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "下一页" })).toBeVisible();
   await expect(page.getByText(flow.workflowId, { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "重试此目标" }).first()).toBeDisabled();
 });

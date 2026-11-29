@@ -1,9 +1,10 @@
 // Per-file processing detail: what happened to each discovered file and each
 // target delivery, with a user-actionable diagnosis instead of raw exceptions.
 
-import { Alert, Space, Table, Tag, Typography } from "./facade-antd";
+import { Alert, Button, Space, Table, Tag, Typography } from "./facade-antd";
 import { useCallback, useEffect, useState } from "react";
 import { parseFileDetails } from "./dto";
+import { PageControls, pagedQuery } from "./PageControls";
 import type { FileDeliveryDetail, FileDetailRow } from "./types";
 
 interface Context {
@@ -12,17 +13,28 @@ interface Context {
 
 export function FileDetails({ block, ctx }: { block?: { query?: string }; ctx: Context }) {
   const [rows, setRows] = useState<FileDetailRow[]>([]);
+  const [page, setPage] = useState(0);
+  const [chain, setChain] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return { runId: params.get("runId") ?? "", fileId: params.get("fileId") ?? "" };
+  });
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setRows(parseFileDetails(await ctx.hubQuery(block?.query ?? "industrial/file-details")));
+      setRows(parseFileDetails(await ctx.hubQuery(
+        pagedQuery(block?.query ?? "industrial/file-details", page))));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, [block?.query, ctx]);
+  }, [block?.query, ctx, page]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const visible = rows.filter((row) =>
+    (!chain.runId || row.runId === chain.runId) &&
+    (!chain.fileId || row.id === chain.fileId));
+  const filtered = Boolean(chain.runId || chain.fileId);
 
   const expanded = (row: FileDetailRow) => (
     <Table
@@ -54,10 +66,18 @@ export function FileDetails({ block, ctx }: { block?: { query?: string }; ctx: C
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
       <Typography.Title level={4} style={{ margin: 0 }}>文件处理详情</Typography.Title>
+      <PageControls page={page} hasNext={rows.length > 0} onPage={setPage} />
       {error && <Alert type="error" showIcon message={error} />}
-      <Table rowKey="id" dataSource={rows} pagination={false}
+      {filtered && (
+        <Space>
+          <Typography.Text type="secondary">来自执行记录：仅显示当前页中的指定文件</Typography.Text>
+          <Button size="small" onClick={() => setChain({ runId: "", fileId: "" })}>显示全部文件</Button>
+        </Space>
+      )}
+      <Table rowKey="id" dataSource={visible} pagination={false}
         expandable={{ expandedRowRender: expanded }}
         columns={[
+          { title: "运行 ID", dataIndex: "runId" },
           { title: "文件", dataIndex: "path" },
           { title: "源日期", dataIndex: "sourceDate" },
           { title: "状态", dataIndex: "status" },

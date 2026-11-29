@@ -144,6 +144,8 @@ export interface ResourceTestRow {
 
 export interface ExecutionRunRow {
   id: string;
+  runId: string;
+  collectionId: string;
   workflowId: string;
   status: string;
   startedAt: string;
@@ -211,6 +213,8 @@ export interface FileDeliveryDetail extends DeliveryRow {
 
 export interface FileDetailRow {
   id: string;
+  collectionId: string;
+  runId: string;
   path: string;
   identityKey: string;
   sourceResourceId: string;
@@ -224,6 +228,8 @@ export interface FileDetailRow {
 export interface DeliveryRow {
   id: string;
   collectionFileId: string;
+  runId: string;
+  collectionId: string;
   targetId: string;
   targetKind: string;
   status: string;

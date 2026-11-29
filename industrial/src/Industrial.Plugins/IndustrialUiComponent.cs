@@ -319,6 +319,8 @@ public sealed class IndustrialUiComponent : Component
         JsonNode? ExecutionCenter(int? limit = null, int? offset = null)
         {
             var (skip, take) = PageWindow(limit, offset);
+            var runByFile = ledger.ListAllFilesAsync().GetAwaiter().GetResult()
+                .ToDictionary(file => file.Id, file => file.CollectionId, StringComparer.Ordinal);
             return new JsonObject
             {
                 ["runs"] = new JsonArray(ledger.ListRunsAsync().GetAwaiter().GetResult()
@@ -326,6 +328,8 @@ public sealed class IndustrialUiComponent : Component
                     .Select(run => (JsonNode?)new JsonObject
                     {
                         ["id"] = run.Id,
+                        ["runId"] = run.Id,
+                        ["collectionId"] = run.Id,
                         ["workflowId"] = run.WorkflowId,
                         ["status"] = run.Status,
                         ["startedAt"] = run.StartedAt.ToString("O"),
@@ -338,6 +342,8 @@ public sealed class IndustrialUiComponent : Component
                     {
                         ["id"] = delivery.Id,
                         ["collectionFileId"] = delivery.CollectionFileId,
+                        ["runId"] = runByFile.TryGetValue(delivery.CollectionFileId, out var runId)
+                            ? runId : string.Empty,
                         ["targetId"] = delivery.TargetId,
                         ["targetKind"] = delivery.TargetKind,
                         ["status"] = delivery.Status,
@@ -364,6 +370,8 @@ public sealed class IndustrialUiComponent : Component
                     ? deliveries.Select(delivery => (JsonNode?)new JsonObject
                     {
                         ["id"] = delivery.Id,
+                        ["collectionFileId"] = delivery.CollectionFileId,
+                        ["runId"] = file.CollectionId,
                         ["targetId"] = delivery.TargetId,
                         ["targetKind"] = delivery.TargetKind,
                         ["status"] = delivery.Status,
@@ -379,6 +387,8 @@ public sealed class IndustrialUiComponent : Component
                 return (JsonNode)new JsonObject
                 {
                     ["id"] = file.Id,
+                    ["collectionId"] = file.CollectionId,
+                    ["runId"] = file.CollectionId,
                     ["path"] = file.Identity.RelativePath,
                     ["identityKey"] = file.Identity.Key,
                     ["sourceResourceId"] = file.Identity.SourceResourceId,

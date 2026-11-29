@@ -85,6 +85,14 @@ public sealed class IndustrialQueryPaginationTests
             Assert.Equal(5, (await ledger.ListRunsAsync()).Count);
             Assert.Equal(3, (await ledger.ListAllFilesAsync()).Count);
             Assert.Equal(4, (await bindings.ListAsync()).Count);
+
+            // Diagnosis chains expose the exact ledger identities instead of
+            // forcing the UI to guess from workflow id or file path.
+            var run = fullRuns[0]!;
+            Assert.Equal(run["id"]!.GetValue<string>(), run["runId"]!.GetValue<string>());
+            var file = fullFiles[0]!.AsObject();
+            Assert.Equal(runs[0].Id, file["collectionId"]!.GetValue<string>());
+            Assert.Equal(runs[0].Id, file["runId"]!.GetValue<string>());
         }
         finally
         {

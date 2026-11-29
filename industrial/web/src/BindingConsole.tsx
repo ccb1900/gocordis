@@ -4,6 +4,7 @@
 import { Alert, Button, Input, InputNumber, Modal, Select, Space, Table, Typography } from "./facade-antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { unwrapData } from "./dto";
+import { PageControls, pagedQuery } from "./PageControls";
 
 interface Context {
   hubQuery: <T = unknown>(name: string, params?: Record<string, string>) => Promise<T>;
@@ -60,6 +61,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [importReport, setImportReport] = useState<any>(null);
   const [upgradeVersion, setUpgradeVersion] = useState(1);
   const [filter, setFilter] = useState("");
+  const [bindingPage, setBindingPage] = useState(0);
   const [editingBinding, setEditingBinding] = useState<any>(null);
   const [pendingCreate, setPendingCreate] = useState<{ payload: any; report: any } | null>(null);
   const [bindingParamsText, setBindingParamsText] = useState("");
@@ -74,7 +76,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
 
   const load = useCallback(async () => {
     try {
-      setBindings(rows(await ctx.hubQuery(block?.query ?? "industrial/bindings")));
+      setBindings(rows(await ctx.hubQuery(
+        pagedQuery(block?.query ?? "industrial/bindings", bindingPage))));
       const loadedMachines = rows(await ctx.hubQuery("industrial/machines"));
       setMachines(loadedMachines);
       setMachineIds((current) =>
@@ -84,7 +87,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       setResourceOptions(rows(await ctx.hubQuery("industrial/resources")));
       try { setStatus(await ctx.hubQuery("industrial/binding-status")); } catch { /* diagnostics only */ }
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-  }, [block?.query, ctx]);
+  }, [block?.query, bindingPage, ctx]);
   useEffect(() => { void load(); }, [load]);
 
   // A machine coming from another page preselects its row in the matrix.
@@ -653,6 +656,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         失败交付 {(status?.deliveries ?? []).filter((delivery: any) =>
           delivery.status === "Failed").length} 条（不按绑定归属拆分）
       </Typography.Text>
+      <PageControls page={bindingPage} hasNext={bindings.length > 0} onPage={setBindingPage} />
       <Input aria-label="绑定筛选" placeholder="按绑定名称/ID筛选" value={filter}
         onChange={(e: any) => setFilter(e.target.value)} />
       <Table rowKey="id" dataSource={bindings.filter((row) => {

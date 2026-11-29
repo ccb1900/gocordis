@@ -20,13 +20,15 @@ describe("hub envelope parsing", () => {
     expect(preview?.summary).toEqual({ discovered: 1, alreadyComplete: 0, needsCollection: 1, duplicateRisk: 1 });
     expect(preview?.files[0].duplicateRisk).toBe(true);
 
-    const files = parseFileDetails([{ id: "f1", path: "recent.csv", status: "Succeeded",
+    const files = parseFileDetails([{ id: "f1", collectionId: "run-1", runId: "run-1",
+      path: "recent.csv", status: "Succeeded",
       deliveries: [{ id: "d1", targetId: "db", status: "Failed", attempts: 2, records: 1,
         accepted: 0, rejected: 1, warnings: 0, error: "connection refused",
         diagnosis: { code: "CONNECTION", message: "无法连接", action: "检查网络" } }] }]);
     expect(files[0].deliveries[0].diagnosis).toEqual({
       code: "CONNECTION", message: "无法连接", action: "检查网络",
     });
+    expect(files[0]).toMatchObject({ collectionId: "run-1", runId: "run-1" });
   });
 
   it("parses resource management and execution-center payloads", () => {
@@ -44,6 +46,7 @@ describe("hub envelope parsing", () => {
       deliveries: [{ id: "d1", collectionFileId: "f1", targetId: "target-b", targetKind: "record",
         status: "Failed", attempts: 3, records: 1, error: "connection reset" }] });
     expect(center.runs[0].status).toBe("Succeeded");
+    expect(center.runs[0]).toMatchObject({ runId: "run-1", collectionId: "run-1" });
     expect(center.deliveries[0]).toMatchObject({ targetId: "target-b", attempts: 3, error: "connection reset" });
   });
 

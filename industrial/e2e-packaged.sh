@@ -29,7 +29,7 @@ GOCORDIS_INDUSTRIAL_SOURCE_ROOT="$OUT/source" \
     "$ROOT/industrial/src/Industrial.PackagedHost/bin/Debug/net10.0/Industrial.PackagedHost.dll" \
     "$OUT/gocordis.app.json" "$OUT/store" "$URL" >"$OUT/host.log" 2>&1 &
 HOST_PID=$!
-trap 'kill -9 "$HOST_PID" 2>/dev/null || true' EXIT
+trap 'status=$?; kill -9 "$HOST_PID" 2>/dev/null || true; if [ "$status" -eq 0 ] && [ "${GOCORDIS_KEEP_TEST_ARTIFACTS:-0}" != 1 ]; then rm -rf -- "$OUT"; fi; exit "$status"' EXIT
 
 # industrial/nodes becomes available before industrial.elsa finishes applying.
 # industrial/recovery is Elsa-owned and always returns a payload, so it proves

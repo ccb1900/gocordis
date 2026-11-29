@@ -10,6 +10,7 @@ RUN_UNC_BROWSER="${RUN_UNC_BROWSER:-0}"
 
 cd "$ROOT"
 bash "$ROOT/tools/release/cleanup-test-artifacts.sh" --stale >/dev/null || echo "cleanup warning" >&2
+trap 'bash "$ROOT/tools/release/cleanup-test-artifacts.sh" --after-test >/dev/null || true' EXIT
 
 changed() {
   {

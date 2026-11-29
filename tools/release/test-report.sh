@@ -3,10 +3,11 @@
 # log; the generated JSON/Markdown report is the only place counts are recorded.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# Reap temp dirs left by killed/failed earlier runs. Stale only: never touch
-# artifacts/ evidence or package caches. Use cleanup-test-artifacts.sh --all
-# manually when a full sweep is wanted.
+# Reap stale temp dirs before the run, and every test-owned temp dir after it.
+# Evidence under artifacts/ and package caches are never touched. Set
+# GOCORDIS_KEEP_TEST_ARTIFACTS=1 to retain diagnostics manually.
 bash "$ROOT/tools/release/cleanup-test-artifacts.sh" --stale >/dev/null || echo "cleanup warning" >&2
+trap 'bash "$ROOT/tools/release/cleanup-test-artifacts.sh" --after-test >/dev/null || true' EXIT
 OUT="${1:-$ROOT/artifacts/test-report}"
 mkdir -p "$OUT"
 cd "$ROOT"

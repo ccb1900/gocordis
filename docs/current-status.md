@@ -41,7 +41,7 @@ Final gate:
 bash tools/release/test-report.sh artifacts/test-report
 ```
 
-`artifacts/test-report/report.json` / `report.md` are the single executable fact source. Go baseline drift check (`docs/migration/verify-baseline.sh`) is archive comparison only.
+`artifacts/test-report/report.json` / `report.md` are the single executable fact source. Go baseline drift check (`docs/migration/verify-baseline.sh`) is archive comparison only. Test-owned temp directories and Playwright diagnostics are reaped after `test-report.sh` / `fast-check.sh`; set `GOCORDIS_KEEP_TEST_ARTIFACTS=1` to retain them for manual debugging.
 
 ## Current architecture invariants
 

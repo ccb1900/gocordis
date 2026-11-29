@@ -218,6 +218,11 @@ public sealed class IndustrialCollectionComponent : IndustrialCapabilityComponen
             () =>
             {
                 routes.Add(broker.Register(".csv", new RecordReaderProvider(".csv", new CsvRecordReader())));
+                // Textual log files are CSV-shaped: their delimiter/header and
+                // metadata rules remain FileProfile configuration, not a second
+                // reader implementation.
+                routes.Add(broker.Register(".log", new RecordReaderProvider(".log", new CsvRecordReader())));
+                routes.Add(broker.Register(".txt", new RecordReaderProvider(".txt", new CsvRecordReader())));
                 routes.Add(broker.Register(".xlsx", new RecordReaderProvider(".xlsx", new ExcelRecordReader())));
                 return ValueTask.CompletedTask;
             },

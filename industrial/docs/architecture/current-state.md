@@ -21,14 +21,9 @@ framework was not modified for industrial logic; all product code lives under
 | UI plugin lifecycle incl. routes/navigation (scenario G) | Implemented | One `industrial.ui` plugin contributes page, views, route, navigation and APIs; its browser bundle is a `client-module` UI resource of the same package, bound by `UiPackageBinder`; enable/disable withdraws all through Fiber effects |
 | Packaged product loop | Implemented | `industrial/pack.sh` builds real `.gocordis-plugin` packages, installs into a fresh store and starts `Industrial.PackagedHost` |
 
-Verification: `dotnet build Gocordis.sln` 0 warning/0 error; full solution tests
-green (685 passed / 1 skipped); industrial C# tests (Contract 2, Unit 30,
-Integration 44, E2E 6) green; `industrial/web` 38 frontend tests + production
-build green. The unified local report
-(`bash tools/release/test-report.sh` → `artifacts/test-report/report.json`)
-records 930 passed / 3 explicitly skipped / 0 failed suites; Windows UNC/SMB
-is verified on a real `windows-latest` runner
-(https://github.com/ccb1900/gocordis/actions/runs/45799908846). Runs execute the published Elsa
+Verification counts, SHAs and external-evidence boundaries are maintained in one place:
+`docs/current-status.md`. Historical numbers and runner links are archive, not current state.
+Runs execute the published Elsa
 Flowchart with a distinct real Activity per node type and an Elsa-persisted
 workflow instance that can be inspected after restart; each node reads its
 inputs from predecessor nodes along the published edges. A hard exit after a

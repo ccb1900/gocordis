@@ -54,7 +54,7 @@ $env:GOCORDIS_INDUSTRIAL_KEY = '<现场注入的密钥>'
 .\industrial\deploy\windows\uninstall-service.ps1 -Name GocordisIndustrial
 ```
 
-卸载脚本只删除服务注册和服务环境变量，默认保留 `data/` 与 `store/`。升级顺序：停服 → 备份 `data/` 与 `store/` → 替换宿主/包 → 启动 → 健康检查。
+卸载脚本只删除服务注册和服务环境变量，默认保留 `data/` 与 `store/`。升级顺序：停服 → 备份 `data/` 与 `store/` → 替换宿主/包 → 启动 → 健康检查。当前插件包版本固定为 `1.0.0`，同版本重新安装会被 store 视为 `Unchanged`；前端 bundle 升级必须显式替换 `store`，不能只覆盖包目录。
 
 `install-service.ps1` 注册的是使用 `UseWindowsService()` 的 `net10.0-windows` 宿主，SCM 的 Start/Stop 会转成同一个 `PlatformApplication` 的 `StartAsync`/`StopAsync`，不会新建 Runtime 或第二套生命周期。
 

@@ -48,6 +48,8 @@ bash tools/release/test-report.sh artifacts/test-report
 - Three dependency layers stay distinct: package dependency (`PluginDependency` + store planner), contract dependency (host-sealed shared assembly), capability dependency (`Inject()/Provide()` + Core reconciliation). Assembly is declaration-led.
 - One host-owned `CapabilityCatalog` allocates `ICapabilityKey` per `(Namespace, Name)` for Managed/WASM/Process. Version is compatibility metadata, not identity.
 - One Runtime, one Registry, one decision/effect loop. No second workflow engine: Elsa is the only industrial execution path.
+- Industrial code organization is gated: non-host projects never reference a composition root, and the UI plugin consumes stage cleanup through shared contracts rather than a concrete ALC-local type.
+- Industrial query wire shapes are locked by shared fixtures consumed by both C# assertions and the real frontend parsers; frontend dist and backend queries move in the same commit.
 - Official extensions publish `Key<I…>` from their own contracts assemblies via Provider Components; `SharedAssemblyRegistry.Seal` is the only host approval entry for managed shared contracts.
 - Backends: Managed is trusted in-process code (ALC is not a sandbox); Process and WASM are isolation boundaries with their own allowlists and limits.
 - Package signatures are provenance, not an install-trust chain.

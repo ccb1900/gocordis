@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-29T16:13:10.043835+00:00",
+  "generatedAt": "2026-11-29T16:53:10.880771+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "8d645694ae7fba43d555529cf6f07211a4587a5b",
+  "commit": "5584442f1926004631ddd41a1b3f7fbaff8379d2",
   "statusVocabulary": [
     "passed",
     "skipped",

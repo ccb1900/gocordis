@@ -3,7 +3,7 @@
 This is the **only** place for current branch, entry commands, verified counts and known gaps. `README.md` is the front door. Everything under `docs/migration/` is archive except `existence-audit.md` and `completeness-ledger.md`; never read old SHAs or counts from the archive as current state.
 
 - **Branch**: `dotnet` (tracks `origin/dotnet`).
-- **Code / evidence**: latest product code commit `8d645694ae7fba43d555529cf6f07211a4587a5b`; the local full report runs at that commit. Real SQL Server, MySQL, Windows UNC, browser UNC and multi-target recovery evidence remains bound to `f1bd44f8154fd2605fd758c7f9243040413e9b8a` and has not been re-run for later code commits; those strict acceptance rows stay non-passed until new external evidence is produced.
+- **Code / evidence**: latest product code commit `5584442f1926004631ddd41a1b3f7fbaff8379d2`; the local full report runs at that commit. Real SQL Server, MySQL, Windows UNC, browser UNC and multi-target recovery evidence remains bound to `f1bd44f8154fd2605fd758c7f9243040413e9b8a` and has not been re-run for later code commits; those strict acceptance rows stay non-passed until new external evidence is produced.
 - **Rules / manuals**: `AGENTS.md`, `docs/guide/csharp-developer-manual.md`, `docs/guide/user-manual.md`.
 
 ## Product entry
@@ -64,6 +64,7 @@ bash tools/release/test-report.sh artifacts/test-report
 - Business date: local yesterday; automatic bounded catch-up, manual chunked history; `Maintenance` is terminal, `NoData` is re-probed for 30 days then terminal; binding UI can mark maintenance and reopen dates.
 - Reliability: content-addressed immutable snapshots, streamed Stage integrity, target-level claim/lease/retry, strict LIFO effect unwind, failure-node diagnosis. Delivery failures now mark their sink/archive node as Failed so the designer's red edge and locate action stay meaningful.
 - Designer UX: “适应画布/居中” live in one view menu; the global “已对齐 …” toast is removed; snapline and grid snapping remain.
+- Field deployment: `Industrial.PackagedHost` has a `net10.0-windows` target with Windows service lifecycle; `industrial/deploy/` provides config template, static gate and install/uninstall scripts; see `industrial/docs/operations/field-deployment.md`. SCM execution itself still needs Windows runner evidence.
 
 ## Known boundaries
 
@@ -75,7 +76,7 @@ bash tools/release/test-report.sh artifacts/test-report
 
 ## Current gate
 
-`bash tools/release/test-report.sh artifacts/test-report` at `8d645694`: **1121 passed / 7 skipped / 0 failed suites / 0 not-executed suites**. All local suites are green. External evidence is still bound to `f1bd44f8`; SQL Server/MySQL/Windows UNC/browser UNC/multi-target acceptance rows therefore remain non-passed at the new commit. They must be re-run and rebound before claiming the strict full gate is green; do not rewrite their SHAs by hand.
+`bash tools/release/test-report.sh artifacts/test-report` at `5584442f`: **1121 passed / 7 skipped / 0 failed suites / 0 not-executed suites**. All local suites are green. External evidence is still bound to `f1bd44f8`; SQL Server/MySQL/Windows UNC/browser UNC/multi-target acceptance rows therefore remain non-passed at the new commit. They must be re-run and rebound before claiming the strict full gate is green; do not rewrite their SHAs by hand.
 
 ## Doc layers
 

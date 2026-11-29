@@ -75,8 +75,23 @@ jobs:
             -o "$GITHUB_WORKSPACE/artifacts/platform/nuget"
           dotnet publish src/Gocordis.Platform/Gocordis.Platform.csproj -c Release --nologo \
             -o "$GITHUB_WORKSPACE/artifacts/platform/host"
+          dotnet publish industrial/src/Industrial.PackagedHost/Industrial.PackagedHost.csproj \
+            -c Release -f net10.0-windows --nologo \
+            -o "$GITHUB_WORKSPACE/artifacts/platform/packaged-host"
           dotnet publish tools/Gocordis.Cli/Gocordis.Cli.csproj -c Release --nologo \
             -o "$GITHUB_WORKSPACE/artifacts/platform/cli"
+          # SQLite native assets are host-process assets; the release archive
+          # must carry them for both generic and industrial packaged hosts.
+          NATIVE_SRC="$GITHUB_WORKSPACE/industrial/src/Industrial.Host/bin/Debug/net10.0/runtimes"
+          for target in "$GITHUB_WORKSPACE/artifacts/platform/host" \
+                        "$GITHUB_WORKSPACE/artifacts/platform/packaged-host"; do
+            mkdir -p "$target/runtimes"
+            while IFS= read -r -d '' asset; do
+              rel="${asset#"$NATIVE_SRC"/}"
+              mkdir -p "$target/runtimes/$(dirname "$rel")"
+              cp "$asset" "$target/runtimes/$rel"
+            done < <(find "$NATIVE_SRC" -name '*e_sqlite3*' -print0)
+          done
           cp README.md docs/current-status.md "$GITHUB_WORKSPACE/artifacts/platform/"
 
       - name: Create release archives

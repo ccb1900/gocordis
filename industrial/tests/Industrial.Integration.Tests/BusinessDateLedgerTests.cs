@@ -55,6 +55,27 @@ public sealed class BusinessDateLedgerTests
     }
 
     [Fact]
+    public async Task CompletedNoDataRemainsAuditableAndIsNotReplanned()
+    {
+        using var temp = new TempDir();
+        await using var runtime = CreateRuntime(temp.Root, temp.SourceRoot,
+            out _, out var ledger);
+        var run = await ledger.StartAsync("no-data-binding");
+        var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+        var claim = await ledger.ClaimDateAsync("no-data-binding", date, run.Id,
+            TimeSpan.FromMinutes(5));
+        Assert.NotNull(claim);
+
+        await ledger.CompleteDateAsync(claim.Id, claim.LeaseToken!, CollectionDateStatus.NoData,
+            0, "no source file was discovered");
+
+        var state = Assert.Single(await ledger.ListDatesAsync());
+        Assert.Equal(CollectionDateStatus.NoData, state.Status);
+        Assert.Contains("no source file", state.Error ?? string.Empty);
+        Assert.Empty(BusinessDatePlanner.Plan([state], "no-data-binding", date, 0));
+    }
+
+    [Fact]
     public void PlannerDoesNotReplanAuditableTerminalExpectedDates()
     {
         var target = new DateOnly(2026, 11, 20);

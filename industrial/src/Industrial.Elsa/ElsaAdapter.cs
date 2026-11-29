@@ -603,8 +603,8 @@ public sealed class IndustrialElsaComponent : Component
                row.LeaseExpiresAtUnixMs == 0;
     }
 
-    /// <summary>Same verification for a business-date claim. NoData retires the
-    /// row; other terminal states must be visible with the claim released.</summary>
+    /// <summary>Same verification for a business-date claim. All terminal states,
+    /// including NoData, remain visible with the claim released.</summary>
     private static async ValueTask<bool> CompleteDateClaimAsync(
         ICollectionLedger ledger, string id, string token, string status,
         int files, string? error)
@@ -612,10 +612,8 @@ public sealed class IndustrialElsaComponent : Component
         await ledger.CompleteDateAsync(id, token, status, files, error, CancellationToken.None);
         var dates = await ledger.ListDatesAsync(CancellationToken.None);
         var row = dates.FirstOrDefault(date => string.Equals(date.Id, id, StringComparison.Ordinal));
-        return status == CollectionDateStatus.NoData
-            ? row is null
-            : row is not null && string.Equals(row.Status, status, StringComparison.Ordinal) &&
-              row.LeaseToken is null;
+        return row is not null && string.Equals(row.Status, status, StringComparison.Ordinal) &&
+               row.LeaseToken is null;
     }
 
     private async ValueTask RetryDeliveryAsync(
@@ -1769,7 +1767,7 @@ public sealed class IndustrialElsaComponent : Component
                 else
                 {
                     status = CollectionDateStatus.NoData;
-                    error = null;
+                    error = $"no source file was discovered for {claim.Date:yyyy-MM-dd}";
                 }
                 completions.Add((claim.Date, claim.Id, claim.Token, status, files, error));
                 settled.Add(claim.Id);
@@ -1789,11 +1787,10 @@ public sealed class IndustrialElsaComponent : Component
                 {
                     var row = stored.FirstOrDefault(date =>
                         string.Equals(date.Id, completion.Id, StringComparison.Ordinal));
-                    var accepted = completion.Status == CollectionDateStatus.NoData
-                        ? row is null
-                        : row is not null &&
-                          string.Equals(row.Status, completion.Status, StringComparison.Ordinal) &&
-                          row.LeaseToken is null;
+                    // NoData is an auditable terminal row kept by the ledger.
+                    var accepted = row is not null &&
+                        string.Equals(row.Status, completion.Status, StringComparison.Ordinal) &&
+                        row.LeaseToken is null;
                     if (!accepted)
                     {
                         _lastScheduleError[$"{binding.Id}:{completion.Date:yyyy-MM-dd}"] =

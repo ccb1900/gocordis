@@ -191,8 +191,8 @@ public sealed class LocalFileSource : IFileSource
         FileStability.IsStableAsync(file.FullPath, quietPeriod, ct);
 }
 
-// UNC sources acquire a credentialed SMB session in DiscoverAsync
-// (UncConnectionLease.cs). IFileSource exposes no lease handle, so the session
-// cannot be kept alive across the caller's stability checks and reads without
-// a second session mechanism; those later accesses use the ambient client
-// mapping. Do not present UNC reads as session-bound beyond discovery.
+// UNC sources acquire a credentialed SMB session through UncConnectionLease.
+// The workflow-level SourceSessionScope in ElsaAdapter keeps the same lease
+// alive for discovery, stability checks, reads, mapping and delivery; retries
+// and recovery acquire their own scope. Do not reintroduce a second session
+// mechanism for UNC reads.

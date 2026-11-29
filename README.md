@@ -20,6 +20,7 @@ Web Console 是产品内置插件（`src/Gocordis.Builtin.WebConsole`）：`WebC
 
 - **当前状态 / 分支 / 验证计数 / 已知边界**：[`docs/current-status.md`](docs/current-status.md)
 - **工业采集产品需求（当前基线）**：[`docs/product-requirements.md`](docs/product-requirements.md)
+- **工业采集交互审计（当前清单）**：[`docs/ui-interaction-audit.md`](docs/ui-interaction-audit.md)
 - **Agent 工程宪章（强制）**：[`AGENTS.md`](AGENTS.md)
 - 用户手册：[`docs/guide/user-manual.md`](docs/guide/user-manual.md) · C# 开发手册：[`docs/guide/csharp-developer-manual.md`](docs/guide/csharp-developer-manual.md)
 - 语义对照 / 覆盖账本：`docs/migration/semantic-mapping.md`、`docs/migration/paper-coverage-matrix.md`
@@ -35,12 +36,12 @@ bash samples/SpatiotemporalShowcase/build-and-run.sh /tmp/gocordis-showcase --ru
 
 ## 质量门
 
+当前验证命令与最终门控以 [`docs/current-status.md`](docs/current-status.md) 的 “Verification commands / Verification workflow” 为准；唯一最终事实源是：
+
 ```bash
-dotnet build Gocordis.sln --nologo -m:1
-dotnet test  Gocordis.sln --nologo --no-build -m:1
-(cd web/console && npm ci && npm test && npm run build)
-(cd web/plugin-kit && npm test)
-bash docs/migration/verify-baseline.sh   # Go 基线漂移检查（不是当前入口）
+bash tools/release/test-report.sh artifacts/test-report
 ```
+
+增量验证使用 `tools/release/fast-check.sh`；Go 基线漂移检查 `docs/migration/verify-baseline.sh` 只是归档对照，不是当前产品门控。
 
 历史迁移过程与评审轮次都在 `docs/migration/`（归档），其中的分支名、SHA 与测试计数**不代表当前状态**。

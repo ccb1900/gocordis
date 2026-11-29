@@ -53,7 +53,7 @@ public sealed class IndustrialQueryPaginationTests
             for (var i = 0; i < 4; i++)
             {
                 await bindings.RegisterAsync(new CollectionBindingDefinition(
-                    $"binding-{i}", $"Binding {i}", "machine-1", "workflow-1", 1,
+                    $"binding-{i}", $"Binding {i}", $"machine-{i}", "workflow-1", 1,
                     "profile-1", "source-1", ["target-1"],
                     new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
                     true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));

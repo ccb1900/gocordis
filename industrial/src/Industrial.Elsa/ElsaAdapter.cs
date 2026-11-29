@@ -1653,9 +1653,11 @@ public sealed class IndustrialElsaComponent : Component
         // Manual "run" / "backfill N days" must change the planned date range.
         // Automatic cron fires always keep the normal bounded window, so their
         // internal lookbackDays hint is not treated as a catch-up override.
+        var bindingHasCatchUp = binding.Parameters?.Keys.Any(key =>
+            string.Equals(key, "catchUpDays", StringComparison.OrdinalIgnoreCase)) == true;
         int? payloadCatchUp = body["catchUpDays"] is JsonValue explicitCatchUp
             ? explicitCatchUp.GetValue<int>()
-            : !automatic && body["lookbackDays"] is JsonValue manualLookback
+            : !bindingHasCatchUp && !automatic && body["lookbackDays"] is JsonValue manualLookback
                 ? manualLookback.GetValue<int>()
                 : null;
         var catchUpDays = ResolveCatchUpDays(id, binding.Parameters, explicitHistory,

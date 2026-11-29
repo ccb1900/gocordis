@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { chooseAntd, chooseAntdMany } from "./selectors";
+import { bindingStep, chooseAntd, chooseAntdMany, openBindingAdvanced, openBindingImports } from "./selectors";
 
 test("import preview reports row errors and bulk exclusions skip invalid combinations", async ({ page }) => {
   const template = {
@@ -26,15 +26,19 @@ test("import preview reports row errors and bulk exclusions skip invalid combina
   } })).ok()).toBe(true);
 
   await page.goto("/industrial/bindings");
+  await openBindingAdvanced(page);
   await page.getByLabel("工作流 ID").fill("preview-template");
   await page.getByLabel("机台 ID 列表").fill("pv-m1,pv-m2");
   await page.getByLabel("文件配置 ID 列表").fill("pv-p1,pv-p2");
   await page.getByLabel("目标资源 ID 列表").fill("pv-target");
   await page.getByLabel("来源资源模板").fill("source-1");
   await page.getByLabel("例外规则").fill("pv-m2:pv-p2");
+  await bindingStep(page, "2 预览并创建");
   await page.getByRole("button", { name: "预览绑定" }).click();
   await expect(page.getByTestId("binding-preview-report")).toContainText("3 组合，创建 3");
 
+  await bindingStep(page, "3 批量导入");
+  await openBindingImports(page);
   await page.getByLabel("绑定 CSV").fill([
     "id,name,machineId,workflowId,workflowVersion,fileProfileId,sourceResourceId,targetResourceIds,triggerKind,cron",
     "pv-b1,Valid,pv-m1,preview-template,1,pv-p1,source-1,pv-target,manual,",
@@ -47,6 +51,7 @@ test("import preview reports row errors and bulk exclusions skip invalid combina
   await expect(page.getByTestId("import-error-row-3")).toContainText("duplicate id");
   await expect(page.getByTestId("import-error-row-4")).toContainText("unknown triggerKind");
 
+  await bindingStep(page, "2 预览并创建");
   await page.getByRole("button", { name: "生成绑定" }).click();
   await page.getByRole("button", { name: "确认创建" }).click();
   await expect.poll(async () => {

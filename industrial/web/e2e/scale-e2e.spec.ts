@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { bindingStep } from "./selectors";
 
 test("80 machines x 10 profiles generates 800 bindings with policy, restart and diagnostics", async ({ page }) => {
   test.setTimeout(240_000);
@@ -69,6 +70,7 @@ test("80 machines x 10 profiles generates 800 bindings with policy, restart and 
   const workflows = (await (await page.request.get("/api/query/industrial/workflows")).json()).data;
   expect(workflows.filter((row: { workflowId: string }) => row.workflowId === "scale-template").length).toBe(1);
 
+  await bindingStep(page, "4 已建立绑定");
   await page.getByLabel("绑定筛选").fill("Scale 0 / Scale profile 0");
   const row = page.getByRole("row").filter({ hasText: "Scale 0 / Scale profile 0" }).first();
   await row.getByRole("button", { name: /暂\s*停/ }).click();

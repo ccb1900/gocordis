@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
-import { chooseAntd, chooseAntdByTyping } from "./selectors";
+import { bindingStep, chooseAntd, chooseAntdByTyping, openBindingAdvanced, openBindingImports } from "./selectors";
 
 const flow = {
   workflowId: "browser-user-flow",
@@ -437,10 +437,14 @@ test("a user upgrades bindings only to a published template version", async ({ p
   // load clears the error alert, which could otherwise race the diagnostic.
   // Filter first because earlier stories create hundreds of bindings and the
   // table is paginated.
+  await bindingStep(page, "4 已建立绑定");
   await page.getByLabel("绑定筛选").fill("Version binding");
   await expect(page.getByText("Version binding")).toBeVisible();
 
+  await bindingStep(page, "1 配置与关系");
+  await openBindingAdvanced(page);
   await page.getByLabel("工作流 ID").fill(workflowId);
+  await bindingStep(page, "4 已建立绑定");
   await page.getByLabel("升级到模板版本").fill("2");
   await page.getByRole("button", { name: "升级当前工作流绑定版本" }).click();
   // The command endpoint must surface its own diagnostic, not a flat HTTP 500,
@@ -461,6 +465,7 @@ test("a user upgrades bindings only to a published template version", async ({ p
 
   // The impact is visible in the user's table after a fresh navigation too.
   await page.goto("/industrial/bindings");
+  await bindingStep(page, "4 已建立绑定");
   await page.getByLabel("绑定筛选").fill("Version binding");
   const row = page.getByRole("row").filter({ hasText: "Version binding" }).first();
   await expect(row).toContainText("2");
@@ -477,6 +482,7 @@ test("a user generates bulk bindings instead of copying workflows", async ({ pag
     data: { workflowId: "bulk-template" },
   });
   await page.goto("/industrial/bindings");
+  await bindingStep(page, "3 批量导入");
   const csv = ["id,name,endpoint", "bulk-1,Bulk 1,10.0.0.1", "bulk-2,Bulk 2,10.0.0.2"].join("\n");
   await page.getByLabel("机台 CSV").fill(csv);
   await page.getByRole("button", { name: "导入机台" }).click();
@@ -500,16 +506,22 @@ test("a user generates bulk bindings instead of copying workflows", async ({ pag
   const selectedProfiles = ["Profile A", "Profile B"]
     .map((name) => profiles.find((row: { name: string }) => row.name === name)?.id);
   expect(selectedProfiles.every(Boolean)).toBe(true);
+  await bindingStep(page, "1 配置与关系");
+  await openBindingAdvanced(page);
   await page.getByLabel("工作流 ID").fill("bulk-template");
   await page.getByLabel("机台 ID 列表").fill("bulk-1,bulk-2");
   await page.getByLabel("文件配置 ID 列表").fill(selectedProfiles.join(","));
   const available = (await (await page.request.get("/api/query/industrial/resources")).json()).data;
   const target = available.find((row: { type: string }) => row.type === "sqlite") ?? available[0];
   await page.getByLabel("目标资源 ID 列表").fill(target.id);
+  await bindingStep(page, "2 预览并创建");
   await page.getByRole("button", { name: "预览绑定" }).click();
   await expect(page.getByTestId("binding-preview-report")).toContainText("4 组合");
+  await bindingStep(page, "3 批量导入");
+  await openBindingImports(page);
   await page.getByLabel("资源 ID 映射").fill("old-source=resource-bulk-1");
   await page.getByLabel("凭证别名映射").fill("old-cred=machine-credential");
+  await bindingStep(page, "2 预览并创建");
   await page.getByRole("button", { name: "生成绑定" }).click();
   await page.getByRole("button", { name: "确认创建" }).click();
   await expect.poll(async () => {
@@ -519,6 +531,7 @@ test("a user generates bulk bindings instead of copying workflows", async ({ pag
   const workflows = (await (await page.request.get("/api/query/industrial/workflows")).json()).data;
   expect(workflows.length).toBeLessThan(20);
 
+  await bindingStep(page, "4 已建立绑定");
   const bindingsNow = (await (await page.request.get("/api/query/industrial/bindings")).json()).data;
   const firstBinding = bindingsNow.find((row: { id: string }) =>
     row.id.startsWith("binding:bulk-template:v1:bulk-1:"));
@@ -538,6 +551,8 @@ test("a user generates bulk bindings instead of copying workflows", async ({ pag
   const exported = await (await page.request.get("/api/query/industrial/export-config")).text();
   expect(exported).toContain("gocordis-industrial-config-v1");
   expect(exported).not.toContain("blank-secret");
+  await bindingStep(page, "3 批量导入");
+  await openBindingImports(page);
   await page.getByLabel("配置包").fill(exported);
   await page.getByRole("button", { name: "导入配置" }).click();
   await expect(page.getByRole("heading", { name: /采集任务绑定/ })).toBeVisible();

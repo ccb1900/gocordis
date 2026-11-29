@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { bindingsXlsx, machinesXlsx, profilesXlsx } from "./excel-fixtures";
+import { bindingStep, openBindingImports } from "./selectors";
 
 const file = (name: string, base64: string) => ({
   name,
@@ -9,6 +10,8 @@ const file = (name: string, base64: string) => ({
 
 test("a user imports machines, file profiles and bindings from real Excel workbooks", async ({ page }) => {
   await page.goto("/industrial/bindings");
+  await bindingStep(page, "3 批量导入");
+  await openBindingImports(page);
 
   await page.getByLabel("机台 Excel 文件").setInputFiles(
     file("machines.xlsx", machinesXlsx));
@@ -37,6 +40,7 @@ test("a user imports machines, file profiles and bindings from real Excel workbo
 
   // The imported row is visible in the user's table after a fresh navigation.
   await page.reload();
+  await bindingStep(page, "4 已建立绑定");
   await page.getByLabel("绑定筛选").fill("Excel binding");
   await expect(page.getByRole("row").filter({ hasText: "Excel binding" }).first())
     .toContainText("e2e-excel-p-1");

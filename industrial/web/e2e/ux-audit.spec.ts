@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { chooseAntd } from "./selectors";
+import { bindingStep, chooseAntd, openBindingAdvanced } from "./selectors";
 
 test("relation matrix expresses non-Cartesian bindings through the UI", async ({ page }) => {
   const runId = Date.now().toString(36);
@@ -44,6 +44,7 @@ test("relation matrix expresses non-Cartesian bindings through the UI", async ({
   } })).ok()).toBe(true);
 
   await page.goto("/industrial/bindings");
+  await openBindingAdvanced(page);
   await page.getByLabel("工作流 ID").fill(workflowId);
   // Only two selected machines: the matrix must scope rows to the selection,
   // not to every machine imported by other tests.
@@ -76,6 +77,7 @@ test("relation matrix expresses non-Cartesian bindings through the UI", async ({
   await page.getByLabel(`UX M3-${runId} 使用 Profile A`).uncheck();
   await expect(page.getByLabel("例外规则")).toHaveValue(new RegExp(`${m2}:${pb}`));
 
+  await bindingStep(page, "2 预览并创建");
   await page.getByRole("button", { name: "预览绑定" }).click();
   await expect(page.getByTestId("binding-preview-report")).toContainText("4 组合");
   await expect(page.getByTestId("binding-preview-items")).toContainText("pattern");
@@ -180,6 +182,7 @@ test("a single binding can be edited without changing its neighbours", async ({ 
   expect(imported.ok(), await imported.text()).toBe(true);
 
   await page.goto("/industrial/bindings");
+  await bindingStep(page, "4 已建立绑定");
   await page.getByLabel("绑定筛选").fill(`edit-a-${runId}`);
   await page.getByRole("row").filter({ hasText: "Edit A" })
     .getByRole("button", { name: /编\s*辑/ }).click();

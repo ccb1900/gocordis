@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { chooseAntd } from "./selectors";
+import { bindingStep, chooseAntd, openBindingAdvanced } from "./selectors";
 import fs from "node:fs";
 
 test("binding run parameters reach the published template at runtime", async ({ page }) => {
@@ -36,12 +36,14 @@ test("binding run parameters reach the published template at runtime", async ({ 
   } })).ok()).toBe(true);
 
   await page.goto("/industrial/bindings");
+  await openBindingAdvanced(page);
   await page.getByLabel("工作流 ID").fill("params-e2e-template");
   await page.getByLabel("机台 ID 列表").fill("params-machine");
   await page.getByLabel("文件配置 ID 列表").fill("p-params");
   await page.getByLabel("目标资源 ID 列表").fill("params-target");
   await page.getByLabel("来源资源模板").fill("params-source");
   await page.getByLabel("运行参数").fill("lookbackDays=7;shift=night");
+  await bindingStep(page, "2 预览并创建");
   await page.getByRole("button", { name: "生成绑定" }).click();
   await page.getByRole("button", { name: "确认创建" }).click();
 
@@ -51,6 +53,7 @@ test("binding run parameters reach the published template at runtime", async ({ 
     return rows.find((row: { id: string }) => row.id === bindingId)?.parameters?.shift;
   }).toBe("night");
 
+  await bindingStep(page, "4 已建立绑定");
   await page.getByLabel("绑定筛选").fill("params-machine / p-params");
   const cell = page.getByTestId(`binding-parameters-${bindingId}`);
   await expect(cell).toContainText("lookbackDays=7;shift=night");

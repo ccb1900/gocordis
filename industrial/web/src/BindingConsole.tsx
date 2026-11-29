@@ -2,7 +2,7 @@
 // binding rows, never 800 workflow definitions.
 
 import { Alert, Button, Input, InputNumber, Modal, Select, Space, Table, Typography } from "./facade-antd";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { unwrapData } from "./dto";
 import { PageControls, pagedQuery } from "./PageControls";
 
@@ -60,6 +60,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [importPreviewReport, setImportPreviewReport] = useState<any>(null);
   const [importReport, setImportReport] = useState<any>(null);
   const [upgradeVersion, setUpgradeVersion] = useState(1);
+  const [step, setStep] = useState(0);
   const [filter, setFilter] = useState("");
   const [bindingPage, setBindingPage] = useState(0);
   const [editingBinding, setEditingBinding] = useState<any>(null);
@@ -71,6 +72,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [maintenanceReason, setMaintenanceReason] = useState("machine maintenance");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const previewCache = useRef<{ signature: string; report: any } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -235,12 +237,21 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   }), [cron, exclusions, machineIds, profileIds, runParameters, selectedRelations,
     sourcePattern, targetIds, timezone, triggerKind, version, workflowId]);
 
-  const serverPreview = useCallback(async (payload: Record<string, unknown>) => {
+  const serverPreview = useCallback(async (
+    payload: Record<string, unknown>, reuse = false) => {
+    const signature = JSON.stringify(payload);
+    // Preview and create describe the same payload; reuse the server result
+    // instead of issuing a second preview command for the same configuration.
+    if (reuse && previewCache.current?.signature === signature) {
+      setBindingPreviewReport(previewCache.current.report);
+      return previewCache.current.report;
+    }
     // The command returns no HTTP body; its per-request query carries the
     // report back. A concurrent tab cannot overwrite this caller's result.
     const requestId = newRequestId();
     await ctx.hubCommand("industrial/preview-combinations", { ...payload, requestId });
     const report = await ctx.hubQuery(`industrial/preview-result/${requestId}`) as any;
+    previewCache.current = { signature, report };
     setBindingPreviewReport(report);
     return report;
   }, [ctx]);
@@ -254,7 +265,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
     const payload = bindingPayload();
     setBusy(true); setError(null);
     try {
-      const report = await serverPreview(payload);
+      const report = await serverPreview(payload, true);
       if ((report?.errors?.length ?? 0) > 0 || (report?.missing?.length ?? 0) > 0 ||
           (report?.conflicts?.length ?? 0) > 0) {
         setError("服务端预览发现问题，请检查冲突、缺失资源或例外规则后再创建");
@@ -336,7 +347,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
     const scheduleError = validateSchedule();
     if (scheduleError) { setError(scheduleError); return; }
     setBusy(true); setError(null);
-    try { await serverPreview(bindingPayload()); }
+    try { await serverPreview(bindingPayload(), true); }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
   }, [bindingPayload, serverPreview]);
@@ -437,6 +448,17 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         </a>
       </Typography.Title>
       {error && <Alert type="error" showIcon message={error} />}
+      <Space wrap>
+        <Button size="small" type={step === 0 ? "primary" : "default"}
+          onClick={() => setStep(0)}>1 配置与关系</Button>
+        <Button size="small" type={step === 1 ? "primary" : "default"}
+          onClick={() => setStep(1)}>2 预览并创建</Button>
+        <Button size="small" type={step === 3 ? "primary" : "default"}
+          onClick={() => setStep(3)}>3 批量导入</Button>
+        <Button size="small" type={step === 2 ? "primary" : "default"}
+          onClick={() => setStep(2)}>4 已建立绑定</Button>
+      </Space>
+      <div hidden={step !== 0}>
       <Typography.Title level={5} style={{ margin: 0 }}>1. 选择采集配置</Typography.Title>
       <Space wrap>
         <Select aria-label="选择工作流" placeholder="选择已发布工作流" value={workflowId || undefined}
@@ -533,7 +555,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         </table>
       </div>
       <Typography.Title level={5} style={{ margin: 0 }}>3. 采集流程与参数</Typography.Title>
-      <details open>
+      <details>
         <summary>高级：原始 ID 与批量字段（兼容/粘贴）</summary>
       <Space wrap>
         <Input aria-label="工作流 ID" placeholder="工作流 ID" value={workflowId ?? ""}
@@ -569,6 +591,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           onChange={(e: any) => setExclusions(e.target.value)} />
       </Space>
       </details>
+      </div>
+      <div hidden={step !== 1}>
       <Typography.Title level={5} style={{ margin: 0 }}>4. 预览并创建</Typography.Title>
       <Space wrap>
         <Button size="small" onClick={() => {
@@ -585,7 +609,6 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       <Space wrap>
         <Button type="primary" loading={busy} onClick={() => void create()}>生成绑定</Button>
         <Button loading={busy} onClick={() => void previewBindings()}>预览绑定</Button>
-        <Button loading={busy} onClick={() => void previewImport()}>预览导入</Button>
       </Space>
       {bindingPreviewReport && (
         <Alert type="info" showIcon data-testid="binding-preview-report"
@@ -606,16 +629,20 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
               第 {error.row} 行：{error.message}
             </div>)} />
       )}
+      </div>
+      <div hidden={step !== 2}>
       <Space wrap>
         <InputNumber aria-label="升级到模板版本" min={1} value={upgradeVersion}
           onChange={(value: number | null) => setUpgradeVersion(Number(value) || 1)} />
         <Button loading={busy} onClick={() => void upgradeVersionAll()}>升级当前工作流绑定版本</Button>
       </Space>
+      </div>
+      <div hidden={step !== 3}>
       <Typography.Title level={5} style={{ margin: 0 }}>批量导入机台（CSV）</Typography.Title>
       <Input.TextArea aria-label="机台 CSV" rows={4} value={csv}
         placeholder="id,name,endpoint,credentialId,group" onChange={(e: any) => setCsv(e.target.value)} />
       <Button loading={busy} onClick={() => void importCsv()}>导入机台</Button>
-      <details open>
+      <details>
         <summary>更多批量导入：文件格式、采集绑定、Excel 与配置包</summary>
       <Input.TextArea aria-label="文件配置 CSV" rows={3} value={profileCsv}
         placeholder="id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required"
@@ -624,6 +651,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       <Input.TextArea aria-label="绑定 CSV" rows={3} value={bindingCsv}
         placeholder="id,name,machineId,workflowId,workflowVersion,fileProfileId,sourceResourceId,targetResourceIds,triggerKind,cron"
         onChange={(e: any) => setBindingCsv(e.target.value)} />
+      <Button loading={busy} onClick={() => void previewImport()}>预览导入</Button>
       <Button loading={busy} onClick={() => void importBindingRows()}>导入采集绑定</Button>
       <Typography.Title level={5} style={{ margin: 0 }}>Excel 批量导入（.xlsx，选择即导入）</Typography.Title>
       <Space wrap>
@@ -673,6 +701,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       <Input.TextArea aria-label="配置包" rows={5} value={packageText}
         placeholder="导出后可跨环境导入；资源 ID 需自行映射" onChange={(e: any) => setPackageText(e.target.value)} />
       </details>
+      </div>
+      <div hidden={step !== 2}>
       <Typography.Title level={5} style={{ margin: 0 }}>5. 已建立的采集配置</Typography.Title>
       <Typography.Text type="secondary">
         全局诊断：最近 {status?.runs?.length ?? 0} 次运行，
@@ -737,6 +767,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
             </Typography.Text>;
           } },
         ]} />
+      </div>
       <Modal open={pendingCreate !== null} data-testid="binding-create-confirm"
         title="确认创建采集绑定" okText="确认创建" cancelText="取消"
         onCancel={() => setPendingCreate(null)} onOk={() => void confirmCreate()}

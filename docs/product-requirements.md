@@ -11,16 +11,16 @@
 | PR-03 | UNC/SMB 采集 | 已实现凭证会话、`SourceSessionScope` 整工作流 lease 与 Windows E2E；`FileSource.cs` 注释已与整工作流 lease 对齐 | 保持；`UncConnectionLease`、`SourceSessionScope`、Windows runner 证据 |
 | PR-04 | FTP/SFTP 采集 | 部分：FTP/FTPS 已实现（FluentFTP、资源凭证、下载到本地缓存后走同一条 ledger/stage 管线），UI 可选 FTP 资源；**SFTP 未实现，真实 FTP E2E 未绑定** | 真实 FTP E2E；SFTP 作为独立资源类型 |
 | PR-05 | 单个文件监听 | 已实现：`file` 触发器由现有 Timer 轮询资源，发现身份变化后运行已发布工作流；幂等 ledger 防重复；**浏览器配置 E2E 与重启重放尚未绑定** | 浏览器配置 E2E 与重启后重放验证 |
-| PR-06 | 多种格式：有/无表头 | CSV 支持 `hasHeaderRecord`；Excel 用 `headerRow`；无表头可通过 `columnMap` 映射 `ColumnN`；**混合格式 E2E 未绑定** | 统一 `.csv/.txt/.log` 同一配置；混合格式 E2E |
-| PR-07 | 扩展名 `.log` / `.txt` | 部分：FileProfile 的 `reader.extensions` 扩展发现集合；通过 `reader.csv` 节点复用 `CsvRecordReader`，无新插件；通用 broker 仍不识别 `.log/.txt` | 混合格式端到端 E2E；界面引导文案 |
+| PR-06 | 多种格式：有/无表头 | CSV 支持 `hasHeaderRecord`；Excel 用 `headerRow`；无表头可通过 `columnMap` 映射 `ColumnN`；`.log/.txt` 已纳入通用 reader broker 并有真实目标表 E2E | 保持；混合格式继续以 FileProfile 为唯一配置权威 |
+| PR-07 | 扩展名 `.log` / `.txt` | 已实现：FileProfile 的 `reader.extensions` 扩展发现集合；通用 broker 路由 `.log/.txt` 到同一个 `CsvRecordReader`，无新插件；真实 `.log` 文件已走完 发布工作流 → 目标表 全链 E2E | 保持；界面引导文案 |
 | PR-08 | 自带元数据（工单等） | 已实现：路径/文件名规则 + `reader.contentMetadataRules` 从原始行正则提取，命名组 `value`；固定头/键值段样例 E2E 未绑定 | 固定头/键值段样例 E2E |
-| PR-09 | 配置简单、不写代码 | 部分：界面已提供扩展名、跳行、注释前缀、列映射、内容元数据输入，并可用真实粘贴样本试解析；映射/正则仍可退回高级文本 | 完整引导式向导；新增协议仍只改配置 |
+| PR-09 | 配置简单、不写代码 | 部分：界面已提供扩展名、跳行、注释前缀、列映射、内容元数据输入，并可用真实粘贴样本试解析；快速向导发布后直接跳到绑定页并预选工作流；映射/正则仍可退回高级文本 | 文件配置表格化与自动表头识别；新增协议仍只改配置 |
 | PR-10 | 80 机台 × 10 格式规模 | 已有 800 绑定、受限并发、隔离失败、CSV/Excel 导入证据 | 规模是上界不是强制笛卡尔积；支持子集、机器分组、例外、覆盖；非笛卡尔导入 E2E |
 | PR-11 | 绑定例外与覆盖 | 已实现：显式机台-格式组合、行列批量选择、来源关联优先的逐条预览、创建前确认、分步 UI、单条绑定编辑、文件格式版本锁定；仍缺一等分组与版本影响视图 | 更强的一等分组与版本影响视图、被排除组合明细 |
 | PR-12 | 启停语义 | 已实现：手动与定时绑定运行共用执行边界，统一执行 Machine/FileProfile Enabled；调度仍单独过滤 binding.Enabled 以支持暂停后手动补采；导入保留引用/依赖/秘密校验 | 跨配置包唯一性校验 |
 | PR-13 | 每天采集昨天 | 已实现业务时区 + `lastCompleted = 本地昨天`；自动运行拒绝任何显式日期，手工显式日期不得晚于本地昨天 | 保持；`BusinessDateLedgerTests` |
-| PR-14 | 停机维护不丢数据 | 已实现：`Maintenance` 为终态；`NoData` 在 30 天迟到窗口内自动重探测、超窗转终态；完成校验与原因留痕已对齐；绑定页可标记维护日/重开日期 | 机器级维护日历（当前按 binding/date 标记）；维护 E2E |
-| PR-15 | 迟到/更正文件 | 部分：`industrial/reopen-date` 显式重开终态日期，幂等 ledger 防重复；路径日期优先使迟到文件可按正确业务日发现；无可配置迟到窗口，迟到更正全链 E2E 未绑定 | 可配置迟到窗口；迟到更正文件 E2E |
+| PR-14 | 停机维护不丢数据 | 已实现：`Maintenance` 为终态；`NoData` 在迟到窗口内可重新认领并转 `Succeeded`，窗口外保持终态；`reopen-date` 不再覆盖已成功日期；完成校验与原因留痕已对齐；绑定页可标记维护日/重开日期 | 机器级维护日历（当前按 binding/date 标记）；维护 E2E |
+| PR-15 | 迟到/更正文件 | 已实现：`industrial/reopen-date` 显式重开可恢复终态日期，幂等 ledger 防重复；路径日期优先使迟到文件按正确业务日发现；绑定参数 `lateProbeDays` 控制 1–366 天迟到窗口（默认 30），`NoData` 重探测有账本闭环；迟到更正文件全链 E2E 未绑定 | 迟到更正文件全链 E2E |
 | PR-16 | 设计器交互以 draw.io 为标准 | 部分：已有 G6 拖拽/网格/Dagre、多选/组操作、快捷键、属性面板端口校验重连、图 JSON 导入导出；失败节点红边与“定位失败节点”已有 E2E 断言，交付失败现在也标记到对应节点；仍缺画布端点直接重连与折叠分组 | 画布端点直接重连、复杂图分组/折叠 |
 | PR-17 | 多余/无意义按钮 | 已实现：拖拽参考线按当前节点过滤；“适应画布/居中”合并为单一视图菜单；移除全局“已对齐 …”提示；E2E 断言无重复/无误导控件 | 保持 |
 | PR-18 | 执行链唯一 | Elsa 是唯一生产执行链；旧 `CollectionCoordinator` 能力/重试实现已删除，`CollectionCoordinator.cs` 保留且现仅含 `HistoricalRangePlanner` | 保持；不得为新来源/格式新建第二执行引擎 |

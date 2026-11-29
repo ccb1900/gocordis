@@ -94,9 +94,13 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   }, [block?.query, bindingPage, ctx, filter]);
   useEffect(() => { void load(); }, [load]);
 
-  // A machine coming from another page preselects its row in the matrix.
+  // Cross-page handoffs preselect the workflow from the quick wizard and the
+  // machine row from the machine console.
   useEffect(() => {
-    const machineId = new URLSearchParams(window.location.search).get("machineId");
+    const params = new URLSearchParams(window.location.search);
+    const incomingWorkflow = params.get("workflowId");
+    if (incomingWorkflow) setWorkflowId(incomingWorkflow);
+    const machineId = params.get("machineId");
     if (machineId) setMachineIds((current) => current.includes(machineId) ? current : [...current, machineId]);
   }, []);
 

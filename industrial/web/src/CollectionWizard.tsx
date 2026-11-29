@@ -86,7 +86,9 @@ export function CollectionWizard({ block, ctx }: {
       };
       await ctx.hubCommand("industrial/save-workflow", definition);
       await ctx.hubCommand("industrial/publish-workflow", { workflowId });
-      ctx.navigate?.(`/industrial/designer?workflowId=${encodeURIComponent(workflowId)}`);
+      // The wizard publishes the reusable template; the binding page is the
+      // next configuration step. The designer remains reachable from there.
+      ctx.navigate?.(`/industrial/bindings?workflowId=${encodeURIComponent(workflowId)}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {

@@ -113,6 +113,9 @@ STORY_TESTS = {
         "BusinessDateLedgerTests.PlannerReprobesNoDataButNotMaintenance",
         "BusinessDateLedgerTests.CompletedNoDataRemainsAuditableAndIsReprobed",
         "BusinessDateLedgerTests.NoDataOutsideLateWindowIsTerminal",
+        "BusinessDateLedgerTests.NoDataDateCanBeReclaimedAndCompletedWhenTheLateFileArrives",
+        "BusinessDateLedgerTests.ReopenDateDoesNotOverwriteASucceededDate",
+        "BusinessDateLedgerTests.BindingLateProbeDaysBoundsNoDataReprobe",
     ],
     "immutable-snapshot": [
         "ImmutableDataConsistencyTests.SnapshotRejectsAFileChangedAfterDiscovery",
@@ -147,6 +150,11 @@ STORY_TESTS = {
         "StageOutputStoreTests.NonTerminalInstanceStageIsRetained",
         "StageOutputStoreTests.MissingOrCorruptSpoolDoesNotBreakCleanup",
         "StageOutputStoreTests.OrphanSpoolsAndPartialsAreReclaimedAfterSafetyWindow",
+        "StageMaintenanceCommandTests.StageMaintenanceKeepsSpoolWhenAFailedDeliveryCanStillRetry",
+    ],
+    "format-broker": [
+        "FileProfileRuntimeTests.SharedReaderBrokerRoutesLogAndTextExtensions",
+        "FileProfileRuntimeTests.LogFileProfileRunsThroughThePublishedWorkflowToTheTarget",
     ],
     "multi-target-recovery": [
         "CrashRecoveryTests.TwoTargetMidWriteCrashResumesAndRetriesOnlyTheIncompleteTarget",
@@ -199,6 +207,7 @@ STORY_ROWS = {
     "concurrent claims, lease renewal and staged-file identity guard": "lease-heartbeat",
     "ledger claim/lease/retry state machine": "lease-heartbeat",
     "stage output resume and EF migrations": "stage-integrity",
+    "log and text extensions use the shared reader broker and reach the persisted target": "format-broker",
     "multi-target partial failure retries only the failed target and preserves successful targets": "multi-target-recovery",
     "snapshot cleanup is coordinated with workflow start/recovery through the ledger maintenance lock; concurrent cleanup cannot delete a snapshot a new run will use": "maintenance-coordination",
     "partial source-session acquisition failure releases already-held leases; source nodes are identified by node contract": "unc-session",
@@ -332,6 +341,7 @@ report = {
         {"requirement": "concurrent claims, lease renewal and staged-file identity guard", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log"},
         {"requirement": "ledger claim/lease/retry state machine", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log"},
         {"requirement": "stage output resume and EF migrations", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log"},
+        {"requirement": "log and text extensions use the shared reader broker and reach the persisted target", "status": "failed", "evidence": "industrial-dotnet.log"},
         {"requirement": "multi-target partial failure retries only the failed target and preserves successful targets", "status": "passed" if multi_target_evidence.get("status") == "passed" and next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "passingResult": multi_target_evidence.get("url") if multi_target_evidence.get("status") == "passed" else None, "evidence": "industrial-dotnet.log; CrashRecoveryTests.TwoTargetMidWriteCrashResumesAndRetriesOnlyTheIncompleteTarget; CrashRecoveryTests.DeliveryRetryReusesPublishedMappingAndValidation; LedgerCorrectnessTests.RetryCanTargetOneFailedDelivery; LedgerCorrectnessTests.SuccessfulRetryRollsUpFileStatus; CollectionPipelineTests.ArchiveFailureIsRetriedWithoutRepeatingDatabaseDelivery; artifacts/multi-target-result.json; artifacts/multi-target-blocker.md"},
         {"requirement": "stage cleanup cannot bypass the unified cleanup lease; preflight and delivery share one immutable file handle; crash orphans are reclaimed", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; StageOutputStore.CleanupAsync requires MaintenanceLease; StageOutputStore.ReadAsync validate+deliver on one FileStream; StageOutputStoreTests.OrphanSpoolsAndPartialsAreReclaimedAfterSafetyWindow"},
         {"requirement": "disconnect and large-file recovery", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log"},

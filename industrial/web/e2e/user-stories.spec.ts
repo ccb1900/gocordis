@@ -334,6 +334,10 @@ test("Chinese machine names get distinct ids", async ({ page }) => {
 });
 
 test("a quick wizard creates and publishes a standard workflow", async ({ page }) => {
+  expect((await page.request.post("/api/command/industrial/save-resource", { data: {
+    id: "wizard-target", name: "Wizard target", type: "sqlite", provider: "local",
+    config: { database: "/tmp/gocordis-wizard-target.db" }, enabled: true,
+  } })).ok()).toBe(true);
   await page.goto("/industrial/wizard");
   await expect(page.getByText("快速创建采集任务", { exact: true })).toBeVisible();
   const resources = (await (await page.request.get("/api/query/industrial/resources")).json()).data;
@@ -354,7 +358,8 @@ test("a quick wizard creates and publishes a standard workflow", async ({ page }
   expect(saved.nodes).toHaveLength(3);
   expect(saved.edges).toHaveLength(2);
   expect((await publishedResponse).ok()).toBe(true);
-  await expect(page).toHaveURL(/\/industrial\/designer\?workflowId=quick-/);
+  await expect(page).toHaveURL(/\/industrial\/bindings\?workflowId=quick-/);
+  await expect(page.getByText(saved.workflowId, { exact: false }).first()).toBeVisible();
 });
 
 test("a user manages machines end to end and credentials by type", async ({ page }) => {

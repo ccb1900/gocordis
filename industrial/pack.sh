@@ -51,6 +51,16 @@ pack() {
       echo "industrial.ui package is missing module.js" >&2
       exit 1
     fi
+    # A clean checkout must package a resolvable bundle. E2E scripts rebuild
+    # the frontend first, so they cannot catch missing hashed chunks.
+    while IFS= read -r ref; do
+      if [[ ! -f "$stage/ui/industrial-designer/$ref" ]]; then
+        echo "industrial.ui package references missing bundle file: $ref" >&2
+        exit 1
+      fi
+    done < <(grep -rhoE '(from|import)"\./[A-Za-z0-9._-]+\.js"|import\("\./[A-Za-z0-9._-]+\.js"\)' \
+      "$stage/ui/industrial-designer" | \
+      sed -E 's/^(from|import)"//; s/^import\("//; s/\)$//; s/"$//' | sort -u)
     cat > "$stage/gocordis-ui.json" <<'JSON'
 {
   "resources": [

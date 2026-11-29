@@ -55,6 +55,23 @@ public sealed class BusinessDateLedgerTests
     }
 
     [Fact]
+    public void PlannerDoesNotReplanAuditableTerminalExpectedDates()
+    {
+        var target = new DateOnly(2026, 11, 20);
+        var dates = new[]
+        {
+            State("b", target.AddDays(-3), CollectionDateStatus.Succeeded),
+            State("b", target.AddDays(-2), CollectionDateStatus.NoData),
+            State("b", target.AddDays(-1), CollectionDateStatus.Maintenance),
+        };
+
+        var planned = BusinessDatePlanner.Plan(dates, "b", target, 7);
+        Assert.DoesNotContain(target.AddDays(-2), planned);
+        Assert.DoesNotContain(target.AddDays(-1), planned);
+        Assert.Contains(target, planned);
+    }
+
+    [Fact]
     public async Task MaintenanceDateIsAuditableAndCanBeReopened()
     {
         using var temp = new TempDir();

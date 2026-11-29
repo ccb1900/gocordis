@@ -278,7 +278,12 @@ public sealed class WorkflowValidationTests
         Assert.Contains(errors, error => error.Code == "REQUIRED_CONFIG_MISSING");
         Assert.Contains(errors, error => error.Code == "DEPENDENCY_MISSING");
         Assert.Contains(errors, error => error.Code == "MISSING_EVENT");
-        Assert.Equal(13, fixture.Validator.Gates.Count);
+        foreach (var gate in new[]
+        {
+            "node-exists", "node-version", "required-config", "resource-exists", "resource-type",
+            "credential-ref", "port-exists", "port-type", "required-input", "graph-cycle",
+            "trigger", "plugin-dependencies", "activity-registrable",
+        }) Assert.Contains(gate, fixture.Validator.Gates);
     }
 
     private static WorkflowDefinition Definition() => new(

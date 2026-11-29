@@ -158,6 +158,9 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
       idRef.current = last + 1;
       setSelectedIds([]);
       setSelectedEdgeId(null);
+      // Execution is global "last run" state; never carry it into another
+      // workflow where node ids may coincide.
+      setExecution(null);
       setPropertiesOpen(false);
       setIssues([]);
       setDirty(false);
@@ -338,9 +341,14 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
     const failed = execution?.nodes.find((node) => Boolean(node.error) ||
       /fail|error|interrupted/i.test(node.status ?? ""));
     if (!failed) { messageApi.info("最近运行没有失败节点"); return; }
+    if (!definition.nodes.some((node) => node.id === failed.nodeId)) {
+      messageApi.warning(`失败节点 ${failed.nodeId} 不在当前工作流中`);
+      return;
+    }
+    graphRef.current?.focusElement?.(failed.nodeId);
     selectNodes([failed.nodeId]);
     messageApi.warning(failed.error || `节点 ${failed.nodeId} 运行失败`);
-  }, [execution, messageApi, selectNodes]);
+  }, [definition.nodes, execution, messageApi, selectNodes]);
 
   const autoArrange = useCallback(() => {
     commit(autoLayout(definition));

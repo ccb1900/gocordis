@@ -45,7 +45,7 @@ public sealed class CsvRecordReader : IRecordReader
             if (string.IsNullOrWhiteSpace(pattern) || string.IsNullOrWhiteSpace(key)) continue;
             var required = item.TryGetValue("required", out var r) &&
                            bool.TryParse(r?.ToString(), out var parsed) && parsed;
-            try { rules.Add((new Regex(pattern, RegexOptions.IgnoreCase), key, required)); }
+            try { rules.Add((new Regex(pattern, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)), key, required)); }
             catch (ArgumentException) { /* ignore an invalid optional rule */ }
         }
         return rules;
@@ -132,7 +132,13 @@ public sealed class CsvRecordReader : IRecordReader
             }
             foreach (var rule in contentRules)
             {
-                var match = rule.Pattern.Match(csv.Parser.RawRecord);
+                Match match;
+                try { match = rule.Pattern.Match(csv.Parser.RawRecord); }
+                catch (RegexMatchTimeoutException)
+                {
+                    Warnings++;
+                    continue;
+                }
                 var extracted = match.Success
                     ? match.Groups["value"].Success ? match.Groups["value"].Value : match.Groups[1].Value
                     : string.Empty;

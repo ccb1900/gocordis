@@ -60,7 +60,10 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const load = useCallback(async () => {
     try {
       setBindings(rows(await ctx.hubQuery(block?.query ?? "industrial/bindings")));
-      setMachines(rows(await ctx.hubQuery("industrial/machines")));
+      const loadedMachines = rows(await ctx.hubQuery("industrial/machines"));
+      setMachines(loadedMachines);
+      setMachineIds((current) =>
+        current.filter((id) => loadedMachines.some((machine) => machine.id === id)));
       setProfiles(rows(await ctx.hubQuery("industrial/file-profiles")));
       setWorkflows(rows(await ctx.hubQuery("industrial/workflows")));
       try { setStatus(await ctx.hubQuery("industrial/binding-status")); } catch { /* diagnostics only */ }
@@ -92,8 +95,12 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
     [groupFilter, machineIds, machines]);
 
   const setRelations = useCallback((next: Set<string>) => {
-    setExclusions(allPairs.filter((item) => !next.has(item)).join(","));
-  }, [allPairs]);
+    // Rules outside the current machine/profile scope are user data: keep them
+    // instead of silently dropping them when the matrix rewrites its scope.
+    const kept = [...excludedPairs].filter((item) => !allPairs.includes(item));
+    const generated = allPairs.filter((item) => !next.has(item));
+    setExclusions([...new Set([...kept, ...generated])].join(","));
+  }, [allPairs, excludedPairs]);
 
   const toggleRelation = useCallback((machine: string, profile: string) => {
     const next = new Set(selectedRelations);
@@ -161,6 +168,10 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       if ((report?.errors?.length ?? 0) > 0 || (report?.missing?.length ?? 0) > 0 ||
           (report?.conflicts?.length ?? 0) > 0) {
         setError("服务端预览发现问题，请检查冲突、缺失资源或例外规则后再创建");
+        return;
+      }
+      if ((report?.create ?? 0) === 0) {
+        setError("当前关系矩阵为空，请先勾选至少一个有效的设备/格式组合");
         return;
       }
       await ctx.hubCommand("industrial/create-bindings", payload);
@@ -329,6 +340,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         <Select aria-label="设备分组筛选" allowClear placeholder="全部设备分组" value={groupFilter || undefined}
           style={{ width: 200 }} onChange={(value: string | undefined) => setGroupFilter(value ?? "")}
           options={groups.map((group) => ({ value: group, label: group }))} />
+        <Button size="small" disabled={!groupFilter} onClick={() => setGroupFilter("")}>清除分组</Button>
         <Button size="small" onClick={() => setRelations(new Set(allPairs))}>全选关系</Button>
         <Button size="small" onClick={() => setRelations(new Set())}>清空关系</Button>
         <Select aria-label="复制来源设备" allowClear placeholder="复制来源设备" value={copyFrom}
@@ -414,7 +426,10 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       <Space wrap>
         <Button size="small" onClick={() => setMachineIds(machines.map((item) => item.id))}>全选机台</Button>
         <Button size="small" onClick={() => setProfileIds(profiles.map((item) => item.id))}>全选文件配置</Button>
-        <Button size="small" onClick={() => { setMachineIds([]); setProfileIds([]); }}>清空范围</Button>
+        <Button size="small" onClick={() => {
+          setExclusions([...excludedPairs].filter((item) => !allPairs.includes(item)).join(","));
+          setMachineIds([]); setProfileIds([]);
+        }}>清空范围</Button>
       </Space>
       {/* No client-side preview: conflicts, exclusions and published versions
           are decided by the server's preview command for this request. */}
@@ -505,6 +520,11 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         placeholder="导出后可跨环境导入；资源 ID 需自行映射" onChange={(e: any) => setPackageText(e.target.value)} />
       </details>
       <Typography.Title level={5} style={{ margin: 0 }}>4. 已建立的采集配置</Typography.Title>
+      <Typography.Text type="secondary">
+        全局诊断：最近 {status?.runs?.length ?? 0} 次运行，
+        失败交付 {(status?.deliveries ?? []).filter((delivery: any) =>
+          delivery.status === "Failed").length} 条（不按绑定归属拆分）
+      </Typography.Text>
       <Input aria-label="绑定筛选" placeholder="按绑定名称/ID筛选" value={filter}
         onChange={(e: any) => setFilter(e.target.value)} />
       <Table rowKey="id" dataSource={bindings.filter((row) => {
@@ -540,23 +560,21 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
                 window.location.href = `/industrial/designer?workflowId=${encodeURIComponent(row.workflowId)}`;
               }}>流程</Button>
               <Button size="small" onClick={() => {
-                window.location.href = `/industrial/machines`;
+                window.location.href = `/industrial/machines?machineId=${encodeURIComponent(row.machineId)}`;
               }}>设备</Button>
               <Button size="small" onClick={() => {
-                window.location.href = `/industrial/file-profiles`;
+                window.location.href = `/industrial/file-profiles?profileId=${encodeURIComponent(row.fileProfileId)}`;
               }}>格式</Button>
               <Button size="small" onClick={() => {
-                window.location.href = `/industrial/execution`;
-              }}>日志</Button>
+                window.location.href = `/industrial/executions?workflowId=${encodeURIComponent(row.workflowId)}`;
+              }}>诊断</Button>
             </Space>
           ) },
           { title: "排障", key: "diagnostics", render: (_: unknown, row: any) => {
             const runs = (status?.runs ?? []).filter((run: any) =>
               run.workflowId === row.workflowId);
-            const failed = (status?.deliveries ?? []).filter((delivery: any) =>
-              delivery.status === "Failed");
             return <Typography.Text style={{ fontSize: 11 }}>
-              {runs.length ? `最近运行 ${runs[0].status}` : "暂无运行"} · 失败交付 {failed.length}
+              {runs.length ? `最近运行 ${runs[0].status}` : "暂无运行"}
             </Typography.Text>;
           } },
         ]} />

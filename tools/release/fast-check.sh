@@ -9,7 +9,7 @@ DRY_RUN="${DRY_RUN:-0}"
 RUN_UNC_BROWSER="${RUN_UNC_BROWSER:-0}"
 
 cd "$ROOT"
-bash "$ROOT/tools/release/cleanup-test-artifacts.sh" --stale >/dev/null 2>&1 || true
+bash "$ROOT/tools/release/cleanup-test-artifacts.sh" --stale >/dev/null || echo "cleanup warning" >&2
 
 changed() {
   {
@@ -47,7 +47,7 @@ while IFS= read -r file; do
       WEB_E2E=1
       case "$file" in
         *designer*) DESIGNER=1 ;;
-        *scale*|*parameters*|*import-preview*|*excel*|*user-stories*) BINDING=1 ;;
+        *scale*|*parameters*|*import-preview*|*excel*|*user-stories*|*ux-audit*) BINDING=1 ;;
         *full-flow*) RESOURCE_UI=1 ;;
         *unc-browser*) CREDENTIAL=1 ;;
       esac
@@ -85,7 +85,7 @@ elif (( DESIGNER )); then
 fi
 if [[ -z "$SPEC_FILES" ]]; then
   if (( BINDING )); then
-    add_spec e2e/scale-e2e.spec.ts e2e/parameters-e2e.spec.ts e2e/import-preview-e2e.spec.ts e2e/excel-e2e.spec.ts e2e/user-stories.spec.ts
+    add_spec e2e/scale-e2e.spec.ts e2e/parameters-e2e.spec.ts e2e/import-preview-e2e.spec.ts e2e/excel-e2e.spec.ts e2e/user-stories.spec.ts e2e/ux-audit.spec.ts
   fi
   if (( RESOURCE_UI || CREDENTIAL )); then
     add_spec e2e/user-stories.spec.ts

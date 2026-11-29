@@ -1,55 +1,69 @@
 import { expect, test } from "@playwright/test";
 import { chooseAntd } from "./selectors";
 
-const template = {
-  workflowId: "ux-audit-template",
-  name: "UX audit template",
-  version: 1,
-  nodes: [{ id: "src", type: "industrial.filesystem.local",
-    config: { resourceId: "ux-source" }, x: 80, y: 120 }],
-  edges: [],
-  trigger: { kind: "manual", cron: null, eventName: null, config: {} },
-  resourceReferences: ["ux-source"],
-  layout: {},
-};
-
 test("relation matrix expresses non-Cartesian bindings through the UI", async ({ page }) => {
+  const runId = Date.now().toString(36);
+  const workflowId = `ux-audit-${runId}`;
+  const m1 = `ux-m1-${runId}`;
+  const m2 = `ux-m2-${runId}`;
+  const m3 = `ux-m3-${runId}`;
+  const pa = `ux-pa-${runId}`;
+  const pb = `ux-pb-${runId}`;
+  const source = `ux-source-${runId}`;
+  const target = `ux-target-${runId}`;
+  const template = {
+    workflowId,
+    name: "UX audit template",
+    version: 1,
+    nodes: [{ id: "src", type: "industrial.filesystem.local",
+      config: { resourceId: source }, x: 80, y: 120 }],
+    edges: [],
+    trigger: { kind: "manual", cron: null, eventName: null, config: {} },
+    resourceReferences: [source],
+    layout: {},
+  };
   expect((await page.request.post("/api/command/industrial/save-workflow", { data: template })).ok()).toBe(true);
   for (const resource of [
-    { id: "ux-source", type: "filesystem.local", config: { root: "/tmp" } },
-    { id: "ux-target", type: "sqlite", config: { database: "/tmp/ux-audit.db" } },
+    { id: source, type: "filesystem.local", config: { root: "/tmp" } },
+    { id: target, type: "sqlite", config: { database: `/tmp/${target}.db` } },
   ]) {
     expect((await page.request.post("/api/command/industrial/save-resource", { data: {
       ...resource, name: resource.id, provider: "local", enabled: true,
     } })).ok()).toBe(true);
   }
   expect((await page.request.post("/api/command/industrial/publish-workflow", {
-    data: { workflowId: template.workflowId },
+    data: { workflowId },
   })).ok()).toBe(true);
   expect((await page.request.post("/api/command/industrial/import-machines", { data: {
-    csv: "id,name,endpoint,group\nux-m1,UX M1,10.0.0.1,A\nux-m2,UX M2,10.0.0.2,A\n" +
-         "ux-m3,UX M3,10.0.0.3,B\n",
+    csv: `id,name,endpoint,group\n${m1},UX M1,10.0.0.1,A\n${m2},UX M2,10.0.0.2,A\n${m3},UX M3,10.0.0.3,B\n`,
   } })).ok()).toBe(true);
   expect((await page.request.post("/api/command/industrial/import-file-profiles", { data: {
     csv: "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required\n" +
-         "ux-pa,Profile A,*.csv,csv,,true,utf-8,value=reading,value\n" +
-         "ux-pb,Profile B,*.log,csv,,true,utf-8,value=reading,value\n",
+         `${pa},Profile A,*.csv,csv,,true,utf-8,value=reading,value\n` +
+         `${pb},Profile B,*.log,csv,,true,utf-8,value=reading,value\n`,
   } })).ok()).toBe(true);
+
   await page.goto("/industrial/bindings");
-  await page.getByLabel("工作流 ID").fill("ux-audit-template");
-  await page.getByLabel("机台 ID 列表").fill("ux-m1,ux-m2,ux-m3");
-  await page.getByLabel("文件配置 ID 列表").fill("ux-pa,ux-pb");
-  await page.getByLabel("目标资源 ID 列表").fill("ux-target");
-  await page.getByLabel("来源资源模板").fill("ux-source");
+  await page.getByLabel("工作流 ID").fill(workflowId);
+  // Only two selected machines: the matrix must scope rows to the selection,
+  // not to every machine imported by other tests.
+  await page.getByLabel("机台 ID 列表").fill(`${m1},${m2}`);
+  await page.getByLabel("文件配置 ID 列表").fill(`${pa},${pb}`);
+  await page.getByLabel("目标资源 ID 列表").fill(target);
+  await page.getByLabel("来源资源模板").fill(source);
 
   const matrix = page.getByTestId("binding-relation-matrix");
-  await expect(matrix.getByRole("row")).toHaveCount(4); // header + 3 machines
+  await expect(matrix.getByRole("row")).toHaveCount(3); // header + 2 selected machines
+  await chooseAntd(page, "设备分组筛选", "A");
+  await expect(matrix.getByRole("row")).toHaveCount(3);
+  await expect(matrix.getByTestId(`relation-row-${m3}`)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "清除分组" }).click();
+  await page.getByLabel("机台 ID 列表").fill(`${m1},${m2},${m3}`);
+  await expect(matrix.getByRole("row")).toHaveCount(4);
   await page.getByLabel("UX M2 使用 Profile B").uncheck();
   await page.getByLabel("UX M3 使用 Profile A").uncheck();
-  await expect(page.getByLabel("例外规则")).toHaveValue(/ux-m2:ux-pb/);
-
-  await chooseAntd(page, "设备分组筛选", "A");
-  await expect(matrix.getByRole("row")).toHaveCount(3); // header + 2 A-group machines
+  await expect(page.getByLabel("例外规则")).toHaveValue(new RegExp(`${m2}:${pb}`));
 
   await page.getByRole("button", { name: "预览绑定" }).click();
   await expect(page.getByTestId("binding-preview-report")).toContainText("4 组合");
@@ -60,10 +74,12 @@ test("relation matrix expresses non-Cartesian bindings through the UI", async ({
   await expect(page.getByLabel("UX M2 使用 Profile B")).toBeChecked();
 
   await page.getByRole("button", { name: "生成绑定" }).click();
+  await expect(page.getByTestId("binding-preview-report")).toContainText("创建 5");
+  await expect(page.getByText(/服务端预览发现问题/)).toHaveCount(0);
   await expect.poll(async () => {
     const rows = (await (await page.request.get("/api/query/industrial/bindings")).json()).data;
     return rows.filter((row: { id: string }) =>
-      row.id.startsWith("binding:ux-audit-template:v1:ux-m")).length;
+      row.id.startsWith(`binding:${workflowId}:v1:ux-m`)).length;
   }).toBe(5); // copy restored M2/PB, only M3/PA remains excluded
 });
 
@@ -76,7 +92,27 @@ test("file profile trial run parses a real sample with the production reader", a
   await page.getByRole("button", { name: "试解析样本" }).click();
 
   const result = page.getByTestId("profile-trial-result");
-  await expect(result).toContainText("解析 2 行");
+  await expect(result).toContainText("前 20 行中解析 2 行");
   await expect(result.getByRole("cell", { name: "42", exact: true })).toBeVisible();
   await expect(result.getByRole("cell", { name: "43", exact: true })).toBeVisible();
+});
+
+test("FTP resource form configures encryption and a safe default port", async ({ page }) => {
+  const id = `ftp-${Date.now().toString(36)}`;
+  await page.goto("/industrial/resources");
+  await page.getByRole("button", { name: "新建资源" }).click();
+  await page.getByLabel("资源 ID").fill(id);
+  await page.getByLabel("资源名称").fill("FTP audit resource");
+  await page.getByRole("button", { name: "FTP 服务器" }).click();
+  await page.getByLabel("FTP 主机").fill("ftp.example.test");
+  await chooseAntd(page, "FTP 加密方式", "隐式 FTPS");
+  await page.getByRole("button", { name: "保存资源" }).click();
+
+  await expect.poll(async () => {
+    const rows = (await (await page.request.get("/api/query/industrial/resources")).json()).data;
+    return rows.find((row: { id: string }) => row.id === id)?.config?.encryption;
+  }).toBe("implicit");
+  const rows = (await (await page.request.get("/api/query/industrial/resources")).json()).data;
+  const resource = rows.find((row: { id: string }) => row.id === id);
+  expect(resource.config.port).toBe("990");
 });

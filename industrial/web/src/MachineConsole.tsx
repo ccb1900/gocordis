@@ -50,6 +50,8 @@ export function MachineConsole({ block, ctx }: {
   const [credentialId, setCredentialId] = useState<string | undefined>();
   const [group, setGroup] = useState("");
   const [enabled, setEnabled] = useState(true);
+  const [focusId, setFocusId] = useState(() =>
+    new URLSearchParams(window.location.search).get("machineId") ?? "");
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -141,7 +143,15 @@ export function MachineConsole({ block, ctx }: {
         设备地址是台账属性；实际连接由数据源资源配置决定。绑定凭证供需要认证的数据源引用。
       </Typography.Text>
       {error && <Alert type="error" showIcon message={error} />}
-      <Table rowKey="id" dataSource={machines} pagination={false}
+      {focusId && (
+        <Space>
+          <Typography.Text type="secondary">来自采集配置：定位设备 {focusId}</Typography.Text>
+          <Button size="small" onClick={() => setFocusId("")}>显示全部设备</Button>
+        </Space>
+      )}
+      <Table rowKey="id"
+        dataSource={focusId ? machines.filter((machine) => machine.id === focusId) : machines}
+        pagination={false}
         columns={[
           { title: "设备", dataIndex: "name" },
           { title: "分组", dataIndex: "group",

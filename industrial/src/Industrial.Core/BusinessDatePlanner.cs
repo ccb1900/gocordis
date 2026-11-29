@@ -115,7 +115,15 @@ public static class BusinessDatePlanner
             start = target.AddDays(1); // no synthesized dates on first deployment
 
         for (var date = start; date <= target; date = date.AddDays(1))
+        {
+            // Maintenance and NoData rows are auditable terminal-expected
+            // outcomes. Re-synthesizing them would re-collect maintenance days
+            // every night and defeat the explicit reopen path.
+            if (relevant.Any(row => row.BusinessDate == date &&
+                row.Status is CollectionDateStatus.NoData or CollectionDateStatus.Maintenance))
+                continue;
             planned.Add(date);
+        }
         return planned.ToArray();
     }
 

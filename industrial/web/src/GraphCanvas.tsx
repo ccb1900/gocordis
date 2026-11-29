@@ -223,7 +223,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           </div>
         )}
         <div className="industrial-graph-hint">
-          红色节点=最近运行失败 · Shift+点击多选 · 框选 · Ctrl/⌘+A 全选 · 方向键微移 · 端口拖拽连线 · 滚轮缩放 · 空格/中键平移
+          红色节点=最近运行失败 · Shift+点击多选 · Shift+拖拽框选 · Ctrl/⌘+A 全选 · 方向键微移 · 端口拖拽连线 · 滚轮缩放 · 空格/中键平移
           <button type="button" data-testid="designer-snap" onClick={snapToGrid}>对齐到网格</button>
         </div>
       </div>

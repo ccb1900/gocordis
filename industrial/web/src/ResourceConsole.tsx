@@ -87,6 +87,13 @@ function configOf(draft: Draft): Record<string, unknown> {
       put("database", draft.database);
       put("port", draft.port);
       break;
+    case "ftp":
+      put("host", draft.host);
+      put("port", draft.port || (draft.config.encryption === "implicit" ? "990" : "21"));
+      put("root", draft.root);
+      put("encryption", String(draft.config.encryption ?? "explicit"));
+      put("allowInvalidCertificate", draft.config.allowInvalidCertificate === "true" ? "true" : "false");
+      break;
     case "sqlite":
       put("database", draft.database);
       break;
@@ -275,6 +282,36 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
           {(draft.type === "filesystem.local" || draft.type === "filesystem.unc") && (
             <Input aria-label="目录路径" placeholder={draft.type === "filesystem.unc" ? "\\\\server\\share" : "/data/csv"}
               value={draft.root} onChange={(e: any) => setDraft({ ...draft, root: e.target.value })} />
+          )}
+          {draft.type === "ftp" && (
+            <Space direction="vertical" style={{ width: "100%" }}>
+              <Input aria-label="FTP 主机" placeholder="FTP 服务器地址" value={draft.host}
+                onChange={(e: any) => setDraft({ ...draft, host: e.target.value })} />
+              <Space>
+                <Input aria-label="FTP 端口" placeholder="默认 21（隐式 FTPS 默认 990）" value={draft.port}
+                  onChange={(e: any) => setDraft({ ...draft, port: e.target.value })} />
+                <Input aria-label="FTP 目录" placeholder="远端目录，例如 /incoming" value={draft.root}
+                  onChange={(e: any) => setDraft({ ...draft, root: e.target.value })} />
+              </Space>
+              <Select aria-label="FTP 加密方式" placeholder="加密方式"
+                value={draft.config.encryption ?? "explicit"}
+                onChange={(value: string) => {
+                  const nextPort = value === "implicit" && (!draft.port || draft.port === "21")
+                    ? "990"
+                    : value !== "implicit" && draft.port === "990" ? "21" : draft.port;
+                  setDraft({ ...draft, port: nextPort,
+                    config: { ...draft.config, encryption: value } });
+                }}
+                options={[
+                  { value: "explicit", label: "显式 FTPS（推荐）" },
+                  { value: "implicit", label: "隐式 FTPS" },
+                  { value: "none", label: "明文 FTP（不安全）" },
+                ]} />
+              <Switch aria-label="允许无效证书" checked={draft.config.allowInvalidCertificate === "true"}
+                onChange={(next: boolean) => setDraft({ ...draft,
+                  config: { ...draft.config, allowInvalidCertificate: next ? "true" : "false" } })} />
+              <Typography.Text type="secondary">允许无效证书仅用于受控测试环境。</Typography.Text>
+            </Space>
           )}
           {(draft.type === "sqlserver" || draft.type === "postgresql" || draft.type === "mysql") && (
             <Space>

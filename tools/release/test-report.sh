@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # Reap temp dirs left by killed/failed earlier runs. Stale only: never touch
 # artifacts/ evidence or package caches. Use cleanup-test-artifacts.sh --all
 # manually when a full sweep is wanted.
-bash "$ROOT/tools/release/cleanup-test-artifacts.sh" --stale >/dev/null 2>&1 || true
+bash "$ROOT/tools/release/cleanup-test-artifacts.sh" --stale >/dev/null || echo "cleanup warning" >&2
 OUT="${1:-$ROOT/artifacts/test-report}"
 mkdir -p "$OUT"
 cd "$ROOT"
@@ -84,8 +84,10 @@ def load_evidence(filename, blocker):
     if not path.exists():
         return {"status": "blocked", "url": blocker, "bound": False}
     evidence = json.loads(path.read_text())
-    # External evidence is only proof for the commit that actually ran it.
-    evidence["bound"] = evidence.get("headSha") == commit
+    # External evidence is only proof for the commit that actually ran it and
+    # only when the recorded GitHub conclusion really succeeded.
+    concluded = evidence.get("conclusion") == "success" and bool(evidence.get("runId")) and bool(evidence.get("url"))
+    evidence["bound"] = evidence.get("headSha") == commit and concluded
     if not evidence["bound"]:
         evidence["status"] = "not-executed"
     return evidence
@@ -107,6 +109,8 @@ STORY_TESTS = {
         "BusinessDateLedgerTests.BusinessTimezoneBoundaryUsesLocalYesterdayAndValidatesOverrides",
         "BusinessDateLedgerTests.AutomaticBindingRunNeverCollectsTheOpenBusinessDate",
         "BusinessDateLedgerTests.PlannerUsesHolesKnownFailuresAndBoundedCatchUp",
+        "BusinessDateLedgerTests.MaintenanceDateIsAuditableAndCanBeReopened",
+        "BusinessDateLedgerTests.PlannerDoesNotReplanAuditableTerminalExpectedDates",
     ],
     "immutable-snapshot": [
         "ImmutableDataConsistencyTests.SnapshotRejectsAFileChangedAfterDiscovery",
@@ -181,17 +185,32 @@ STORY_ROWS = {
     "multi-target partial failure retries only the failed target and preserves successful targets": "multi-target-recovery",
     "snapshot cleanup is coordinated with workflow start/recovery through the ledger maintenance lock; concurrent cleanup cannot delete a snapshot a new run will use": "maintenance-coordination",
     "partial source-session acquisition failure releases already-held leases; source nodes are identified by node contract": "unc-session",
-    "business-date ledger: bounded catch-up, known-failure/hole retry, no-data re-probe and succeeded-date finality": "segmented-history",
+    "business-date ledger: bounded catch-up, known-failure/hole retry, auditable NoData/maintenance and succeeded-date finality": "business-date",
     "long downtime recovery is bounded and never recollects terminal dates; exact retry reuses the persisted bound definition": "segmented-history",
 }
 industrial_code = next((s["exitCode"] for s in suites if s["suite"] == "industrial-dotnet"), 1)
 # console;verbosity=normal prints "  Passed Namespace.Class.Method [duration]".
 passed_tests = set(re.findall(r"^\s*Passed\s+(\S+)", logs.get("industrial-dotnet", ""), re.M))
+# Playwright prints "✓  12 e2e/spec.spec.ts:34:1 › test title".
+def clean_browser_title(title):
+    return re.sub(r"\s+\(\d+(?:\.\d+)?(?:ms|s)\)$", "", title)
+
+passed_browser = {(spec, clean_browser_title(title)) for spec, title in re.findall(
+    r"✓\s+\d+\s+(e2e/\S+?):\d+:\d+ › (.+)", logs.get("industrial-browser-e2e", ""))}
+browser_code = next((s["exitCode"] for s in suites if s["suite"] == "industrial-browser-e2e"), 1)
+
+def browser_gate(required):
+    seen = [item for item in required if item in passed_browser]
+    ok = bool(passed_browser) and len(seen) == len(required) and browser_code == 0
+    evidence = "industrial-browser-e2e.log; " + "; ".join(
+        f"{spec}::{title}={'passed' if (spec, title) in seen else 'MISSING'}"
+        for spec, title in required)
+    return ("passed" if ok else "failed"), evidence
 
 def story_gate(key):
-    required = STORY_TESTS[key]
+    required = list(dict.fromkeys(STORY_TESTS[key]))
     seen = [name for name in required
-            if any(name in passed for passed in passed_tests)]
+            if any(passed == name or passed.endswith("." + name) for passed in passed_tests)]
     ok = bool(passed_tests) and len(seen) == len(required) and industrial_code == 0
     evidence = "industrial-dotnet.log; " + "; ".join(
         f"{name}={'passed' if name in seen else 'MISSING'}" for name in required)
@@ -239,7 +258,7 @@ report = {
         {"requirement": "file-level processing detail and classified failure diagnosis", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-browser-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"},
         {"requirement": "node configuration reaches runtime (CSV delimiter/header/id/time; SQL write strategy)", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log"},
         {"requirement": "Designer alignment guides, grid snapping, copy/paste, edge reconnect/delete and orthogonal routing", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-browser-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-browser-e2e.log; industrial/web/e2e/designer-advanced.spec.ts; graph-model alignmentGuides"},        {"requirement": "FileProfile runtime contract drives file pattern, parsing, mapping and required-field validation", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; FileProfileRuntimeTests.FileProfileDrivesPatternParsingMappingAndValidation; WorkflowBinding.ApplyFileProfile"},
-        {"requirement": "business-date ledger: bounded catch-up, known-failure/hole retry, no-data re-probe and succeeded-date finality", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; BusinessDateLedgerTests.PlannerUsesHolesKnownFailuresAndBoundedCatchUp; BusinessDateLedgerTests.BindingRunRecordsBusinessDateOutcomes; CollectionDates ledger"},
+        {"requirement": "business-date ledger: bounded catch-up, known-failure/hole retry, auditable NoData/maintenance and succeeded-date finality", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; BusinessDateLedgerTests.PlannerUsesHolesKnownFailuresAndBoundedCatchUp; BusinessDateLedgerTests.BindingRunRecordsBusinessDateOutcomes; CollectionDates ledger"},
         {"requirement": "file-level idempotency and failure ledger: per-file/per-target claims, failure classification and retry rollup", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; LedgerCorrectnessTests; RecoveryTests.MidStreamFailureIsRetriedWithoutDuplicateRows; CollectionFileEntity/FileDelivery ledger"},
         {"requirement": "FileProfile discovery layouts: date directories, date filenames, flat mode and late-file business date from path", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; IndustrialSemanticsTests.ProfileDiscoveryFiltersDateDirectoriesAndFilenames; IndustrialSemanticsTests.DateDirectoryOverridesLateFileMtime; FileProfileDiscovery.Apply"},
         {"requirement": "FileProfile is the runtime authority for discovery, metadata extraction and post-write verification", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; IndustrialSemanticsTests.MappingAppliesMetadataRulesFromSourceIdentity; FileProfileRuntimeTests; SqliteRecordSink readback verification"},
@@ -277,6 +296,7 @@ report = {
         {"requirement": "newly added sink backfills historical files without duplicating existing targets", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; CrashRecoveryTests.PublishANewSinkBackfillsOnlyThatTargetForHistoricalFiles"},
         {"requirement": "shared sink write options (writeMode/businessKey) reach all database sinks", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; SinkWriteOptionsTests"},
         {"requirement": "Windows UNC/SMB execution on this macOS host", "status": "not-executed", "evidence": "external windows-latest runner row below is the acceptance evidence; local suite records an explicit skip"},
+        {"requirement": "UI interaction audit: non-Cartesian relation matrix, group filter, copy-relations and production-reader trial parsing", "status": "failed", "evidence": "industrial-browser-e2e.log"},
         {"requirement": "real packaged-plugin E2E", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-packaged-e2e")["exitCode"] == 0 else "failed", "evidence": "industrial-packaged-e2e.log"},
         {"requirement": "PostgreSQL integration", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-postgresql")["exitCode"] == 0 else "failed", "evidence": "industrial-postgresql.log"},
         {"requirement": "SQL Server real-server integration", "status": sqlserver_evidence.get("status", "not-executed"), "passingResult": sqlserver_evidence.get("url") if sqlserver_evidence.get("status") == "passed" else None, "evidence": "artifacts/sqlserver-result.json; " + sqlserver_evidence.get("url", "artifacts/sqlserver-blocker.md"), "runner": "ubuntu-latest", "script": ".github/workflows/database-evidence.yml"},
@@ -308,6 +328,25 @@ for key, requirement in [
     report["acceptance"].append({
         "requirement": requirement, "status": status, "evidence": evidence})
 
+for item in report["acceptance"]:
+    if item["requirement"].startswith("UI interaction audit:"):
+        item["status"], item["evidence"] = browser_gate([
+            ("e2e/ux-audit.spec.ts", "relation matrix expresses non-Cartesian bindings through the UI"),
+            ("e2e/ux-audit.spec.ts", "file profile trial run parses a real sample with the production reader"),
+            ("e2e/designer-selection.spec.ts", "designer supports real multi-selection, group edit and diagram JSON round-trip"),
+        ])
+expected_non_passed = {"Windows UNC/SMB execution on this macOS host"}
+blocking_acceptance = [item["requirement"] for item in report["acceptance"]
+                       if item["status"] != "passed" and
+                       item["requirement"] not in expected_non_passed]
+
+for item in report["acceptance"]:
+    if item["requirement"] == "unified test report":
+        item["status"] = "passed" if not report["totals"]["failedSuites"] and \
+            not report["totals"]["notExecutedSuites"] and not blocking_acceptance else "failed"
+        item["evidence"] = "tools/release/test-report.sh; totals=" + json.dumps(
+            report["totals"], ensure_ascii=False)
+
 (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
 lines = ["# Local test report", "", f"Generated by `{report['source']}`.", "",
          f"Tested commit: `{report['commit']}`", "",
@@ -325,4 +364,7 @@ lines += ["", "Environment blockers:"]
 lines += [f"- {item}" for item in report["environmentBlockers"]] or ["- none"]
 (out / "report.md").write_text("\n".join(lines) + "\n")
 print(json.dumps(report["totals"], ensure_ascii=False))
+if report["totals"]["failedSuites"] or report["totals"]["notExecutedSuites"] or blocking_acceptance:
+    print("blocking acceptance rows: " + ", ".join(blocking_acceptance))
+    raise SystemExit(1)
 PY

@@ -981,8 +981,17 @@ public sealed class CollectionLedger : ICollectionLedger
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
         var id = $"{bindingId}|{date:yyyy-MM-dd}";
-        var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        var moment = DateTimeOffset.UtcNow;
+        var now = moment.ToString("O", CultureInfo.InvariantCulture);
         await using var db = _db();
+        var existing = await db.Database.SqlQueryRaw<DateRow>(
+            "SELECT * FROM CollectionDates WHERE Id = {0}", id).SingleOrDefaultAsync(ct);
+        // A succeeded date is audit history, not a maintenance day to overwrite.
+        if (existing is not null && existing.Status == CollectionDateStatus.Succeeded)
+            return ToDateContract(existing);
+        if (existing is not null && LeaseActive(existing, moment))
+            throw new InvalidOperationException(
+                $"business date '{date:yyyy-MM-dd}' is actively claimed; maintenance cannot be marked");
         await Exec(db,
             """
             INSERT OR IGNORE INTO CollectionDates
@@ -996,9 +1005,11 @@ public sealed class CollectionLedger : ICollectionLedger
             UPDATE CollectionDates
                SET Status = {0}, ClaimToken = NULL, LeaseExpiresAt = NULL,
                    Error = {1}, UpdatedAt = {2}
-             WHERE Id = {3};
+             WHERE Id = {3} AND Status <> {4}
+               AND (ClaimToken IS NULL OR LeaseExpiresAt IS NULL OR LeaseExpiresAt <= {5});
             """,
-            CollectionDateStatus.Maintenance, reason, now, id, ct);
+            CollectionDateStatus.Maintenance, reason, now, id,
+            CollectionDateStatus.Succeeded, now, ct);
         var row = await db.Database.SqlQueryRaw<DateRow>(
             "SELECT * FROM CollectionDates WHERE Id = {0}", id).SingleAsync(ct);
         return ToDateContract(row);
@@ -1007,17 +1018,25 @@ public sealed class CollectionLedger : ICollectionLedger
     public async ValueTask<CollectionDateState?> ReopenDateAsync(
         string bindingId, DateOnly date, CancellationToken ct = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
         var id = $"{bindingId}|{date:yyyy-MM-dd}";
-        var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        var moment = DateTimeOffset.UtcNow;
+        var now = moment.ToString("O", CultureInfo.InvariantCulture);
         await using var db = _db();
+        var existing = await db.Database.SqlQueryRaw<DateRow>(
+            "SELECT * FROM CollectionDates WHERE Id = {0}", id).SingleOrDefaultAsync(ct);
+        if (existing is not null && LeaseActive(existing, moment))
+            throw new InvalidOperationException(
+                $"business date '{date:yyyy-MM-dd}' is actively claimed; reopen is not allowed");
         var updated = await Exec(db,
             """
             UPDATE CollectionDates
                SET Status = {0}, ClaimToken = NULL, LeaseExpiresAt = NULL,
                    Error = '', UpdatedAt = {1}
-             WHERE Id = {2};
+             WHERE Id = {2}
+               AND (ClaimToken IS NULL OR LeaseExpiresAt IS NULL OR LeaseExpiresAt <= {3});
             """,
-            CollectionDateStatus.Pending, now, id, ct);
+            CollectionDateStatus.Pending, now, id, now, ct);
         if (updated == 0)
         {
             await Exec(db,
@@ -1031,8 +1050,17 @@ public sealed class CollectionLedger : ICollectionLedger
         }
         var row = await db.Database.SqlQueryRaw<DateRow>(
             "SELECT * FROM CollectionDates WHERE Id = {0}", id).SingleOrDefaultAsync(ct);
+        if (row is not null && LeaseActive(row, moment))
+            throw new InvalidOperationException(
+                $"business date '{date:yyyy-MM-dd}' became actively claimed during reopen");
         return row is null ? null : ToDateContract(row);
     }
+
+    private static bool LeaseActive(DateRow row, DateTimeOffset now) =>
+        !string.IsNullOrWhiteSpace(row.ClaimToken) &&
+        !string.IsNullOrWhiteSpace(row.LeaseExpiresAt) &&
+        DateTimeOffset.TryParse(row.LeaseExpiresAt, CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var expiry) && expiry > now;
 
     private static CollectionDateState ToDateContract(DateRow row) => new(
         row.Id, row.BindingId, DateOnly.Parse(row.BusinessDate, CultureInfo.InvariantCulture),

@@ -42,6 +42,7 @@ public sealed class IndustrialUiComponent : Component
     // tab can read another tab's preview, and a stale id cannot gate creation.
     private readonly ConcurrentDictionary<string, JsonObject> _previewResults = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _previewOrder = new();
+    private readonly object _previewLock = new();
     private const int MaxPreviewResults = 16;
     // Named paged query variants keep the existing (unpaged) queries intact for
     // the current UI. Page size is configurable but always bounded so a single
@@ -923,7 +924,7 @@ public sealed class IndustrialUiComponent : Component
 
     private static void ValidateTrigger(string kind, string? cron, string? timezone, string where)
     {
-        if (kind is not ("manual" or "schedule" or "event"))
+        if (kind is not ("manual" or "schedule" or "event" or "file"))
             throw new InvalidOperationException($"{where}: unknown trigger kind '{kind}'");
         if (kind == "schedule" && !CronIsValid(cron))
             throw new InvalidOperationException($"{where}: schedule trigger requires a valid cron expression, got '{cron}'");
@@ -1002,16 +1003,20 @@ public sealed class IndustrialUiComponent : Component
 
     private void PublishPreview(ApiGateway api, ContributionOwner owner, string requestId, JsonObject report)
     {
-        var name = PreviewQueryName(requestId);
-        if (!_previewResults.ContainsKey(requestId))
-            api.RegisterQuery(name, () => _previewResults.TryGetValue(requestId, out var stored)
-                ? (JsonNode?)stored.DeepClone() : null, owner);
-        _previewResults[requestId] = report;
-        _previewOrder.Enqueue(requestId);
-        while (_previewResults.Count > MaxPreviewResults && _previewOrder.TryDequeue(out var oldest))
+        lock (_previewLock)
         {
-            _previewResults.TryRemove(oldest, out _);
-            api.UnregisterQuery(owner, PreviewQueryName(oldest));
+            var first = !_previewResults.ContainsKey(requestId);
+            if (first)
+                api.RegisterQuery(PreviewQueryName(requestId),
+                    () => _previewResults.TryGetValue(requestId, out var stored)
+                        ? (JsonNode?)stored.DeepClone() : null, owner);
+            _previewResults[requestId] = report;
+            if (first) _previewOrder.Enqueue(requestId);
+            while (_previewResults.Count > MaxPreviewResults && _previewOrder.TryDequeue(out var oldest))
+            {
+                _previewResults.TryRemove(oldest, out _);
+                api.UnregisterQuery(owner, PreviewQueryName(oldest));
+            }
         }
     }
 
@@ -1080,7 +1085,8 @@ public sealed class IndustrialUiComponent : Component
     /// node/resource/credential dependencies, and template parameter names. It
     /// never carries credential secrets or database connection strings.</summary>
     private static readonly string[] SafeResourceConfigKeys =
-        ["root", "path", "server", "host", "database", "port", "table", "directoryPattern", "fileNamePattern"];
+        ["root", "path", "server", "host", "database", "port", "table", "directoryPattern", "fileNamePattern",
+         "encryption", "allowInvalidCertificate", "cacheRoot"];
 
     private static JsonObject ConfigurationPackage(
         IWorkflowRegistry workflows, INodeCatalog nodes, IResourceRegistry resources,
@@ -1828,7 +1834,8 @@ public sealed class IndustrialUiComponent : Component
                 Cell(header, cells, "credentialId", existing?.CredentialId ?? string.Empty),
                 existing?.Enabled ?? true,
                 existing?.CreatedAt ?? DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
-                Cell(header, cells, "group", existing?.Group ?? string.Empty)));
+                string.IsNullOrWhiteSpace(Cell(header, cells, "group"))
+                    ? null : Cell(header, cells, "group")));
         }
     }
 
@@ -1840,10 +1847,23 @@ public sealed class IndustrialUiComponent : Component
         var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
         var requestId = ReadRequestId(body);
         var sample = Text(body, "sample") ?? string.Empty;
+        if (sample.Length > 1_000_000)
+            throw new InvalidOperationException("sample is too large for a trial parse (1 MB limit)");
         var path = Path.Combine(Path.GetTempPath(), $"industrial-profile-preview-{Guid.NewGuid():N}.csv");
         try
         {
-            await File.WriteAllTextAsync(path, sample);
+            var sampleOptions = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None,
+                Options = FileOptions.Asynchronous,
+            };
+            if (!OperatingSystem.IsWindows())
+                sampleOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            await using (var sampleStream = new FileStream(path, sampleOptions))
+            {
+                await using var writer = new StreamWriter(sampleStream);
+                await writer.WriteAsync(sample);
+            }
             var root = Path.GetDirectoryName(path) ?? Path.GetTempPath();
             var identity = FileIdentityFactory.Create(path, root, "preview");
             var file = new DiscoveredFile(identity, path, DateTimeOffset.UtcNow, "preview");
@@ -1854,7 +1874,9 @@ public sealed class IndustrialUiComponent : Component
                                       header.TryGetValue<bool>(out var hasHeader) ? hasHeader : true,
                 ["encoding"] = Text(body, "encoding") ?? "utf-8",
                 ["skipLines"] = body["skipLines"] is JsonValue skip &&
-                                skip.TryGetValue<int>(out var lines) ? Math.Max(0, lines) : 0,
+                                skip.TryGetValue<int>(out var lines)
+                    ? Math.Clamp(lines, 0, 10_000)
+                    : 0,
                 ["commentPrefix"] = Text(body, "commentPrefix") ?? string.Empty,
                 ["columnMap"] = body["columnMap"] is JsonObject map
                     ? JsonSerializer.Deserialize<Dictionary<string, string>>(map.ToJsonString())
@@ -1865,10 +1887,18 @@ public sealed class IndustrialUiComponent : Component
                         .Where(node => node is not null)
                         .Select(node => new Dictionary<string, object?>
                         {
-                            ["pattern"] = Text(node, "pattern") ?? string.Empty,
+                            ["pattern"] = NormalizeRegex(Text(node, "pattern") ?? string.Empty),
                             ["key"] = Text(node, "key") ?? string.Empty,
                             ["required"] = node!["required"] is JsonValue flag &&
                                            flag.TryGetValue<bool>(out var required) && required,
+                        })
+                        .Where(rule => rule["key"] is string key && key.Length > 0)
+                        .Select(rule =>
+                        {
+                            var pattern = (string)rule["pattern"]!;
+                            if (pattern.Length > 0)
+                                ValidateMetadataPattern(pattern, "file profile trial content rule");
+                            return rule;
                         }).ToArray()
                     : [],
             };

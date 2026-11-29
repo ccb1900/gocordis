@@ -50,6 +50,8 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
   const [contentMetadataText, setContentMetadataText] = useState("");
   const [sampleText, setSampleText] = useState("");
   const [trialReport, setTrialReport] = useState<any>(null);
+  const [focusId, setFocusId] = useState(() =>
+    new URLSearchParams(window.location.search).get("profileId") ?? "");
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -61,6 +63,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
   const open = useCallback((row?: ProfileRow) => {
     const value = row ? { ...row } : empty();
     setDraft(value);
+    setTrialReport(null);
     setMapping(Object.entries(value.mapping ?? {}).map(([target, source]) => `${target}=${source}`).join(","));
     setRequired((value.requiredFields ?? []).join(","));
     setMetadataText((value.metadataRules ?? []).map((rule) =>
@@ -139,6 +142,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
   const trialParse = useCallback(async () => {
     if (!draft) return;
     setError(null);
+    setTrialReport(null);
     try {
       const columnMap: Record<string, string> = {};
       for (const pair of columnMapText.split(/[,;]/)) {
@@ -147,8 +151,14 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
       }
       const rules = contentMetadataText.split(/\r?\n/).map((line) => line.split("|"))
         .filter((parts) => parts.length >= 2 && parts[0].trim() && parts[1].trim())
-        .map((parts) => ({ pattern: parts[0].trim(), key: parts[1].trim(),
-          required: parts[2]?.trim() !== "false" }));
+        .map((parts) => {
+          const pattern = parts[0].trim().replace(/\(\?P</g, "(?<");
+          try { new RegExp(pattern); }
+          catch (cause) {
+            throw new Error(`内容元数据规则正则无效：${cause instanceof Error ? cause.message : String(cause)}`);
+          }
+          return { pattern, key: parts[1].trim(), required: parts[2]?.trim() !== "false" };
+        });
       const requestId = typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID() : `trial-${Date.now()}`;
       await ctx.hubCommand("industrial/preview-file-profile", {
@@ -170,7 +180,15 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
         <Button type="primary" onClick={() => open()}>新建文件配置</Button>
       </Space>
       {error && <Alert type="error" showIcon message={error} />}
-      <Table rowKey="id" dataSource={items} pagination={false}
+      {focusId && (
+        <Space>
+          <Typography.Text type="secondary">来自采集配置：定位格式 {focusId}</Typography.Text>
+          <Button size="small" onClick={() => setFocusId("")}>显示全部格式</Button>
+        </Space>
+      )}
+      <Table rowKey="id"
+        dataSource={focusId ? items.filter((item) => item.id === focusId) : items}
+        pagination={false}
         columns={[
           { title: "名称", dataIndex: "name" },
           { title: "文件匹配", dataIndex: "fileNamePattern" },
@@ -226,13 +244,13 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
           {trialReport && (
             <div data-testid="profile-trial-result">
               <Typography.Text type="secondary">
-                解析 {trialReport.count} 行，告警 {trialReport.warnings}
+                前 20 行中解析 {trialReport.count} 行，告警 {trialReport.warnings}
               </Typography.Text>
               <Table rowKey="__index" size="small" pagination={false}
                 dataSource={(trialReport.records ?? []).map((row: any, index: number) =>
                   ({ ...row, __index: index }))}
-                columns={Object.keys(trialReport.records?.[0] ?? {})
-                  .filter((key) => key !== "__index")
+                columns={[...new Set((trialReport.records ?? []).flatMap((row: any) =>
+                  Object.keys(row)))].filter((key) => key !== "__index")
                   .map((key) => ({ title: key, dataIndex: key, key }))} />
             </div>
           )}

@@ -80,15 +80,22 @@ public sealed class ConfigDrivenFormatTests
             ContentMetadataRules: [new MetadataRule("content", "WO-(?<value>\\d+)", "work_order")]);
         var profile = Profile("log-profile", options);
 
-        await registry.RegisterAsync(profile);
-        var loaded = await registry.GetAsync(profile.Id);
+        try
+        {
+            await registry.RegisterAsync(profile);
+            var loaded = await registry.GetAsync(profile.Id);
 
-        Assert.NotNull(loaded);
-        Assert.Equal([".log"], loaded!.ReaderOptions!.Extensions);
-        Assert.Equal(2, loaded.ReaderOptions.SkipLines);
-        Assert.Equal("#", loaded.ReaderOptions.CommentPrefix);
-        Assert.Equal("Column1", loaded.ReaderOptions.ColumnMap!["record_id"]);
-        Assert.Equal("work_order", Assert.Single(loaded.ReaderOptions.ContentMetadataRules!).Key);
+            Assert.NotNull(loaded);
+            Assert.Equal([".log"], loaded!.ReaderOptions!.Extensions);
+            Assert.Equal(2, loaded.ReaderOptions.SkipLines);
+            Assert.Equal("#", loaded.ReaderOptions.CommentPrefix);
+            Assert.Equal("Column1", loaded.ReaderOptions.ColumnMap!["record_id"]);
+            Assert.Equal("work_order", Assert.Single(loaded.ReaderOptions.ContentMetadataRules!).Key);
+        }
+        finally
+        {
+            if (File.Exists(dbPath)) File.Delete(dbPath);
+        }
     }
 
     private static FileProfileDefinition Profile(string id, FileReaderOptions options) => new(

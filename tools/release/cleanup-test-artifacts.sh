@@ -16,7 +16,7 @@ remove_dirs() {
   local label="$1"; shift
   local count=0
   local find_args=("$@")
-  if [ "$ALL" -eq 0 ]; then find_args+=(-mtime +1); fi
+  if [ "$ALL" -eq 0 ]; then find_args+=(-mmin +1440); fi
   while IFS= read -r -d '' path; do
     rm -rf -- "$path"
     count=$((count + 1))
@@ -32,13 +32,13 @@ remove_dirs() {
 remove_dirs "test temp directories" "$TMP" -mindepth 1 -maxdepth 1 \
   \( -name 'industrial-*' -o -name 'gocordis-*' \)
 
-# Playwright writes failure screenshots/traces here. The directory itself is
-# gitignored and recreated on each run; old contents are diagnostics only.
+# Playwright failure screenshots/traces are retained diagnostics. Only --all
+# removes them; the automatic stale sweep never touches them.
 RESULTS="$ROOT/industrial/web/test-results"
-if [ -d "$RESULTS" ]; then
+if [ "$ALL" -eq 1 ] && [ -d "$RESULTS" ]; then
   count=0
   find_args=("$RESULTS" -mindepth 1 -maxdepth 1)
-  if [ "$ALL" -eq 0 ]; then find_args+=(-mtime +1); fi
+  if [ "$ALL" -eq 0 ]; then find_args+=(-mmin +1440); fi
   while IFS= read -r -d '' path; do
     rm -rf -- "$path"
     count=$((count + 1))

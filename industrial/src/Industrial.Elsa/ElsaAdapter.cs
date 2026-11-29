@@ -1903,8 +1903,9 @@ public sealed class IndustrialElsaComponent : Component
             .Select(group => group.OrderByDescending(item => item.Version).First())
             .Where(item => item.Definition.Trigger.Kind == "file")
             .ToArray();
-        var range = new SourceDateRange(
-            DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(1));
+        // A file trigger is a daily "collect yesterday" shortcut. Never let it
+        // process the still-open current business date; each workflow may have
+        // its own business timezone.
         foreach (var item in published)
         {
             var configured = item.Definition.Trigger.Config.TryGetValue("resourceId", out var value)
@@ -1914,8 +1915,26 @@ public sealed class IndustrialElsaComponent : Component
                 ? Environment.GetEnvironmentVariable("GOCORDIS_INDUSTRIAL_RESOURCE")
                 : configured;
             if (string.IsNullOrWhiteSpace(resourceId)) continue;
+            var zone = BusinessDatePlanner.ResolveBusinessZone(item.Definition.Trigger.Config);
+            var target = BusinessDatePlanner.LastCompletedBusinessDate(zone);
+            var targetInstant = target.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            var range = new SourceDateRange(targetInstant.AddDays(-1), targetInstant.AddDays(1));
+            var allowedDates = new HashSet<DateOnly> { target };
             var stateKey = $"{item.WorkflowId}|{resourceId}";
-            var files = await source.DiscoverAsync(resourceId!, range, null, null, ct);
+            var diagKey = $"{item.WorkflowId}:v{item.Version}";
+            IReadOnlyList<DiscoveredFile> files;
+            try
+            {
+                files = await source.DiscoverAsync(resourceId!, range, null, allowedDates, ct);
+            }
+            catch (Exception ex)
+            {
+                _lastScheduleError[diagKey] = ex.Message;
+                continue;
+            }
+            // Discovery recovered: clear any previous watch diagnostic even if
+            // this tick does not start a workflow (no new files / unchanged set).
+            _lastScheduleError.TryRemove(diagKey, out _);
             var identity = string.Join("|", files.Select(file => file.Identity.Key));
             if (identity.Length == 0)
             {
@@ -1923,14 +1942,27 @@ public sealed class IndustrialElsaComponent : Component
                 continue;
             }
             if (_fileWatchStates.TryGetValue(stateKey, out var seen) && seen == identity) continue;
-            _fileWatchStates[stateKey] = identity;
-            await RunWorkflowAsync(new JsonObject
+            try
             {
-                ["workflowId"] = item.WorkflowId,
-                ["version"] = item.Version,
-                ["resourceId"] = resourceId,
-            }, workflows, ledger, resources, vault, planner, source, reader, stage,
-                sinkFactories, sink, archive, ElsaDbPath, callerCt: ct);
+                await RunWorkflowAsync(new JsonObject
+                {
+                    ["workflowId"] = item.WorkflowId,
+                    ["version"] = item.Version,
+                    ["resourceId"] = resourceId,
+                }, workflows, ledger, resources, vault, planner, source, reader, stage,
+                    sinkFactories, sink, archive, ElsaDbPath, callerCt: ct);
+            }
+            catch (Exception ex)
+            {
+                _lastScheduleError[diagKey] = ex.Message;
+            }
+            finally
+            {
+                // One attempt per file identity. On failure the operator sees the
+                // diagnostic and can retry explicitly; the timer never storms.
+                _fileWatchStates[stateKey] = identity;
+            }
+            _lastScheduleError.TryRemove(diagKey, out _);
         }
     }
 

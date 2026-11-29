@@ -8,6 +8,8 @@ namespace Industrial.Core;
 /// No second execution or delivery mechanism is introduced.</summary>
 public sealed class FtpFileSource : IFileSource
 {
+    private static readonly TimeSpan DownloadQuietPeriod = TimeSpan.FromMilliseconds(200);
+
     private readonly IResourceRegistry _resources;
     private readonly ICredentialVault _vault;
     private readonly Func<IReadOnlyList<string>>? _extensions;
@@ -32,10 +34,10 @@ public sealed class FtpFileSource : IFileSource
         var resource = await _resources.GetAsync(resourceId, ct)
                        ?? throw new InvalidOperationException($"resource '{resourceId}' not found");
         var (user, password) = await ResourceConnection.CredentialsAsync(resource, _vault, ct);
-        var (client, remoteRoot, cacheRoot, extensions) = Connect(resource, user, password, profile, ct);
-        await client.Connect(ct);
+        var (client, remoteRoot, cacheRoot, extensions) = Connect(resource, user, password, profile);
         try
         {
+            await client.Connect(ct);
             var listing = await client.GetListing(remoteRoot, ct);
             var files = new List<DiscoveredFile>();
             foreach (var item in listing.Where(entry => entry.Type == FtpObjectType.File))
@@ -51,14 +53,23 @@ public sealed class FtpFileSource : IFileSource
                 if (profile is not null &&
                     !FileProfileDiscovery.MatchesPath(profile, item.FullName, remoteRoot)) continue;
 
-                var localName = $"{Path.GetFileNameWithoutExtension(item.Name)}-" +
-                                $"{item.Modified.ToUniversalTime().Ticks}-{item.Size}{extension}";
-                var localPath = Path.Combine(cacheRoot, localName);
-                if (!File.Exists(localPath))
+                var localPath = CachePath(cacheRoot, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
+                var partial = localPath + ".partial-" + Guid.NewGuid().ToString("N");
+                try
                 {
-                    await client.DownloadFile(localPath, item.FullName,
+                    // Always re-download: a remote file replaced with the same
+                    // name/mtime/size must not reuse stale cached bytes.
+                    await client.DownloadFile(partial, item.FullName,
                         FtpLocalExists.Overwrite, FtpVerify.None, null, ct);
+                    if (!await FileStability.IsStableAsync(partial, DownloadQuietPeriod, ct)) continue;
+                    File.Move(partial, localPath, overwrite: true);
                 }
+                finally
+                {
+                    if (File.Exists(partial)) File.Delete(partial);
+                }
+
                 var identity = FileIdentityFactory.Create(localPath, cacheRoot, resource.Id, sourceDate);
                 identity = identity with
                 {
@@ -73,7 +84,14 @@ public sealed class FtpFileSource : IFileSource
         }
         finally
         {
-            if (client.IsConnected) await client.Disconnect(ct);
+            try
+            {
+                if (client.IsConnected) await client.Disconnect(ct);
+            }
+            finally
+            {
+                await client.DisposeAsync();
+            }
         }
     }
 
@@ -87,51 +105,80 @@ public sealed class FtpFileSource : IFileSource
         try
         {
             var (user, password) = await ResourceConnection.CredentialsAsync(resource, vault, ct);
-            var (client, _, _, _) = Connect(resource, user, password, null, ct);
-            await client.Connect(ct);
+            var (client, _, _, _) = Connect(resource, user, password, null);
             try
             {
+                await client.Connect(ct);
                 return client.IsConnected
                     ? new ResourceTestResult(true, "FTP 连接成功")
                     : new ResourceTestResult(false, "FTP 连接未建立");
             }
             finally
             {
-                if (client.IsConnected) await client.Disconnect(ct);
+                try
+                {
+                    if (client.IsConnected) await client.Disconnect(ct);
+                }
+                finally
+                {
+                    await client.DisposeAsync();
+                }
             }
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            return new ResourceTestResult(false, ex.Message);
+            // Driver messages can contain host/user details; keep the user-facing
+            // result classified like every other resource test.
+            return new ResourceTestResult(false, $"FTP 连接失败：{ex.GetType().Name}");
         }
     }
 
     private static (AsyncFtpClient Client, string RemoteRoot, string CacheRoot,
         IReadOnlyList<string> Extensions) Connect(
             ResourceDefinition resource, string user, string password,
-            FileProfileDefinition? profile, CancellationToken ct)
+            FileProfileDefinition? profile)
     {
         var host = ResourceConnection.Require(resource, "host", "server");
-        var portRaw = ResourceConnection.Value(resource, "port");
-        var port = int.TryParse(portRaw, out var parsedPort) ? parsedPort : 21;
+        var encryption = ResourceConnection.Value(resource, "encryption") ?? "explicit";
+        var defaultPort = encryption.Equals("implicit", StringComparison.OrdinalIgnoreCase) ? 990 : 21;
+        var port = int.TryParse(ResourceConnection.Value(resource, "port"), out var parsed)
+            ? parsed
+            : defaultPort;
         var remoteRoot = ResourceConnection.Value(resource, "root", "directory") ?? "/";
         var cacheRoot = ResourceConnection.Value(resource, "cacheRoot") ??
                         Path.Combine(Path.GetTempPath(), "gocordis-ftp", resource.Id);
         Directory.CreateDirectory(cacheRoot);
+
+        var mode = encryption.ToLowerInvariant() switch
+        {
+            "none" => FtpEncryptionMode.None,
+            "implicit" => FtpEncryptionMode.Implicit,
+            _ => FtpEncryptionMode.Explicit,
+        };
+        var allowInvalid = string.Equals(
+            ResourceConnection.Value(resource, "allowInvalidCertificate"),
+            "true", StringComparison.OrdinalIgnoreCase);
         var client = new AsyncFtpClient(host, user, password, port)
         {
             Config = new FtpConfig
             {
-                EncryptionMode = string.Equals(
-                    ResourceConnection.Value(resource, "encryption"), "explicit",
-                    StringComparison.OrdinalIgnoreCase)
-                    ? FtpEncryptionMode.Explicit
-                    : FtpEncryptionMode.None,
-                ValidateAnyCertificate = true,
+                EncryptionMode = mode,
+                ValidateAnyCertificate = allowInvalid,
             },
         };
-        var extensions = FileProfileDiscovery.ExtensionsFor(profile, null);
-        return (client, remoteRoot, cacheRoot, extensions);
+        return (client, remoteRoot, cacheRoot, FileProfileDiscovery.ExtensionsFor(profile, null));
+    }
+
+    private static string CachePath(string cacheRoot, string relative)
+    {
+        var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Select(segment => segment.Replace('\\', '_').Replace(':', '_'))
+            .Where(segment => segment.Length > 0 && segment is not ("." or ".."))
+            .ToArray();
+        return segments.Length == 0
+            ? Path.Combine(cacheRoot, "file")
+            : Path.Combine(new[] { cacheRoot }.Concat(segments).ToArray());
     }
 
     private static bool Included(

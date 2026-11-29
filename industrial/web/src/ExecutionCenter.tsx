@@ -19,6 +19,8 @@ const statusColor = (status: string) => status === "Succeeded" || status === "Co
 export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ctx: Context }) {
   const [runs, setRuns] = useState<ExecutionRunRow[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveryRow[]>([]);
+  const [workflowFilter, setWorkflowFilter] = useState(() =>
+    new URLSearchParams(window.location.search).get("workflowId") ?? "");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,9 +59,17 @@ export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ct
       <Typography.Title level={4} style={{ margin: 0 }}>执行记录</Typography.Title>
       {error && <Alert type="error" showIcon message={error} />}
       {notice && <Alert type="success" showIcon message={notice} />}
+      {workflowFilter && (
+        <Space>
+          <Typography.Text type="secondary">来自采集配置：仅显示工作流 {workflowFilter} 的运行</Typography.Text>
+          <Button size="small" onClick={() => setWorkflowFilter("")}>显示全部运行</Button>
+        </Space>
+      )}
       <Table
         rowKey="id"
-        dataSource={runs}
+        dataSource={workflowFilter
+          ? runs.filter((run) => run.workflowId === workflowFilter)
+          : runs}
         pagination={false}
         title={() => "采集运行"}
         columns={[

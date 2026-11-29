@@ -75,6 +75,7 @@ bash tools/release/test-report.sh artifacts/test-report
 - Observation replay can terminate with `SequenceTooOldException`; identity is process-local except for catalog-backed cross-backend keys.
 - The theorem matrices are executable scenario evidence, not mathematical proofs; C38 remains the single accepted paper difference.
 - Industrial UI still has deferred items listed in `docs/ui-interaction-audit.md`; do not treat them as implemented.
+- `seedResource=true` remains a dev/test fixture that writes a default resource during capability activation; production config must leave it false/unset. It is not used by the packaged product path or field deployment, but it is still a configuration-contract deviation rather than a Cordis product capability.
 
 ## Current gate
 

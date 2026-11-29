@@ -36,10 +36,12 @@ trap 'kill -9 "$HOST_PID" 2>/dev/null || true' EXIT
 # both the query and command registrations are live (unlike the execution query,
 # which legitimately returns null/404 until the first run).
 for _ in $(seq 1 30); do
-  if curl -fsS "$URL/api/query/industrial/recovery" >/dev/null 2>&1; then break; fi
+  if curl -fsS "$URL/api/query/industrial/recovery" >/dev/null 2>&1 &&
+     curl -fsS "$URL/api/ui/client-modules" | grep -q 'industrial-designer'; then break; fi
   sleep 1
 done
-if ! curl -fsS "$URL/api/query/industrial/recovery" >/dev/null 2>&1; then
+if ! curl -fsS "$URL/api/query/industrial/recovery" >/dev/null 2>&1 ||
+   ! curl -fsS "$URL/api/ui/client-modules" | grep -q 'industrial-designer'; then
   echo "==> packaged host diagnostics"
   curl -s "$URL/api/query/devtools/diagnostics" || true
   cat "$OUT/host.log"
@@ -48,8 +50,12 @@ fi
 
 # The product path must prove the client module comes from the installed
 # industrial.ui package, not from a host-side directory or pre-registration.
-curl -fsS "$URL/api/ui/client-modules" | grep -q 'industrial-designer'
-curl -fsS "$URL/client-modules/industrial-designer/module.js" >/dev/null
+MODULE_URL=$(curl -fsS "$URL/api/ui/client-modules" | python3 -I -c '
+import json, sys
+modules = json.load(sys.stdin)["data"]["modules"]
+print(next(module["url"] for module in modules if module["name"] == "industrial-designer"))
+')
+curl -fsS "$URL$MODULE_URL" >/dev/null
 
 NODES=$(curl -fsS "$URL/api/query/industrial/nodes")
 MACHINES=$(curl -fsS "$URL/api/query/industrial/machines")

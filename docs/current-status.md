@@ -3,7 +3,7 @@
 This is the **only** place for current branch, entry commands, verified counts and known gaps. `README.md` is the front door. Everything under `docs/migration/` is archive except `existence-audit.md` and `completeness-ledger.md`; never read old SHAs or counts from the archive as current state.
 
 - **Branch**: `dotnet` (tracks `origin/dotnet`).
-- **Code / evidence**: latest product code commit `f1bd44f8154fd2605fd758c7f9243040413e9b8a`; external evidence is bound to that commit. A later evidence-binding HEAD does not change product code.
+- **Code / evidence**: latest product code commit `06b2ed52ec75f9c43ff29e7c1e325324e20fd9ca`; the local full report runs at that commit. Real SQL Server, MySQL, Windows UNC, browser UNC and multi-target recovery evidence remains bound to `f1bd44f8154fd2605fd758c7f9243040413e9b8a` and has not been re-run for the later UI-only commits; those strict acceptance rows stay non-passed until new external evidence is produced.
 - **Rules / manuals**: `AGENTS.md`, `docs/guide/csharp-developer-manual.md`, `docs/guide/user-manual.md`.
 
 ## Product entry
@@ -56,7 +56,8 @@ bash tools/release/test-report.sh artifacts/test-report
 ## Industrial collector (current)
 
 - Product objects: `Workflow`, `FileProfile`, `CollectionBinding`, Ledger, StageOutputStore. `CollectionBinding` is the relation entity for machine × file profile × workflow version; it carries its own resources, trigger and parameters.
-- Explicit machine-profile combinations are first-class (`preview-combinations` / `create-combinations`); Cartesian bulk generation, exclusions and CSV import remain compatibility paths.
+- Explicit machine-profile combinations are first-class (`preview-combinations` / `create-combinations`) with row/column batch selection, itemized source-aware preview and create confirmation; Cartesian bulk generation, exclusions and CSV import remain compatibility paths.
+- Source resolution uses `Resource.MachineId` first and `sourceResourcePattern` as fallback. Execution/file/binding lists use bounded named page variants; projections carry exact `runId`/`collectionId`/`collectionFileId` for diagnosis.
 - Sources: local, UNC/SMB with a workflow-scoped session, FTP/FTPS, and `file` trigger for single-file polling. SFTP is not implemented.
 - Formats: header/no-header, CSV-shaped `.log`/`.txt` via `reader.csv`, content metadata rules, trial parsing from pasted samples.
 - Business date: local yesterday; automatic bounded catch-up, manual chunked history; `Maintenance` is terminal, `NoData` is re-probed for 30 days then terminal; binding UI can mark maintenance and reopen dates.
@@ -72,7 +73,7 @@ bash tools/release/test-report.sh artifacts/test-report
 
 ## Current gate
 
-`bash tools/release/test-report.sh artifacts/test-report` at `f1bd44f8`: **1114 passed / 7 skipped / 0 failed suites / 0 not-executed suites**. Real SQL Server, MySQL, Windows UNC, browser UNC and multi-target recovery evidence are bound to that commit. The only intentionally non-passed acceptance row is “Windows UNC/SMB execution on this macOS host”; Windows runner evidence is the acceptance proof.
+`bash tools/release/test-report.sh artifacts/test-report` at `06b2ed52`: **1115 passed / 7 skipped / 0 failed suites / 0 not-executed suites**. All local suites are green. External evidence is still bound to `f1bd44f8`; SQL Server/MySQL/Windows UNC/browser UNC/multi-target acceptance rows therefore remain non-passed at the new commit. They must be re-run and rebound before claiming the strict full gate is green; do not rewrite their SHAs by hand.
 
 ## Doc layers
 

@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-29T06:16:04.030506+00:00",
+  "generatedAt": "2026-11-29T07:32:08.013023+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "f1bd44f8154fd2605fd758c7f9243040413e9b8a",
+  "commit": "06b2ed52ec75f9c43ff29e7c1e325324e20fd9ca",
   "statusVocabulary": [
     "passed",
     "skipped",
@@ -69,7 +69,7 @@
       "exitCode": 0,
       "executionStatus": "passed",
       "countStatus": "parsed",
-      "passed": 231,
+      "passed": 232,
       "skipped": 0,
       "log": "industrial-dotnet.log"
     },
@@ -156,7 +156,7 @@
     }
   ],
   "totals": {
-    "passed": 1114,
+    "passed": 1115,
     "skipped": 7,
     "failedSuites": [],
     "unparsedSuites": [],
@@ -164,7 +164,7 @@
   },
   "environmentBlockers": [],
   "windowsUnc": {
-    "status": "passed",
+    "status": "not-executed",
     "runner": "windows-latest",
     "workflow": "windows-unc",
     "job": "unc-integration",
@@ -179,10 +179,10 @@
     "command": "pwsh ./industrial/e2e-windows-unc.ps1",
     "share": "ephemeral real SMB share provisioned on the Windows runner by industrial/e2e-windows-unc.ps1",
     "note": "Real Windows SMB client/server through UncConnectionLease; no mock or fake native seam was used.",
-    "bound": true
+    "bound": false
   },
   "sqlServer": {
-    "status": "passed",
+    "status": "not-executed",
     "runner": "ubuntu-latest",
     "workflow": "database-evidence",
     "job": "SQL Server real-server integration",
@@ -196,10 +196,10 @@
     "test": "Industrial.Database.Tests.SqlServerSinkTests.SqlServerSinkIsIdempotentAgainstARealServer",
     "command": "GOCORDIS_SQLSERVER_CONNECTION=<real SQL Server 2019 service> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~SqlServerSink",
     "note": "Real SQL Server 2019 service container; write count and replay idempotency through SqlServerRecordSink and Microsoft.Data.SqlClient.",
-    "bound": true
+    "bound": false
   },
   "mySql": {
-    "status": "passed",
+    "status": "not-executed",
     "runner": "ubuntu-latest",
     "workflow": "database-evidence",
     "job": "MySQL real-server integration",
@@ -213,10 +213,10 @@
     "test": "Industrial.Database.Tests.MySqlSinkTests.MySqlSinkIsIdempotentAgainstARealServer",
     "command": "GOCORDIS_MYSQL_CONNECTION=<real MySQL 8 service> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~MySqlSink",
     "note": "MySQL 8.0 service container; writes and re-plays through MySqlRecordSink and verifies rows with MySqlConnector. No SQLite substitution.",
-    "bound": true
+    "bound": false
   },
   "windowsUncBrowser": {
-    "status": "passed",
+    "status": "not-executed",
     "runner": "windows-latest",
     "workflow": "windows-unc-browser",
     "job": "unc-browser",
@@ -230,10 +230,10 @@
     "test": "blank environment: UI creates UNC machine, credential and resource, reads a file and rotates the credential; no pre-existing SMB mapping",
     "command": "pwsh ./industrial/e2e-unc-browser.ps1",
     "note": "Real SMB share with two local accounts, blank packaged host, real Chromium. UI creates machine/credential/UNC resource, tests connection, reads a real file, proves rotation reaches the SMB session (wrong password fails, correct second identity succeeds) and proves a referenced resource cannot be deleted.",
-    "bound": true
+    "bound": false
   },
   "multiTargetRecovery": {
-    "status": "passed",
+    "status": "not-executed",
     "runner": "ubuntu-latest",
     "workflow": "database-evidence",
     "job": "SQL Server + MySQL partial-failure recovery E2E",
@@ -247,7 +247,7 @@
     "test": "Industrial.Tests.CrashRecoveryTests.MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase",
     "command": "GOCORDIS_SQLSERVER_CONNECTION=<real SQL Server 2019 service> GOCORDIS_MYSQL_CONNECTION=<real MySQL 8 service> dotnet test industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase",
     "note": "Full Elsa chain Source -> Reader -> Mapping -> Stage -> real SQL Server + real MySQL + Archive. MySQL is intentionally unreachable; SQL Server and Archive succeed with one attempt each, then only MySQL is repaired and retried. Ledger attempt counts and real target rows are asserted. The MySQL sink honors the configured table name.",
-    "bound": true
+    "bound": false
   },
   "acceptance": [
     {
@@ -264,6 +264,11 @@
       "requirement": "browser user stories: create workflow, configure/test resource, manage credential, read execution center and retry action",
       "status": "passed",
       "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"
+    },
+    {
+      "requirement": "bounded execution/file query paging with exact run/file chain ids",
+      "status": "passed",
+      "evidence": "industrial-dotnet.log; IndustrialQueryPaginationTests.PagedQueriesTruncateResultsWithoutChangingUnderlyingData; industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"
     },
     {
       "requirement": "schedule trigger configuration and automatic cron run",
@@ -287,7 +292,7 @@
     },
     {
       "requirement": "Per-backend credential parsing and authentication: SQLite/UNC/PostgreSQL/MySQL/SQL Server",
-      "status": "passed",
+      "status": "failed",
       "evidence": "CredentialBackendTests; PostgreSqlSinkTests.PostgreSqlSinkIsIdempotentAgainstARealServer; SqlServerSinkTests; MySqlSinkTests; WindowsUncIntegrationTests; artifacts/windows-unc-result.json; artifacts/sqlserver-result.json; artifacts/mysql-result.json"
     },
     {
@@ -302,8 +307,8 @@
     },
     {
       "requirement": "Windows runner browser E2E: blank environment, UI-created UNC machine/credential/resource, real file read, rotation uses new credential, referenced resource deletion refused",
-      "status": "passed",
-      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46230908540",
+      "status": "not-executed",
+      "passingResult": null,
       "evidence": "artifacts/windows-unc-browser-result.json; https://github.com/ccb1900/gocordis/actions/runs/46230908540; industrial/e2e-unc-browser.ps1; industrial/web/e2e/unc-browser-e2e.spec.ts; ResourceReferenceGuardTests"
     },
     {
@@ -342,9 +347,9 @@
       "evidence": "industrial-dotnet.log; FileProfileRuntimeTests.FileProfileDrivesPatternParsingMappingAndValidation; WorkflowBinding.ApplyFileProfile"
     },
     {
-      "requirement": "business-date ledger: bounded catch-up, known-failure/hole retry, no-data re-probe and succeeded-date finality",
+      "requirement": "business-date ledger: bounded catch-up, known-failure/hole retry, auditable NoData/maintenance and succeeded-date finality",
       "status": "passed",
-      "evidence": "industrial-dotnet.log; BusinessDateLedgerTests.BusinessTimezoneBoundaryUsesLocalYesterdayAndValidatesOverrides=passed; BusinessDateLedgerTests.AutomaticBindingRunNeverCollectsTheOpenBusinessDate=passed; BusinessDateLedgerTests.ManualHistoryRangeRunsInResumableChunksAcrossLongOutages=passed; BusinessDateLedgerTests.LongHistoryRangeResumesAcrossRestartWithoutDuplicateDeliveries=passed"
+      "evidence": "industrial-dotnet.log; BusinessDateLedgerTests.BusinessTimezoneBoundaryUsesLocalYesterdayAndValidatesOverrides=passed; BusinessDateLedgerTests.AutomaticBindingRunNeverCollectsTheOpenBusinessDate=passed; BusinessDateLedgerTests.PlannerUsesHolesKnownFailuresAndBoundedCatchUp=passed; BusinessDateLedgerTests.MaintenanceDateIsAuditableAndCanBeReopened=passed; BusinessDateLedgerTests.PlannerReprobesNoDataButNotMaintenance=passed; BusinessDateLedgerTests.CompletedNoDataRemainsAuditableAndIsReprobed=passed; BusinessDateLedgerTests.NoDataOutsideLateWindowIsTerminal=passed"
     },
     {
       "requirement": "file-level idempotency and failure ledger: per-file/per-target claims, failure classification and retry rollup",
@@ -452,9 +457,9 @@
       "evidence": "industrial-dotnet.log; ResourceReferenceGuardTests.MachineReferencedByBindingCannotBeDeleted"
     },
     {
-      "requirement": "Binding console uses one control per field and server-side preview before create",
+      "requirement": "Binding console uses one control per field, row/column batch selection, itemized server preview and create confirmation",
       "status": "passed",
-      "evidence": "industrial-browser-e2e.log; BindingConsole preview-bindings before create"
+      "evidence": "industrial-browser-e2e.log; BindingConsole relation matrix and preview confirmation"
     },
     {
       "requirement": "Keyboard paste preserves full node configuration and config package supports file download/upload",
@@ -527,6 +532,11 @@
       "evidence": "external windows-latest runner row below is the acceptance evidence; local suite records an explicit skip"
     },
     {
+      "requirement": "UI interaction audit: non-Cartesian relation matrix, itemized source-aware preview with create confirmation, group filter, copy-relations and production-reader trial parsing",
+      "status": "passed",
+      "evidence": "industrial-browser-e2e.log; e2e/ux-audit.spec.ts::relation matrix expresses non-Cartesian bindings through the UI=passed; e2e/ux-audit.spec.ts::file profile trial run parses a real sample with the production reader=passed; e2e/ux-audit.spec.ts::FTP resource form configures encryption and a safe default port=passed; e2e/ux-audit.spec.ts::a single binding can be edited without changing its neighbours=passed; e2e/designer-selection.spec.ts::designer supports real multi-selection, group edit and diagram JSON round-trip=passed"
+    },
+    {
       "requirement": "real packaged-plugin E2E",
       "status": "passed",
       "evidence": "industrial-packaged-e2e.log"
@@ -538,24 +548,24 @@
     },
     {
       "requirement": "SQL Server real-server integration",
-      "status": "passed",
-      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46230908609",
+      "status": "not-executed",
+      "passingResult": null,
       "evidence": "artifacts/sqlserver-result.json; https://github.com/ccb1900/gocordis/actions/runs/46230908609",
       "runner": "ubuntu-latest",
       "script": ".github/workflows/database-evidence.yml"
     },
     {
       "requirement": "MySQL real-server integration",
-      "status": "passed",
-      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46230908609",
+      "status": "not-executed",
+      "passingResult": null,
       "evidence": "artifacts/mysql-result.json; https://github.com/ccb1900/gocordis/actions/runs/46230908609",
       "runner": "ubuntu-latest",
       "script": ".github/workflows/database-evidence.yml"
     },
     {
       "requirement": "Windows UNC/SMB integration",
-      "status": "passed",
-      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46230908521",
+      "status": "not-executed",
+      "passingResult": null,
       "evidence": "artifacts/windows-unc-result.json; https://github.com/ccb1900/gocordis/actions/runs/46230908521",
       "runner": "windows-latest",
       "script": "industrial/e2e-windows-unc.ps1"
@@ -573,12 +583,12 @@
     {
       "requirement": "concurrent claims, lease renewal and staged-file identity guard",
       "status": "passed",
-      "evidence": "industrial-dotnet.log; DeliveryHeartbeatTests.HeartbeatRenewsOnIntervalAndCompletesSlowOperation=passed; DeliveryHeartbeatTests.FailedRenewalCancelsTheOperationAndSurfacesTheLoss=passed; DeliveryHeartbeatTests.SlowSinkDeliveryKeepsItsLeaseValidAndCompletes=passed; DeliveryHeartbeatTests.FailedRenewalAbortsTheSlowSinkAndLeavesTheClaimFenced=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatRenewsAndCompletesSlowWork=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatActuallyExtendsLedgerLease=passed; ImmutableDataConsistencyTests.HeartbeatWillNotStartAlreadyLostExecutionLease=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatLossCancelsSlowWorkAndSurfacesFailure=passed; DeliveryHeartbeatTests.HeartbeatRenewsOnIntervalAndCompletesSlowOperation=passed; DeliveryHeartbeatTests.FailedRenewalCancelsTheOperationAndSurfacesTheLoss=passed; DeliveryLeaseTests.LeaseRenewalExtendsOnlyTheCurrentClaim=passed; DeliveryLeaseTests.ConcurrentClaimsProduceExactlyOneValidToken=passed"
+      "evidence": "industrial-dotnet.log; DeliveryHeartbeatTests.HeartbeatRenewsOnIntervalAndCompletesSlowOperation=passed; DeliveryHeartbeatTests.FailedRenewalCancelsTheOperationAndSurfacesTheLoss=passed; DeliveryHeartbeatTests.SlowSinkDeliveryKeepsItsLeaseValidAndCompletes=passed; DeliveryHeartbeatTests.FailedRenewalAbortsTheSlowSinkAndLeavesTheClaimFenced=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatRenewsAndCompletesSlowWork=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatActuallyExtendsLedgerLease=passed; ImmutableDataConsistencyTests.HeartbeatWillNotStartAlreadyLostExecutionLease=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatLossCancelsSlowWorkAndSurfacesFailure=passed; DeliveryLeaseTests.LeaseRenewalExtendsOnlyTheCurrentClaim=passed; DeliveryLeaseTests.ConcurrentClaimsProduceExactlyOneValidToken=passed"
     },
     {
       "requirement": "ledger claim/lease/retry state machine",
       "status": "passed",
-      "evidence": "industrial-dotnet.log; DeliveryHeartbeatTests.HeartbeatRenewsOnIntervalAndCompletesSlowOperation=passed; DeliveryHeartbeatTests.FailedRenewalCancelsTheOperationAndSurfacesTheLoss=passed; DeliveryHeartbeatTests.SlowSinkDeliveryKeepsItsLeaseValidAndCompletes=passed; DeliveryHeartbeatTests.FailedRenewalAbortsTheSlowSinkAndLeavesTheClaimFenced=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatRenewsAndCompletesSlowWork=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatActuallyExtendsLedgerLease=passed; ImmutableDataConsistencyTests.HeartbeatWillNotStartAlreadyLostExecutionLease=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatLossCancelsSlowWorkAndSurfacesFailure=passed; DeliveryHeartbeatTests.HeartbeatRenewsOnIntervalAndCompletesSlowOperation=passed; DeliveryHeartbeatTests.FailedRenewalCancelsTheOperationAndSurfacesTheLoss=passed; DeliveryLeaseTests.LeaseRenewalExtendsOnlyTheCurrentClaim=passed; DeliveryLeaseTests.ConcurrentClaimsProduceExactlyOneValidToken=passed"
+      "evidence": "industrial-dotnet.log; DeliveryHeartbeatTests.HeartbeatRenewsOnIntervalAndCompletesSlowOperation=passed; DeliveryHeartbeatTests.FailedRenewalCancelsTheOperationAndSurfacesTheLoss=passed; DeliveryHeartbeatTests.SlowSinkDeliveryKeepsItsLeaseValidAndCompletes=passed; DeliveryHeartbeatTests.FailedRenewalAbortsTheSlowSinkAndLeavesTheClaimFenced=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatRenewsAndCompletesSlowWork=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatActuallyExtendsLedgerLease=passed; ImmutableDataConsistencyTests.HeartbeatWillNotStartAlreadyLostExecutionLease=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatLossCancelsSlowWorkAndSurfacesFailure=passed; DeliveryLeaseTests.LeaseRenewalExtendsOnlyTheCurrentClaim=passed; DeliveryLeaseTests.ConcurrentClaimsProduceExactlyOneValidToken=passed"
     },
     {
       "requirement": "stage output resume and EF migrations",
@@ -587,9 +597,9 @@
     },
     {
       "requirement": "multi-target partial failure retries only the failed target and preserves successful targets",
-      "status": "passed",
-      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46230908609",
-      "evidence": "industrial-dotnet.log; CrashRecoveryTests.TwoTargetMidWriteCrashResumesAndRetriesOnlyTheIncompleteTarget=passed; CrashRecoveryTests.DeliveryRetryReusesPublishedMappingAndValidation=passed; LedgerCorrectnessTests.RetryCanTargetOneFailedDelivery=passed; LedgerCorrectnessTests.SuccessfulRetryRollsUpFileStatus=passed; CollectionPipelineTests.ArchiveFailureIsRetriedWithoutRepeatingDatabaseDelivery=passed; multi-target-real-E2E=passed (https://github.com/ccb1900/gocordis/actions/runs/46230908609)"
+      "status": "failed",
+      "passingResult": null,
+      "evidence": "industrial-dotnet.log; CrashRecoveryTests.TwoTargetMidWriteCrashResumesAndRetriesOnlyTheIncompleteTarget=passed; CrashRecoveryTests.DeliveryRetryReusesPublishedMappingAndValidation=passed; LedgerCorrectnessTests.RetryCanTargetOneFailedDelivery=passed; LedgerCorrectnessTests.SuccessfulRetryRollsUpFileStatus=passed; CollectionPipelineTests.ArchiveFailureIsRetriedWithoutRepeatingDatabaseDelivery=passed; multi-target-real-E2E=MISSING (https://github.com/ccb1900/gocordis/actions/runs/46230908609)"
     },
     {
       "requirement": "stage cleanup cannot bypass the unified cleanup lease; preflight and delivery share one immutable file handle; crash orphans are reclaimed",
@@ -603,8 +613,8 @@
     },
     {
       "requirement": "unified test report",
-      "status": "passed",
-      "evidence": "tools/release/test-report.sh"
+      "status": "failed",
+      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1115, \"skipped\": 7, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
     },
     {
       "requirement": "run path unification: legacy run-collection command is removed; collections run only through Elsa and the shared ledger",

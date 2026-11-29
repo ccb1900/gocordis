@@ -50,6 +50,14 @@ public sealed class IndustrialQueryPaginationTests
                     FileIdentityFactory.Create(path, root, "source-1"), path,
                     DateTimeOffset.UtcNow, "source-1"));
             }
+            var discovered = await ledger.ListAllFilesAsync();
+            for (var i = 0; i < discovered.Count; i++)
+            {
+                await ledger.StartDeliveryAsync(discovered[i].Id, $"target-a-{i}",
+                    $"key-a-{discovered[i].Id}", runId: runs[1].Id);
+                await ledger.StartDeliveryAsync(discovered[i].Id, $"target-b-{i}",
+                    $"key-b-{discovered[i].Id}", runId: runs[2].Id);
+            }
             for (var i = 0; i < 4; i++)
             {
                 await bindings.RegisterAsync(new CollectionBindingDefinition(
@@ -59,7 +67,9 @@ public sealed class IndustrialQueryPaginationTests
                     true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
             }
 
-            var fullRuns = Assert.IsType<JsonObject>(api.Query("industrial/execution-center"))["runs"]!.AsArray();
+            var fullCenter = Assert.IsType<JsonObject>(api.Query("industrial/execution-center"));
+            var fullRuns = fullCenter["runs"]!.AsArray();
+            var fullDeliveries = fullCenter["deliveries"]!.AsArray();
             var fullFiles = Assert.IsType<JsonArray>(api.Query("industrial/file-details"));
             var fullBindings = Assert.IsType<JsonArray>(api.Query("industrial/bindings"));
             Assert.Equal(5, fullRuns.Count);
@@ -75,6 +85,35 @@ public sealed class IndustrialQueryPaginationTests
             Assert.Equal(2, Assert.IsType<JsonArray>(api.Query("industrial/file-details/page/0")).Count);
             Assert.Single(Assert.IsType<JsonArray>(api.Query("industrial/file-details/page/1")));
             Assert.Equal(2, Assert.IsType<JsonArray>(api.Query("industrial/bindings/page/0")).Count);
+
+            // Database windows contain exactly the same ids as the default
+            // query's window, and each delivery keeps its discovery run id.
+            Assert.Equal(Ids(fullRuns).Take(2), Ids(RunsOnPage(api, "industrial/execution-center", 0)));
+            Assert.Equal(Ids(fullRuns).Skip(2).Take(2), Ids(RunsOnPage(api, "industrial/execution-center", 1)));
+            var fullRunIds = discovered.ToDictionary(file => file.Id, file => file.CollectionId,
+                StringComparer.Ordinal);
+            for (var page = 0; page < 4; page++)
+            {
+                var rows = Assert.IsType<JsonObject>(api.Query($"industrial/execution-center/page/{page}"))
+                    ["deliveries"]!.AsArray();
+                Assert.Equal(Ids(fullDeliveries).Skip(page * 2).Take(2), Ids(rows));
+                foreach (var row in rows)
+                {
+                    var fileId = row!["collectionFileId"]!.GetValue<string>();
+                    Assert.Equal(fullRunIds[fileId], row["runId"]!.GetValue<string>());
+                }
+            }
+            var pageZeroFiles = Assert.IsType<JsonArray>(api.Query("industrial/file-details/page/0"));
+            Assert.Equal(Ids(fullFiles).Take(2), Ids(pageZeroFiles));
+            foreach (var row in pageZeroFiles)
+            {
+                var fileId = row!["id"]!.GetValue<string>();
+                var deliveries = row["deliveries"]!.AsArray();
+                Assert.Equal(2, deliveries.Count);
+                Assert.Equal(fullRunIds[fileId], row["runId"]!.GetValue<string>());
+                Assert.All(deliveries, delivery =>
+                    Assert.Equal(fullRunIds[fileId], delivery!["runId"]!.GetValue<string>()));
+            }
             Assert.Equal(2, Assert.IsType<JsonArray>(api.Query("industrial/bindings/page/1")).Count);
 
             // Paging is read-only: the default query and the ledger still see
@@ -99,6 +138,9 @@ public sealed class IndustrialQueryPaginationTests
             try { Directory.Delete(root, true); } catch (IOException) { }
         }
     }
+
+    private static IEnumerable<string> Ids(JsonArray rows) =>
+        rows.Select(row => row!["id"]!.GetValue<string>()).ToArray();
 
     private static JsonArray RunsOnPage(ApiGateway api, string query, int page) =>
         Assert.IsType<JsonObject>(api.Query($"{query}/page/{page}"))["runs"]!.AsArray();

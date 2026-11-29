@@ -319,52 +319,81 @@ public sealed class IndustrialUiComponent : Component
         JsonNode? ExecutionCenter(int? limit = null, int? offset = null)
         {
             var (skip, take) = PageWindow(limit, offset);
-            var runByFile = ledger.ListAllFilesAsync().GetAwaiter().GetResult()
-                .ToDictionary(file => file.Id, file => file.CollectionId, StringComparer.Ordinal);
+            IReadOnlyList<CollectionRun> runs;
+            IReadOnlyList<(FileDelivery Delivery, string RunId)> rows;
+            if (limit is null)
+            {
+                runs = ledger.ListRunsAsync().GetAwaiter().GetResult()
+                    .Skip(skip).Take(take).ToArray();
+                var runByFile = ledger.ListAllFilesAsync().GetAwaiter().GetResult()
+                    .ToDictionary(file => file.Id, file => file.CollectionId, StringComparer.Ordinal);
+                rows = ledger.ListAllDeliveriesAsync().GetAwaiter().GetResult()
+                    .Skip(skip).Take(take)
+                    .Select(delivery => (delivery,
+                        runByFile.GetValueOrDefault(delivery.CollectionFileId, string.Empty)))
+                    .ToArray();
+            }
+            else
+            {
+                // Page variants push limit/offset into the ledger queries and
+                // resolve run identity with one bounded secondary lookup.
+                runs = ledger.ListRunsPageAsync(skip, take).GetAwaiter().GetResult();
+                rows = ledger.ListDeliveriesPageAsync(skip, take).GetAwaiter().GetResult()
+                    .Select(page => (page.Delivery, page.RunId)).ToArray();
+            }
             return new JsonObject
             {
-                ["runs"] = new JsonArray(ledger.ListRunsAsync().GetAwaiter().GetResult()
-                    .Skip(skip).Take(take)
-                    .Select(run => (JsonNode?)new JsonObject
-                    {
-                        ["id"] = run.Id,
-                        ["runId"] = run.Id,
-                        ["collectionId"] = run.Id,
-                        ["workflowId"] = run.WorkflowId,
-                        ["status"] = run.Status,
-                        ["startedAt"] = run.StartedAt.ToString("O"),
-                        ["finishedAt"] = run.FinishedAt?.ToString("O"),
-                        ["error"] = run.Error is null ? null : JsonValue.Create(run.Error),
-                    }).ToArray()),
-                ["deliveries"] = new JsonArray(ledger.ListAllDeliveriesAsync().GetAwaiter().GetResult()
-                    .Skip(skip).Take(take)
-                    .Select(delivery => (JsonNode?)new JsonObject
-                    {
-                        ["id"] = delivery.Id,
-                        ["collectionFileId"] = delivery.CollectionFileId,
-                        ["runId"] = runByFile.TryGetValue(delivery.CollectionFileId, out var runId)
-                            ? runId : string.Empty,
-                        ["targetId"] = delivery.TargetId,
-                        ["targetKind"] = delivery.TargetKind,
-                        ["status"] = delivery.Status,
-                        ["attempts"] = delivery.Attempts,
-                        ["records"] = delivery.Records,
-                        ["error"] = delivery.Error is null ? null : JsonValue.Create(delivery.Error),
-                        ["diagnosis"] = Diagnosis(delivery.Error),
-                    }).ToArray()),
+                ["runs"] = new JsonArray(runs.Select(run => (JsonNode?)new JsonObject
+                {
+                    ["id"] = run.Id,
+                    ["runId"] = run.Id,
+                    ["collectionId"] = run.Id,
+                    ["workflowId"] = run.WorkflowId,
+                    ["status"] = run.Status,
+                    ["startedAt"] = run.StartedAt.ToString("O"),
+                    ["finishedAt"] = run.FinishedAt?.ToString("O"),
+                    ["error"] = run.Error is null ? null : JsonValue.Create(run.Error),
+                }).ToArray()),
+                ["deliveries"] = new JsonArray(rows.Select(row => (JsonNode?)new JsonObject
+                {
+                    ["id"] = row.Delivery.Id,
+                    ["collectionFileId"] = row.Delivery.CollectionFileId,
+                    ["runId"] = row.RunId,
+                    ["targetId"] = row.Delivery.TargetId,
+                    ["targetKind"] = row.Delivery.TargetKind,
+                    ["status"] = row.Delivery.Status,
+                    ["attempts"] = row.Delivery.Attempts,
+                    ["records"] = row.Delivery.Records,
+                    ["error"] = row.Delivery.Error is null ? null : JsonValue.Create(row.Delivery.Error),
+                    ["diagnosis"] = Diagnosis(row.Delivery.Error),
+                }).ToArray()),
             };
         }
 
         JsonNode? FileDetails(int? limit = null, int? offset = null)
         {
-            var files = ledger.ListAllFilesAsync().GetAwaiter().GetResult();
-            // Load the delivery history once into a lookup. The former
-            // per-file ListAllDeliveriesAsync call was an N+1 over all history.
-            var byFile = ledger.ListAllDeliveriesAsync().GetAwaiter().GetResult()
-                .GroupBy(delivery => delivery.CollectionFileId, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
             var (skip, take) = PageWindow(limit, offset);
-            return new JsonArray(files.Skip(skip).Take(take).Select(file =>
+            IReadOnlyList<CollectionFile> files;
+            IReadOnlyDictionary<string, FileDelivery[]> byFile;
+            if (limit is null)
+            {
+                files = ledger.ListAllFilesAsync().GetAwaiter().GetResult()
+                    .Skip(skip).Take(take).ToArray();
+                // Full query keeps its historical single lookup; page variants
+                // below read only deliveries belonging to the page's files.
+                byFile = ledger.ListAllDeliveriesAsync().GetAwaiter().GetResult()
+                    .GroupBy(delivery => delivery.CollectionFileId, StringComparer.Ordinal)
+                    .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+            }
+            else
+            {
+                files = ledger.ListFilesPageAsync(skip, take).GetAwaiter().GetResult();
+                var fileIds = files.Select(file => file.Id).ToArray();
+                byFile = ledger.ListDeliveriesByFilesAsync(fileIds).GetAwaiter().GetResult()
+                    .GroupBy(delivery => delivery.CollectionFileId, StringComparer.Ordinal)
+                    .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+            }
+            return new JsonArray(files.Select(file =>
             {
                 var rows = byFile.TryGetValue(file.Id, out var deliveries)
                     ? deliveries.Select(delivery => (JsonNode?)new JsonObject

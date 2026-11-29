@@ -557,6 +557,11 @@ public sealed record FileDelivery(
     string? StatisticsJson = null,
     string? LastAttemptRunId = null);
 
+/// <summary>A delivery projected together with the run that discovered its
+/// file. RunId is the discovery run, not the run that last attempted delivery.
+/// </summary>
+public sealed record PagedDelivery(FileDelivery Delivery, string RunId);
+
 public sealed record DeliveryClaim(
     string DeliveryId,
     string ClaimToken,
@@ -775,6 +780,16 @@ public interface ICollectionLedger
     ValueTask<IReadOnlyList<string>> GetRunIdsByDeliveryAsync(
         string deliveryId, CancellationToken ct = default);
     ValueTask<IReadOnlyList<FileDelivery>> ListAllDeliveriesAsync(CancellationToken ct = default);
+    /// <summary>Bounded read windows for the console. The limit/offset is
+    /// applied in the database, never after loading the whole history.</summary>
+    ValueTask<IReadOnlyList<CollectionRun>> ListRunsPageAsync(
+        int skip, int take, CancellationToken ct = default);
+    ValueTask<IReadOnlyList<PagedDelivery>> ListDeliveriesPageAsync(
+        int skip, int take, CancellationToken ct = default);
+    ValueTask<IReadOnlyList<CollectionFile>> ListFilesPageAsync(
+        int skip, int take, CancellationToken ct = default);
+    ValueTask<IReadOnlyList<FileDelivery>> ListDeliveriesByFilesAsync(
+        IReadOnlyList<string> fileIds, CancellationToken ct = default);
     ValueTask<IReadOnlyList<CollectionFile>> ListFilesAsync(string collectionId, CancellationToken ct = default);
     ValueTask<IReadOnlyList<CollectionFile>> ListAllFilesAsync(CancellationToken ct = default);
 }

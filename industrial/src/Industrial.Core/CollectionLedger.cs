@@ -890,6 +890,80 @@ public sealed class CollectionLedger : ICollectionLedger
         return rows.Select(ToContract).ToArray();
     }
 
+    public async ValueTask<IReadOnlyList<CollectionRun>> ListRunsPageAsync(
+        int skip, int take, CancellationToken ct = default)
+    {
+        if (take <= 0) return [];
+        await using var db = _db();
+        // SQLite cannot translate DateTimeOffset ORDER BY. The date text is
+        // ISO-8601, so ORDER BY in the database is stable and LIMIT/OFFSET
+        // stays in the database instead of loading the whole run history.
+        var rows = await db.Database.SqlQueryRaw<RunPageRow>(
+            """
+            SELECT Id, WorkflowId, StartedAt, Status, Error, FinishedAt, InstanceId
+              FROM CollectionRuns
+             ORDER BY StartedAt DESC
+             LIMIT {0} OFFSET {1};
+            """, take, Math.Max(0, skip)).ToListAsync(ct);
+        return rows.Select(row => new CollectionRun(
+            row.Id, row.WorkflowId, ParseDate(row.StartedAt)!.Value, row.Status, row.Error,
+            ParseDate(row.FinishedAt), row.InstanceId)).ToArray();
+    }
+
+    public async ValueTask<IReadOnlyList<PagedDelivery>> ListDeliveriesPageAsync(
+        int skip, int take, CancellationToken ct = default)
+    {
+        if (take <= 0) return [];
+        await using var db = _db();
+        var rows = await db.FileDeliveries.AsNoTracking()
+            .OrderBy(delivery => delivery.TargetId)
+            .Skip(Math.Max(0, skip)).Take(take)
+            .ToListAsync(ct);
+        var fileIds = rows.Select(row => row.CollectionFileId).Distinct(StringComparer.Ordinal).ToArray();
+        var runIds = fileIds.Length == 0
+            ? []
+            : await db.CollectionFiles.AsNoTracking()
+                .Where(file => fileIds.Contains(file.Id))
+                .Select(file => new { file.Id, file.CollectionId })
+                .ToListAsync(ct);
+        var byFile = runIds.ToDictionary(row => row.Id, row => row.CollectionId, StringComparer.Ordinal);
+        return rows.Select(row => new PagedDelivery(
+            ToContract(row), byFile.GetValueOrDefault(row.CollectionFileId, string.Empty))).ToArray();
+    }
+
+    public async ValueTask<IReadOnlyList<CollectionFile>> ListFilesPageAsync(
+        int skip, int take, CancellationToken ct = default)
+    {
+        if (take <= 0) return [];
+        await using var db = _db();
+        var rows = await db.Database.SqlQueryRaw<FilePageRow>(
+            """
+            SELECT Id, CollectionId, ResourceId, IdentityKey, RelativePath, Length,
+                   LastWriteUtc, ContentHash, SourceDate, CollectedAt, Status, SnapshotPath
+              FROM CollectionFiles
+             ORDER BY CollectedAt ASC
+             LIMIT {0} OFFSET {1};
+            """, take, Math.Max(0, skip)).ToListAsync(ct);
+        return rows.Select(row => new CollectionFile(
+            row.Id, row.CollectionId,
+            new FileIdentity(row.IdentityKey, row.RelativePath, row.Length,
+                ParseDate(row.LastWriteUtc)!.Value, row.ContentHash, row.ResourceId),
+            ParseDate(row.SourceDate)!.Value, ParseDate(row.CollectedAt)!.Value,
+            row.Status, row.SnapshotPath)).ToArray();
+    }
+
+    public async ValueTask<IReadOnlyList<FileDelivery>> ListDeliveriesByFilesAsync(
+        IReadOnlyList<string> fileIds, CancellationToken ct = default)
+    {
+        if (fileIds.Count == 0) return [];
+        await using var db = _db();
+        var rows = await db.FileDeliveries.AsNoTracking()
+            .Where(delivery => fileIds.Contains(delivery.CollectionFileId))
+            .OrderBy(delivery => delivery.TargetId)
+            .ToListAsync(ct);
+        return rows.Select(ToContract).ToArray();
+    }
+
     public async ValueTask<IReadOnlyList<CollectionFile>> ListFilesAsync(
         string collectionId, CancellationToken ct = default)
     {
@@ -1070,6 +1144,37 @@ public sealed class CollectionLedger : ICollectionLedger
         row.LastRunId, row.Files, row.Error);
 
     private sealed class CountRow { public int Value { get; set; } }
+
+    private static DateTimeOffset? ParseDate(string? value) => string.IsNullOrEmpty(value)
+        ? null
+        : DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+
+    private sealed class RunPageRow
+    {
+        public string Id { get; set; } = "";
+        public string WorkflowId { get; set; } = "";
+        public string StartedAt { get; set; } = "";
+        public string Status { get; set; } = "";
+        public string? Error { get; set; }
+        public string? FinishedAt { get; set; }
+        public string? InstanceId { get; set; }
+    }
+
+    private sealed class FilePageRow
+    {
+        public string Id { get; set; } = "";
+        public string CollectionId { get; set; } = "";
+        public string ResourceId { get; set; } = "";
+        public string IdentityKey { get; set; } = "";
+        public string RelativePath { get; set; } = "";
+        public long Length { get; set; }
+        public string LastWriteUtc { get; set; } = "";
+        public string ContentHash { get; set; } = "";
+        public string SourceDate { get; set; } = "";
+        public string CollectedAt { get; set; } = "";
+        public string Status { get; set; } = "";
+        public string? SnapshotPath { get; set; }
+    }
 
     private sealed class DateRow
     {

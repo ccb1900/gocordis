@@ -1565,6 +1565,21 @@ public sealed class IndustrialElsaComponent : Component
                  ?? throw new InvalidOperationException("bindingId is required");
         var binding = await bindings.GetAsync(id, ct)
                       ?? throw new InvalidOperationException($"binding '{id}' not found");
+
+        // The scheduler has a cheap prefilter, but manual runs and retries
+        // enter here too. Enabled is therefore enforced at the one binding
+        // execution boundary, before any workflow version read or date claim.
+        // A missing entity is not a disabled entity: imported bindings may
+        // legitimately reference ids that are not configured as entities.
+        var machine = _machines is null ? null : await _machines.GetAsync(binding.MachineId, ct);
+        var runProfile = await profiles.GetAsync(binding.FileProfileId, ct);
+        var disabled = new List<string>();
+        if (machine is { Enabled: false }) disabled.Add($"machine '{binding.MachineId}' is disabled");
+        if (runProfile is { Enabled: false }) disabled.Add($"file profile '{binding.FileProfileId}' is disabled");
+        if (disabled.Count > 0)
+            throw new InvalidOperationException(
+                $"binding '{id}' cannot run: {string.Join("; ", disabled)}");
+
         if (binding.TargetResourceIds.Count == 0)
             throw new InvalidOperationException($"binding '{id}' has no target resources");
         var days = body["lookbackDays"] is JsonValue number &&

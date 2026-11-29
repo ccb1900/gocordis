@@ -116,6 +116,49 @@ public sealed class BindingRunIntegrityTests
             date => string.Equals(date.BindingId, "b-huge", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("machine")]
+    [InlineData("profile")]
+    public async Task ManualBindingRunRejectsDisabledMachineAndFileProfile(string disabled)
+    {
+        using var temp = new TempDir();
+        var sourceRoot = PrepareSource(temp.Root);
+        await using var runtime = CreateRuntime(temp.Root, sourceRoot, out var api, out var ledger);
+        await SaveAndPublishAsync(api, SourceOnlyTemplate("disabled-template"));
+
+        var machines = runtime.RequireCapability(IndustrialKeys.MachineRegistry);
+        var profiles = runtime.RequireCapability(IndustrialKeys.FileProfiles);
+        var now = DateTimeOffset.UtcNow;
+        await machines.RegisterAsync(new MachineDefinition("machine-disabled", "Disabled machine",
+            "10.0.0.1", null, disabled != "machine", now, now));
+        await profiles.RegisterAsync(new FileProfileDefinition("p-disabled", "Disabled profile", 0,
+            "*.csv", "csv", ",", true, "utf-8", new Dictionary<string, object?>(), [],
+            disabled != "profile", now, now));
+        Assert.True(await ImportBindingAsync(api,
+            "id,name,machineId,workflowId,workflowVersion,fileProfileId,sourceResourceId," +
+            "targetResourceIds,triggerKind,cron\n" +
+            "b-disabled,Disabled,machine-disabled,disabled-template,1,p-disabled,source-1," +
+            "target-1,manual,\n"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await api.ExecuteAsync("industrial/run-binding",
+                new JsonObject { ["bindingId"] = "b-disabled", ["lookbackDays"] = 1 }));
+        Assert.Contains(disabled == "machine" ? "machine-disabled" : "p-disabled",
+            error.Message, StringComparison.Ordinal);
+        Assert.Empty(await ledger.ListRunsAsync());
+        Assert.Empty(await ledger.ListDatesAsync());
+
+        if (disabled == "machine")
+            await machines.RegisterAsync(await machines.GetAsync("machine-disabled") is { } machine
+                ? machine with { Enabled = true } : throw new InvalidOperationException("machine missing"));
+        else
+            await profiles.RegisterAsync(await profiles.GetAsync("p-disabled") is { } profile
+                ? profile with { Enabled = true } : throw new InvalidOperationException("profile missing"));
+        Assert.True(await api.ExecuteAsync("industrial/run-binding",
+            new JsonObject { ["bindingId"] = "b-disabled", ["lookbackDays"] = 1 }));
+        Assert.Single(await ledger.ListRunsAsync());
+    }
+
     [Fact]
     public async Task BindingRunsKeepTheirOwnOutcomeWhenExecutedConcurrently()
     {

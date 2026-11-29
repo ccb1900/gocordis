@@ -2178,6 +2178,10 @@ public sealed class IndustrialUiComponent : Component
             ? parsedVersion : existing.WorkflowVersion;
         var machineId = Text(body, "machineId") ?? existing.MachineId;
         var profileId = Text(body, "fileProfileId") ?? existing.FileProfileId;
+        var fileProfileVersion = body["fileProfileVersion"] is JsonValue profileVersion &&
+                                 profileVersion.TryGetValue<int>(out var pinnedVersion)
+            ? Math.Max(0, pinnedVersion)
+            : existing.FileProfileVersion;
         var sourceResourceId = Text(body, "sourceResourceId") ?? existing.SourceResourceId;
         var targets = body["targetResourceIds"] is JsonArray targetArray
             ? targetArray.Select(node => node?.GetValue<string>() ?? string.Empty)
@@ -2196,6 +2200,9 @@ public sealed class IndustrialUiComponent : Component
             throw new InvalidOperationException($"machine {machineId} does not exist");
         if (await profiles.GetAsync(profileId) is null)
             throw new InvalidOperationException($"file profile {profileId} does not exist");
+        if (fileProfileVersion > 0 && await profiles.GetAsync(profileId, fileProfileVersion) is null)
+            throw new InvalidOperationException(
+                $"file profile {profileId} version {fileProfileVersion} does not exist");
         if (await resources.GetAsync(sourceResourceId) is null)
             throw new InvalidOperationException($"source resource {sourceResourceId} does not exist");
         var allResources = (await resources.ListAsync()).Select(resource => resource.Id)
@@ -2212,6 +2219,7 @@ public sealed class IndustrialUiComponent : Component
             Name = Text(body, "name") ?? existing.Name,
             WorkflowId = workflowId, WorkflowVersion = version,
             MachineId = machineId, FileProfileId = profileId,
+            FileProfileVersion = fileProfileVersion,
             SourceResourceId = sourceResourceId, TargetResourceIds = targets,
             Trigger = new TriggerDefinition(triggerKind, cron, triggerEvent, triggerConfig),
             Parameters = parameters,

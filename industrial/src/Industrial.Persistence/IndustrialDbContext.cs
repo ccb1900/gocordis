@@ -414,6 +414,12 @@ public static class IndustrialStore
         Execute(context, "ALTER TABLE Machines ADD COLUMN \"Group\" TEXT NULL;");
         Execute(context, "ALTER TABLE ScheduleCheckpoints ADD COLUMN BacklogTruncated INTEGER NOT NULL DEFAULT 0;");
         Execute(context, "ALTER TABLE CollectionBindings ADD COLUMN ParametersJson TEXT NOT NULL DEFAULT '{{}}';");
+        Execute(context, "ALTER TABLE CollectionBindings ADD COLUMN FileProfileVersion INTEGER NOT NULL DEFAULT 0;");
+        Execute(context, """
+            CREATE TABLE IF NOT EXISTS FileProfileVersions (
+                Id TEXT NOT NULL, Version INTEGER NOT NULL, DefinitionJson TEXT NOT NULL,
+                PRIMARY KEY (Id, Version));
+            """);
         Execute(context, """
             CREATE UNIQUE INDEX IF NOT EXISTS IX_CollectionBindings_Identity
               ON CollectionBindings(WorkflowId, WorkflowVersion, MachineId, FileProfileId, ParametersJson);

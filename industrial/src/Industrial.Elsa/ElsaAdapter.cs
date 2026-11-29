@@ -1333,7 +1333,7 @@ public sealed class IndustrialElsaComponent : Component
             foreach (var binding in scheduled)
             {
                 var machine = _machines is null ? null : await _machines.GetAsync(binding.MachineId, ct);
-                var profile = await profiles.GetAsync(binding.FileProfileId, ct);
+                var profile = await ResolveBindingProfileAsync(binding, profiles, ct);
                 if (machine is { Enabled: false } || profile is { Enabled: false }) continue;
                 active.Add(binding);
             }
@@ -1535,6 +1535,15 @@ public sealed class IndustrialElsaComponent : Component
         }
     }
 
+    /// <summary>A pinned binding reads its exact historical FileProfile; the
+    /// default follows the shared current profile. Both paths stay inside the
+    /// same workflow execution engine.</summary>
+    private static async ValueTask<FileProfileDefinition?> ResolveBindingProfileAsync(
+        CollectionBindingDefinition binding, IFileProfileRegistry profiles, CancellationToken ct) =>
+        binding.FileProfileVersion > 0
+            ? await profiles.GetAsync(binding.FileProfileId, binding.FileProfileVersion, ct)
+            : await profiles.GetAsync(binding.FileProfileId, ct);
+
     /// <summary>Runs a binding by substituting its machine/profile/resource
     /// values into an immutable published template snapshot. The published
     /// definition itself is never edited, and no second workflow engine is
@@ -1572,7 +1581,7 @@ public sealed class IndustrialElsaComponent : Component
         // A missing entity is not a disabled entity: imported bindings may
         // legitimately reference ids that are not configured as entities.
         var machine = _machines is null ? null : await _machines.GetAsync(binding.MachineId, ct);
-        var runProfile = await profiles.GetAsync(binding.FileProfileId, ct);
+        var runProfile = await ResolveBindingProfileAsync(binding, profiles, ct);
         var disabled = new List<string>();
         if (machine is { Enabled: false }) disabled.Add($"machine '{binding.MachineId}' is disabled");
         if (runProfile is { Enabled: false }) disabled.Add($"file profile '{binding.FileProfileId}' is disabled");
@@ -1697,7 +1706,7 @@ public sealed class IndustrialElsaComponent : Component
             if (IsReservedParameter(pair.Key)) continue;
             values[pair.Key] = pair.Value?.ToString() ?? string.Empty;
         }
-        var profile = await profiles.GetAsync(binding.FileProfileId, ct);
+        var profile = await ResolveBindingProfileAsync(binding, profiles, ct);
         if (profile is not null)
         {
             values["FileNamePattern"] = profile.FileNamePattern;

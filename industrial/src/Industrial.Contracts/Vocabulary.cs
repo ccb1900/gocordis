@@ -238,7 +238,10 @@ public sealed record CollectionBindingDefinition(
     IReadOnlyList<string> TargetResourceIds,
     TriggerDefinition Trigger,
     bool Enabled, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    IReadOnlyDictionary<string, object?>? Parameters = null);
+    IReadOnlyDictionary<string, object?>? Parameters = null,
+    /// <summary>0 follows the shared current profile; &gt;0 pins this binding
+    /// to an immutable FileProfile history version.</summary>
+    int FileProfileVersion = 0);
 
 public sealed record BindingPreviewItem(
     string BindingId, string MachineId, string FileProfileId,
@@ -253,6 +256,9 @@ public interface IFileProfileRegistry
 {
     ValueTask<FileProfileDefinition> RegisterAsync(FileProfileDefinition profile, CancellationToken ct = default);
     ValueTask<FileProfileDefinition?> GetAsync(string id, CancellationToken ct = default);
+    /// <summary>Immutable historical version from FileProfileVersions.</summary>
+    ValueTask<FileProfileDefinition?> GetAsync(
+        string id, int version, CancellationToken ct = default);
     ValueTask<IReadOnlyList<FileProfileDefinition>> ListAsync(CancellationToken ct = default);
     ValueTask<bool> RemoveAsync(string id, CancellationToken ct = default);
 }

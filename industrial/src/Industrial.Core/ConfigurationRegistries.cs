@@ -20,6 +20,17 @@ public sealed class FileProfileRegistry(Func<IndustrialDbContext> db) : IFilePro
         await using var context = db();
         var existing = await GetAsync(profile.Id, ct);
         var next = profile with { Version = (existing?.Version ?? 0) + 1, UpdatedAt = DateTimeOffset.UtcNow };
+        if (existing is not null)
+        {
+            // Preserve the exact definition this version replaced so a binding
+            // pinned to it can still execute after later shared upgrades.
+            await context.Database.ExecuteSqlRawAsync(
+                """
+                INSERT OR IGNORE INTO FileProfileVersions (Id, Version, DefinitionJson)
+                VALUES ({0}, {1}, {2});
+                """,
+                [existing.Id, existing.Version, JsonSerializer.Serialize(existing, Json)], ct);
+        }
         var created = next.CreatedAt == default ? DateTimeOffset.UtcNow : next.CreatedAt;
         await context.Database.ExecuteSqlRawAsync(
             """
@@ -45,6 +56,18 @@ public sealed class FileProfileRegistry(Func<IndustrialDbContext> db) : IFilePro
         var rows = await context.Database.SqlQueryRaw<FileProfileRow>(
             "SELECT * FROM FileProfiles WHERE Id = {0};", id).ToListAsync(ct);
         return rows.Count == 0 ? null : ToDefinition(rows[0]);
+    }
+
+    public async ValueTask<FileProfileDefinition?> GetAsync(
+        string id, int version, CancellationToken ct = default)
+    {
+        await using var context = db();
+        var rows = await context.Database.SqlQueryRaw<FileProfileVersionRow>(
+            "SELECT DefinitionJson FROM FileProfileVersions WHERE Id = {0} AND Version = {1};",
+            id, version).ToListAsync(ct);
+        if (rows.Count == 0) return null;
+        var definition = JsonSerializer.Deserialize<FileProfileDefinition>(rows[0].DefinitionJson, Json);
+        return definition is null ? null : definition with { Version = version };
     }
 
     public async ValueTask<IReadOnlyList<FileProfileDefinition>> ListAsync(CancellationToken ct = default)
@@ -82,6 +105,11 @@ public sealed class FileProfileRegistry(Func<IndustrialDbContext> db) : IFilePro
 
     private sealed class CountRow { public int Value { get; set; } }
 
+    private sealed class FileProfileVersionRow
+    {
+        public string DefinitionJson { get; set; } = "{}";
+    }
+
     private sealed class FileProfileRow
     {
         public string Id { get; set; } = ""; public string Name { get; set; } = "";
@@ -116,8 +144,9 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
             """
             INSERT OR REPLACE INTO CollectionBindings
               (Id, Name, MachineId, WorkflowId, WorkflowVersion, FileProfileId,
-               SourceResourceId, TargetJson, TriggerJson, ParametersJson, Enabled, CreatedAt, UpdatedAt)
-            VALUES ({0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12});
+               SourceResourceId, TargetJson, TriggerJson, ParametersJson, Enabled, CreatedAt, UpdatedAt,
+               FileProfileVersion)
+            VALUES ({0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13});
             """,
             [next.Id, next.Name, next.MachineId, next.WorkflowId, next.WorkflowVersion,
              next.FileProfileId, next.SourceResourceId,
@@ -125,7 +154,8 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
              JsonSerializer.Serialize(next.Trigger, Json),
              JsonSerializer.Serialize(next.Parameters ?? new Dictionary<string, object?>(), Json),
              next.Enabled ? 1 : 0,
-             next.CreatedAt.ToString("O"), DateTimeOffset.UtcNow.ToString("O")], ct);
+             next.CreatedAt.ToString("O"), DateTimeOffset.UtcNow.ToString("O"),
+             next.FileProfileVersion], ct);
         return next;
     }
 
@@ -266,8 +296,9 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
                 """
                 INSERT OR IGNORE INTO CollectionBindings
                   (Id, Name, MachineId, WorkflowId, WorkflowVersion, FileProfileId,
-                   SourceResourceId, TargetJson, TriggerJson, ParametersJson, Enabled, CreatedAt, UpdatedAt)
-                VALUES ({0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12});
+                   SourceResourceId, TargetJson, TriggerJson, ParametersJson, Enabled, CreatedAt, UpdatedAt,
+                   FileProfileVersion)
+                VALUES ({0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12},0);
                 """,
                 [item.BindingId, $"{item.MachineId} / {item.FileProfileId}",
                  item.MachineId, workflowId, workflowVersion, item.FileProfileId,
@@ -321,8 +352,9 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
                SET Id = {0}, Name = {1}, MachineId = {2}, WorkflowId = {3},
                    WorkflowVersion = {4}, FileProfileId = {5}, SourceResourceId = {6},
                    TargetJson = {7}, TriggerJson = {8}, ParametersJson = {9},
-                   Enabled = {10}, CreatedAt = {11}, UpdatedAt = {12}
-             WHERE Id = {13};
+                   Enabled = {10}, CreatedAt = {11}, UpdatedAt = {12},
+                   FileProfileVersion = {13}
+             WHERE Id = {14};
             """,
             [next.Id, next.Name, next.MachineId, next.WorkflowId, next.WorkflowVersion,
              next.FileProfileId, next.SourceResourceId,
@@ -330,7 +362,8 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
              JsonSerializer.Serialize(next.Trigger, Json),
              JsonSerializer.Serialize(next.Parameters ?? new Dictionary<string, object?>(), Json),
              next.Enabled ? 1 : 0,
-             next.CreatedAt.ToString("O"), next.UpdatedAt.ToString("O"), definition.Id], ct);
+             next.CreatedAt.ToString("O"), next.UpdatedAt.ToString("O"),
+             next.FileProfileVersion, definition.Id], ct);
         if (rows != 1)
             throw new InvalidOperationException(
                 $"binding '{definition.Id}' changed concurrently while changing its identity");
@@ -361,7 +394,8 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
         DateTimeOffset.Parse(row.CreatedAt, CultureInfo.InvariantCulture),
         DateTimeOffset.Parse(row.UpdatedAt, CultureInfo.InvariantCulture),
         JsonSerializer.Deserialize<Dictionary<string, object?>>(
-            string.IsNullOrWhiteSpace(row.ParametersJson) ? "{}" : row.ParametersJson, Json) ?? []);
+            string.IsNullOrWhiteSpace(row.ParametersJson) ? "{}" : row.ParametersJson, Json) ?? [],
+        row.FileProfileVersion);
 
     private sealed class BindingRow
     {
@@ -372,6 +406,7 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
         public string TriggerJson { get; set; } = "{}";
         public string ParametersJson { get; set; } = "{}"; public int Enabled { get; set; }
         public string CreatedAt { get; set; } = ""; public string UpdatedAt { get; set; } = "";
+        public int FileProfileVersion { get; set; }
     }
 
     private sealed class IdRow { public string Id { get; set; } = ""; }

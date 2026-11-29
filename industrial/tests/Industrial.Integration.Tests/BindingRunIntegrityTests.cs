@@ -160,6 +160,42 @@ public sealed class BindingRunIntegrityTests
     }
 
     [Fact]
+    public async Task PinnedFileProfileVersionRunsTheHistoricalDefinition()
+    {
+        using var temp = new TempDir();
+        var sourceRoot = PrepareSource(temp.Root);
+        await using var runtime = CreateRuntime(temp.Root, sourceRoot, out var api, out var ledger);
+        await SaveAndPublishAsync(api, SourceOnlyTemplate("profile-version-template"));
+
+        var profiles = runtime.RequireCapability(IndustrialKeys.FileProfiles);
+        var bindings = runtime.RequireCapability(IndustrialKeys.CollectionBindings);
+        var now = DateTimeOffset.UtcNow;
+        var first = await profiles.RegisterAsync(new FileProfileDefinition("p-version", "Versioned", 0,
+            "v1.csv", "csv", ",", true, "utf-8", new Dictionary<string, object?>(), [],
+            true, now, now));
+        var second = await profiles.RegisterAsync(first with { FileNamePattern = "v2.csv" });
+        Assert.Equal(2, second.Version);
+        Assert.Equal("v1.csv", (await profiles.GetAsync("p-version", 1))!.FileNamePattern);
+        Assert.Equal("v2.csv", (await profiles.GetAsync("p-version"))!.FileNamePattern);
+
+        var binding = new CollectionBindingDefinition(
+            "b-version", "Pinned", "machine-1", "profile-version-template", 1,
+            "p-version", "source-1", ["target-1"],
+            new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+            true, now, now, FileProfileVersion: 1);
+        Assert.Equal(1, (await bindings.RegisterAsync(binding)).FileProfileVersion);
+        Assert.Equal(1, (await bindings.GetAsync("b-version"))!.FileProfileVersion);
+
+        Assert.True(await api.ExecuteAsync("industrial/run-binding",
+            new JsonObject { ["bindingId"] = "b-version", ["lookbackDays"] = 1 }));
+        var run = Assert.Single(await ledger.ListRunsAsync());
+        var snapshot = await ledger.GetRunDefinitionAsync(run.Id);
+        Assert.NotNull(snapshot);
+        Assert.Contains("v1.csv", snapshot, StringComparison.Ordinal);
+        Assert.DoesNotContain("v2.csv", snapshot, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task BindingRunsKeepTheirOwnOutcomeWhenExecutedConcurrently()
     {
         using var temp = new TempDir();

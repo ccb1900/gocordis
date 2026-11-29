@@ -1,4 +1,4 @@
-import { r as a, r as s } from "./module-BM4MaCCQ.js";
+import { r as a, r as s } from "./module-BOLxyjxD.js";
 export {
   a as default,
   s as register

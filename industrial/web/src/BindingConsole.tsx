@@ -171,6 +171,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         workflowVersion: Number(editingBinding.workflowVersion) || 1,
         machineId: editingBinding.machineId,
         fileProfileId: editingBinding.fileProfileId,
+        fileProfileVersion: Number(editingBinding.fileProfileVersion) || 0,
         sourceResourceId: editingBinding.sourceResourceId,
         targetResourceIds: editingBinding.targetResourceIds ?? [],
         triggerKind: editingBinding.trigger?.kind ?? "manual",
@@ -696,6 +697,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           { title: "绑定", dataIndex: "name" },
           { title: "机台", dataIndex: "machineId" },
           { title: "文件配置", dataIndex: "fileProfileId" },
+          { title: "格式版本", dataIndex: "fileProfileVersion",
+            render: (value: number) => value > 0 ? `v${value}` : "跟随当前" },
           { title: "模板版本", dataIndex: "workflowVersion" },
           { title: "运行参数", key: "parameters", render: (_: unknown, row: any) =>
             <span data-testid={`binding-parameters-${row.id}`}>
@@ -766,6 +769,10 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           <Select aria-label="编辑文件格式" value={editingBinding.fileProfileId || undefined}
             options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
             onChange={(id: string) => setEditingBinding({ ...editingBinding, fileProfileId: id })} />
+          <InputNumber aria-label="文件格式版本锁定" min={0}
+            value={Number(editingBinding.fileProfileVersion) || 0}
+            onChange={(value: number | null) => setEditingBinding({ ...editingBinding,
+              fileProfileVersion: Number(value) || 0 })} />
           <Select aria-label="编辑来源资源" value={editingBinding.sourceResourceId || undefined}
             options={resourceOptions.map((resource: any) => ({ value: resource.id, label: resource.name }))}
             onChange={(id: string) => setEditingBinding({ ...editingBinding, sourceResourceId: id })} />

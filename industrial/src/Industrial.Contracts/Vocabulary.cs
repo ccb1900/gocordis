@@ -169,6 +169,23 @@ public static class CredentialKinds
     public static readonly string[] All = [UsernamePassword, DomainAccount, ApiToken];
 }
 
+/// <summary>Resource types that can feed an industrial source node. FTPS is
+/// the ftp resource type with an encryption option, not a separate type; SFTP
+/// is not implemented.</summary>
+public static class SourceResourceTypes
+{
+    public const string Local = "filesystem.local";
+    public const string Unc = "filesystem.unc";
+    public const string Ftp = "ftp";
+    public static readonly string[] All = [Local, Unc, Ftp];
+
+    public static bool IsSource(string? type) =>
+        type is not null &&
+        (string.Equals(type, Local, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(type, Unc, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(type, Ftp, StringComparison.OrdinalIgnoreCase));
+}
+
 public interface IResourceConnectionTester
 {
     ValueTask<ResourceTestResult> TestAsync(

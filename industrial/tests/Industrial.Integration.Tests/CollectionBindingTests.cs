@@ -305,6 +305,60 @@ public sealed class CollectionBindingTests
         }
     }
 
+    [Fact]
+    public async Task FtpAssociatedSourceWinsOverPatternAndAppearsInPreview()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"industrial-binding-ftp-source-{Guid.NewGuid():N}.db");
+        try
+        {
+            var newDb = () => IndustrialStore.Create(dbPath);
+            await using (var db = newDb()) { }
+            var machines = new MachineRegistry(newDb);
+            var profiles = new FileProfileRegistry(newDb);
+            var resources = new ResourceRegistry(newDb);
+            var bindings = new CollectionBindingRegistry(newDb);
+            var validator = new WorkflowValidator(new NodeCatalog(), resources,
+                new CredentialVault(newDb, allowDevelopmentKey: true));
+            var workflows = new WorkflowRegistry(newDb, validator);
+            await workflows.SaveDraftAsync(new WorkflowDefinition("ftp-w", "ftp-w", 1, [], [],
+                new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+                [], new Dictionary<string, object?>()));
+            await workflows.PublishAsync("ftp-w", "{}");
+            await machines.RegisterAsync(new MachineDefinition("M01", "M01", "10.0.0.1", null,
+                true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+            await profiles.RegisterAsync(new FileProfileDefinition("A", "A", 0, "*.csv", "csv", ",",
+                true, "utf-8", new Dictionary<string, object?>(), [], true,
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+            await resources.RegisterAsync(new ResourceDefinition("ftp-source", "ftp", "FTP source", "local",
+                new Dictionary<string, object?>
+                {
+                    ["host"] = "ftp.example.test", ["port"] = "21", ["encryption"] = "explicit",
+                }, null, 0, true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, MachineId: "M01"));
+            await resources.RegisterAsync(new ResourceDefinition("pattern-source",
+                "filesystem.local", "Pattern", "local",
+                new Dictionary<string, object?> { ["root"] = "/tmp" }, null, 0, true,
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+            await resourcesSeedTarget(newDb);
+
+            var preview = await bindings.PreviewCombinationsAsync(
+                [("M01", "A")], "ftp-w", 1, "pattern-source", ["target-db"]);
+            Assert.Empty(preview.Errors);
+            Assert.Empty(preview.MissingResources);
+            var item = Assert.Single(preview.Items!);
+            Assert.Equal("ftp-source", item.SourceResourceId);
+            Assert.Equal("machine-association", item.SourceResolution);
+
+            var created = await bindings.CreateCombinationsAsync(
+                [("M01", "A")], "ftp-w", 1, "pattern-source", ["target-db"]);
+            Assert.Equal(1, created.Created);
+            Assert.Equal("ftp-source", Assert.Single(await bindings.ListAsync()).SourceResourceId);
+        }
+        finally
+        {
+            if (File.Exists(dbPath)) File.Delete(dbPath);
+        }
+    }
+
     private static async Task resourcesSeedTarget(Func<IndustrialDbContext> newDb)
     {
         var resources = new ResourceRegistry(newDb);

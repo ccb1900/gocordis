@@ -282,7 +282,7 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
         ICollection<string> errors)
     {
         var associated = resources.Where(resource => resource.MachineId == machine && resource.Enabled &&
-                resource.Type is "filesystem.local" or "filesystem.unc")
+                SourceResourceTypes.IsSource(resource.Type))
             .ToArray();
         if (associated.Length == 1) return (associated[0].Id, "machine-association");
         if (associated.Length > 1)
@@ -292,7 +292,8 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
             return (null, "ambiguous-machine-association");
         }
         var fromPattern = pattern.Replace("{machine}", machine, StringComparison.Ordinal);
-        return resources.Any(resource => resource.Id == fromPattern && resource.Enabled)
+        return resources.Any(resource => resource.Id == fromPattern && resource.Enabled &&
+                SourceResourceTypes.IsSource(resource.Type))
             ? (fromPattern, "pattern")
             : (null, "pattern");
     }

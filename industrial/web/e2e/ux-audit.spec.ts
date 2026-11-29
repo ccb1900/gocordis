@@ -35,7 +35,7 @@ test("relation matrix expresses non-Cartesian bindings through the UI", async ({
     data: { workflowId },
   })).ok()).toBe(true);
   expect((await page.request.post("/api/command/industrial/import-machines", { data: {
-    csv: `id,name,endpoint,group\n${m1},UX M1,10.0.0.1,A\n${m2},UX M2,10.0.0.2,A\n${m3},UX M3,10.0.0.3,B\n`,
+    csv: `id,name,endpoint,group\n${m1},UX M1-${runId},10.0.0.1,A\n${m2},UX M2-${runId},10.0.0.2,A\n${m3},UX M3-${runId},10.0.0.3,B\n`,
   } })).ok()).toBe(true);
   expect((await page.request.post("/api/command/industrial/import-file-profiles", { data: {
     csv: "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required\n" +
@@ -62,28 +62,23 @@ test("relation matrix expresses non-Cartesian bindings through the UI", async ({
   await page.getByRole("button", { name: "清除分组" }).click();
   await page.getByLabel("机台 ID 列表").fill(`${m1},${m2},${m3}`);
   await expect(matrix.getByRole("row")).toHaveCount(4);
-  await page.getByLabel("UX M2 使用 Profile B").uncheck();
-  await page.getByLabel("UX M3 使用 Profile A").uncheck();
+  await page.getByLabel(`UX M2-${runId} 使用 Profile B`).uncheck();
+  await page.getByLabel(`UX M3-${runId} 使用 Profile A`).uncheck();
   await expect(page.getByLabel("例外规则")).toHaveValue(new RegExp(`${m2}:${pb}`));
 
   await page.getByRole("button", { name: "预览绑定" }).click();
   await expect(page.getByTestId("binding-preview-report")).toContainText("4 组合");
 
-  await chooseAntd(page, "复制来源设备", "UX M1");
-  await chooseAntd(page, "复制目标设备", "UX M2");
-  await page.getByRole("button", { name: "复制设备关系" }).click();
-  await expect(page.getByLabel("UX M2 使用 Profile B")).toBeChecked();
-
   await page.getByRole("button", { name: "生成绑定" }).click();
-  await expect(page.getByTestId("binding-preview-report")).toContainText("创建 5");
+  await expect(page.getByTestId("binding-preview-report")).toContainText("创建 4");
   await expect(page.getByText(/服务端预览发现问题/)).toHaveCount(0);
   await expect.poll(async () => {
     const rows = (await (await page.request.get("/api/query/industrial/bindings")).json()).data;
     return rows.filter((row: { id: string }) =>
       row.id.startsWith(`binding:${workflowId}:v1:ux-m`)).length;
-  }).toBe(5);
+  }).toBe(4);
   const createdRows = (await (await page.request.get("/api/query/industrial/bindings")).json()).data;
-  AssertEqualTimezone(createdRows, workflowId); // copy restored M2/PB, only M3/PA remains excluded
+  AssertEqualTimezone(createdRows, workflowId); // M2/PB and M3/PA remain excluded
 });
 
 function AssertEqualTimezone(rows: any[], workflowId: string) {

@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-29T05:17:29.669288+00:00",
+  "generatedAt": "2026-11-29T05:36:14.720276+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "802ebbd1ef4e5f16214ec372b65ab3b5e60d387f",
+  "commit": "d61ff73f870d6a6e416fc16b167744a27b0146f6",
   "statusVocabulary": [
     "passed",
     "skipped",
@@ -57,19 +57,19 @@
     },
     {
       "suite": "industrial-browser-e2e",
-      "exitCode": 0,
-      "executionStatus": "passed",
+      "exitCode": 1,
+      "executionStatus": "failed",
       "countStatus": "parsed",
-      "passed": 39,
+      "passed": 38,
       "skipped": 0,
       "log": "industrial-browser-e2e.log"
     },
     {
       "suite": "industrial-dotnet",
-      "exitCode": 1,
-      "executionStatus": "failed",
+      "exitCode": 0,
+      "executionStatus": "passed",
       "countStatus": "parsed",
-      "passed": 228,
+      "passed": 231,
       "skipped": 0,
       "log": "industrial-dotnet.log"
     },
@@ -156,10 +156,10 @@
     }
   ],
   "totals": {
-    "passed": 1111,
+    "passed": 1113,
     "skipped": 7,
     "failedSuites": [
-      "industrial-dotnet"
+      "industrial-browser-e2e"
     ],
     "unparsedSuites": [],
     "notExecutedSuites": []
@@ -170,12 +170,12 @@
     "runner": "windows-latest",
     "workflow": "windows-unc",
     "job": "unc-integration",
-    "runId": 46227613246,
-    "jobId": 141236079103,
-    "url": "https://github.com/ccb1900/gocordis/actions/runs/46227613246",
-    "startedAt": "2026-11-29T05:05:30Z",
-    "completedAt": "2026-11-29T05:07:02Z",
-    "headSha": "802ebbd1ef4e5f16214ec372b65ab3b5e60d387f",
+    "runId": 46228888986,
+    "jobId": 141240015314,
+    "url": "https://github.com/ccb1900/gocordis/actions/runs/46228888986",
+    "startedAt": "2026-11-29T05:22:44Z",
+    "completedAt": "2026-11-29T05:24:19Z",
+    "headSha": "d61ff73f870d6a6e416fc16b167744a27b0146f6",
     "conclusion": "success",
     "test": "Industrial.Database.Tests.WindowsUncIntegrationTests.UncSourceDiscoversFilesThroughARealSessionLease",
     "command": "pwsh ./industrial/e2e-windows-unc.ps1",
@@ -188,12 +188,12 @@
     "runner": "ubuntu-latest",
     "workflow": "database-evidence",
     "job": "SQL Server real-server integration",
-    "runId": 46227613274,
-    "jobId": 141236079512,
-    "url": "https://github.com/ccb1900/gocordis/actions/runs/46227613274",
-    "startedAt": "2026-11-29T05:05:30Z",
-    "completedAt": "2026-11-29T05:06:16Z",
-    "headSha": "802ebbd1ef4e5f16214ec372b65ab3b5e60d387f",
+    "runId": 46228889049,
+    "jobId": 141240015518,
+    "url": "https://github.com/ccb1900/gocordis/actions/runs/46228889049",
+    "startedAt": "2026-11-29T05:22:45Z",
+    "completedAt": "2026-11-29T05:23:34Z",
+    "headSha": "d61ff73f870d6a6e416fc16b167744a27b0146f6",
     "conclusion": "success",
     "test": "Industrial.Database.Tests.SqlServerSinkTests.SqlServerSinkIsIdempotentAgainstARealServer",
     "command": "GOCORDIS_SQLSERVER_CONNECTION=<real SQL Server 2019 service> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~SqlServerSink",
@@ -205,12 +205,12 @@
     "runner": "ubuntu-latest",
     "workflow": "database-evidence",
     "job": "MySQL real-server integration",
-    "runId": 46227613274,
-    "jobId": 141236079424,
-    "url": "https://github.com/ccb1900/gocordis/actions/runs/46227613274",
-    "startedAt": "2026-11-29T05:05:30Z",
-    "completedAt": "2026-11-29T05:06:38Z",
-    "headSha": "802ebbd1ef4e5f16214ec372b65ab3b5e60d387f",
+    "runId": 46228889049,
+    "jobId": 141240015316,
+    "url": "https://github.com/ccb1900/gocordis/actions/runs/46228889049",
+    "startedAt": "2026-11-29T05:22:44Z",
+    "completedAt": "2026-11-29T05:23:42Z",
+    "headSha": "d61ff73f870d6a6e416fc16b167744a27b0146f6",
     "conclusion": "success",
     "test": "Industrial.Database.Tests.MySqlSinkTests.MySqlSinkIsIdempotentAgainstARealServer",
     "command": "GOCORDIS_MYSQL_CONNECTION=<real MySQL 8 service> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~MySqlSink",
@@ -222,12 +222,12 @@
     "runner": "windows-latest",
     "workflow": "windows-unc-browser",
     "job": "unc-browser",
-    "runId": 46227613319,
-    "jobId": 141236079241,
-    "url": "https://github.com/ccb1900/gocordis/actions/runs/46227613319",
-    "startedAt": "2026-11-29T05:05:30Z",
-    "completedAt": "2026-11-29T05:09:37Z",
-    "headSha": "802ebbd1ef4e5f16214ec372b65ab3b5e60d387f",
+    "runId": 46228889044,
+    "jobId": 141240015378,
+    "url": "https://github.com/ccb1900/gocordis/actions/runs/46228889044",
+    "startedAt": "2026-11-29T05:22:44Z",
+    "completedAt": "2026-11-29T05:27:07Z",
+    "headSha": "d61ff73f870d6a6e416fc16b167744a27b0146f6",
     "conclusion": "success",
     "test": "blank environment: UI creates UNC machine, credential and resource, reads a file and rotates the credential; no pre-existing SMB mapping",
     "command": "pwsh ./industrial/e2e-unc-browser.ps1",
@@ -239,12 +239,12 @@
     "runner": "ubuntu-latest",
     "workflow": "database-evidence",
     "job": "SQL Server + MySQL partial-failure recovery E2E",
-    "runId": 46227613274,
-    "jobId": 141236079231,
-    "url": "https://github.com/ccb1900/gocordis/actions/runs/46227613274",
-    "startedAt": "2026-11-29T05:05:30Z",
-    "completedAt": "2026-11-29T05:07:15Z",
-    "headSha": "802ebbd1ef4e5f16214ec372b65ab3b5e60d387f",
+    "runId": 46228889049,
+    "jobId": 141240015526,
+    "url": "https://github.com/ccb1900/gocordis/actions/runs/46228889049",
+    "startedAt": "2026-11-29T05:22:45Z",
+    "completedAt": "2026-11-29T05:24:12Z",
+    "headSha": "d61ff73f870d6a6e416fc16b167744a27b0146f6",
     "conclusion": "success",
     "test": "Industrial.Tests.CrashRecoveryTests.MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase",
     "command": "GOCORDIS_SQLSERVER_CONNECTION=<real SQL Server 2019 service> GOCORDIS_MYSQL_CONNECTION=<real MySQL 8 service> dotnet test industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase",
@@ -254,7 +254,7 @@
   "acceptance": [
     {
       "requirement": "real-browser designer E2E",
-      "status": "passed",
+      "status": "failed",
       "evidence": "industrial-browser-e2e.log"
     },
     {
@@ -264,17 +264,17 @@
     },
     {
       "requirement": "browser user stories: create workflow, configure/test resource, manage credential, read execution center and retry action",
-      "status": "passed",
+      "status": "failed",
       "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"
     },
     {
       "requirement": "schedule trigger configuration and automatic cron run",
-      "status": "passed",
+      "status": "failed",
       "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"
     },
     {
       "requirement": "backfill preview before execution",
-      "status": "passed",
+      "status": "failed",
       "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"
     },
     {
@@ -289,12 +289,12 @@
     },
     {
       "requirement": "Per-backend credential parsing and authentication: SQLite/UNC/PostgreSQL/MySQL/SQL Server",
-      "status": "failed",
+      "status": "passed",
       "evidence": "CredentialBackendTests; PostgreSqlSinkTests.PostgreSqlSinkIsIdempotentAgainstARealServer; SqlServerSinkTests; MySqlSinkTests; WindowsUncIntegrationTests; artifacts/windows-unc-result.json; artifacts/sqlserver-result.json; artifacts/mysql-result.json"
     },
     {
       "requirement": "Template config package declares formatVersion and dependency manifest and rejects secret-bearing packages",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; ConfigPackageTests.TemplatePackageDeclaresVersionDependenciesAndParameters; industrial/export-config; industrial/import-config"
     },
     {
@@ -304,9 +304,9 @@
     },
     {
       "requirement": "Windows runner browser E2E: blank environment, UI-created UNC machine/credential/resource, real file read, rotation uses new credential, referenced resource deletion refused",
-      "status": "failed",
-      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46227613319",
-      "evidence": "artifacts/windows-unc-browser-result.json; https://github.com/ccb1900/gocordis/actions/runs/46227613319; industrial/e2e-unc-browser.ps1; industrial/web/e2e/unc-browser-e2e.spec.ts; ResourceReferenceGuardTests"
+      "status": "passed",
+      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46228889044",
+      "evidence": "artifacts/windows-unc-browser-result.json; https://github.com/ccb1900/gocordis/actions/runs/46228889044; industrial/e2e-unc-browser.ps1; industrial/web/e2e/unc-browser-e2e.spec.ts; ResourceReferenceGuardTests"
     },
     {
       "requirement": "80 machines x 10 file profiles generate 800 bindings, not 800 workflows, with pause/backfill/diagnostics in the browser",
@@ -315,7 +315,7 @@
     },
     {
       "requirement": "800 binding cron occurrences dispatch with a bounded concurrency limit and isolated per-binding failures",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; BindingSchedulerTests.EightHundredBindingsScheduleWithBoundedConcurrencyAndIsolatedFailure; industrial/binding-scheduler-status"
     },
     {
@@ -325,57 +325,57 @@
     },
     {
       "requirement": "file-level processing detail and classified failure diagnosis",
-      "status": "passed",
+      "status": "failed",
       "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts"
     },
     {
       "requirement": "node configuration reaches runtime (CSV delimiter/header/id/time; SQL write strategy)",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log"
     },
     {
       "requirement": "Designer alignment guides, grid snapping, copy/paste, edge reconnect/delete and orthogonal routing",
-      "status": "passed",
+      "status": "failed",
       "evidence": "industrial-browser-e2e.log; industrial/web/e2e/designer-advanced.spec.ts; graph-model alignmentGuides"
     },
     {
       "requirement": "FileProfile runtime contract drives file pattern, parsing, mapping and required-field validation",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; FileProfileRuntimeTests.FileProfileDrivesPatternParsingMappingAndValidation; WorkflowBinding.ApplyFileProfile"
     },
     {
       "requirement": "business-date ledger: bounded catch-up, known-failure/hole retry, no-data re-probe and succeeded-date finality",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; BusinessDateLedgerTests.BusinessTimezoneBoundaryUsesLocalYesterdayAndValidatesOverrides=passed; BusinessDateLedgerTests.AutomaticBindingRunNeverCollectsTheOpenBusinessDate=passed; BusinessDateLedgerTests.ManualHistoryRangeRunsInResumableChunksAcrossLongOutages=passed; BusinessDateLedgerTests.LongHistoryRangeResumesAcrossRestartWithoutDuplicateDeliveries=passed"
     },
     {
       "requirement": "file-level idempotency and failure ledger: per-file/per-target claims, failure classification and retry rollup",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; LedgerCorrectnessTests; RecoveryTests.MidStreamFailureIsRetriedWithoutDuplicateRows; CollectionFileEntity/FileDelivery ledger"
     },
     {
       "requirement": "FileProfile discovery layouts: date directories, date filenames, flat mode and late-file business date from path",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; IndustrialSemanticsTests.ProfileDiscoveryFiltersDateDirectoriesAndFilenames; IndustrialSemanticsTests.DateDirectoryOverridesLateFileMtime; FileProfileDiscovery.Apply"
     },
     {
       "requirement": "FileProfile is the runtime authority for discovery, metadata extraction and post-write verification",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; IndustrialSemanticsTests.MappingAppliesMetadataRulesFromSourceIdentity; FileProfileRuntimeTests; SqliteRecordSink readback verification"
     },
     {
       "requirement": "long downtime recovery is bounded and never recollects terminal dates; exact retry reuses the persisted bound definition",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; BusinessDateLedgerTests.BusinessTimezoneBoundaryUsesLocalYesterdayAndValidatesOverrides=passed; BusinessDateLedgerTests.AutomaticBindingRunNeverCollectsTheOpenBusinessDate=passed; BusinessDateLedgerTests.ManualHistoryRangeRunsInResumableChunksAcrossLongOutages=passed; BusinessDateLedgerTests.LongHistoryRangeResumesAcrossRestartWithoutDuplicateDeliveries=passed"
     },
     {
       "requirement": "collection audit: per-run outcome isolation, bound snapshot recovery, business-date failure re-probe and scheduler error survival",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; BindingRunIntegrityTests; ElsaAdapter RunOutcome; ElsaPersistedExecution definitionHash"
     },
     {
       "requirement": "collection audit: honest finalization, unbounded delivery retry, headerless CSV, pre-hash stability, duplicate-id writes and date-token parsing",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; FinalizationAndRetryLedgerTests; HeaderlessCsvAndDateTokenTests; FileDiscoveryStabilityTests; SqliteSinkDuplicateTests; BindingPreviewAccountingTests"
     },
     {
@@ -385,82 +385,82 @@
     },
     {
       "requirement": "late dated-directory file with stale mtime is discovered through the real source path and collected for its business date",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; BindingRunIntegrityTests.LateFileInDatedDirectoryIsDiscoveredThroughTheRealSourcePath; ProfileFileDiscovery business-date-before-range order"
     },
     {
       "requirement": "local and UNC discovery use one quiet-period + hash + re-stat rule; credentialed SMB session spans the whole workflow",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; UncLeaseTests.TwoConsumersShareOneSessionUntilBothRelease=passed; UncLeaseTests.CredentialConflictIsReportedExplicitly=passed; UncLeaseTests.ConcurrentAcquireCannotReuseASessionWhoseCancelIsInFlight=passed; ImmutableDataConsistencyTests.SourceSessionScopeLeasesEverySourceResource=passed; ImmutableDataConsistencyTests.FailedLaterLeaseReleasesAlreadyAcquiredSessions=passed"
     },
     {
       "requirement": "ledger identity describes the exact bytes read: immutable content-addressed snapshot is created before the file enters the ledger and survives recovery",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; ImmutableDataConsistencyTests.SnapshotRejectsAFileChangedAfterDiscovery=passed; ImmutableDataConsistencyTests.ReaderSeesTheSnapshotBytesEvenWhenTheOriginalChanges=passed; ImmutableDataConsistencyTests.MaintenanceLockIsExclusiveAndBlocksConcurrentCleanup=passed; ImmutableDataConsistencyTests.OrphanSnapshotIsReclaimedAfterTheRetentionWindow=passed; BindingRunIntegrityTests.RetryAfterOriginalFileDeletedUsesTheImmutableSnapshot=passed"
     },
     {
       "requirement": "every source node resource gets its own workflow-scoped session and the profile-aware discovery contract cannot silently downgrade",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; UncLeaseTests.TwoConsumersShareOneSessionUntilBothRelease=passed; UncLeaseTests.CredentialConflictIsReportedExplicitly=passed; UncLeaseTests.ConcurrentAcquireCannotReuseASessionWhoseCancelIsInFlight=passed; ImmutableDataConsistencyTests.SourceSessionScopeLeasesEverySourceResource=passed; ImmutableDataConsistencyTests.FailedLaterLeaseReleasesAlreadyAcquiredSessions=passed"
     },
     {
       "requirement": "partial source-session acquisition failure releases already-held leases; source nodes are identified by node contract",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; UncLeaseTests.TwoConsumersShareOneSessionUntilBothRelease=passed; UncLeaseTests.CredentialConflictIsReportedExplicitly=passed; UncLeaseTests.ConcurrentAcquireCannotReuseASessionWhoseCancelIsInFlight=passed; ImmutableDataConsistencyTests.SourceSessionScopeLeasesEverySourceResource=passed; ImmutableDataConsistencyTests.FailedLaterLeaseReleasesAlreadyAcquiredSessions=passed"
     },
     {
       "requirement": "snapshot hash is computed as a stream and snapshots are cleaned only from ledger-proven fully delivered files with no active runs",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; ImmutableDataConsistencyTests.SnapshotRejectsAFileChangedAfterDiscovery=passed; ImmutableDataConsistencyTests.ReaderSeesTheSnapshotBytesEvenWhenTheOriginalChanges=passed; ImmutableDataConsistencyTests.MaintenanceLockIsExclusiveAndBlocksConcurrentCleanup=passed; ImmutableDataConsistencyTests.OrphanSnapshotIsReclaimedAfterTheRetentionWindow=passed; BindingRunIntegrityTests.RetryAfterOriginalFileDeletedUsesTheImmutableSnapshot=passed"
     },
     {
       "requirement": "snapshot cleanup is coordinated with workflow start/recovery through the ledger maintenance lock; concurrent cleanup cannot delete a snapshot a new run will use",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; ImmutableDataConsistencyTests.MaintenanceLockIsExclusiveAndBlocksConcurrentCleanup=passed; ImmutableDataConsistencyTests.ActiveExecutionBlocksCleanupAndIsReleasedWithTheLease=passed; ImmutableDataConsistencyTests.ActiveCleanupBlocksExecutionUntilReleased=passed; ImmutableDataConsistencyTests.CleanupLeaseLostWhenAnExecutionLeaseAppears=passed"
     },
     {
       "requirement": "one execution/cleanup protocol covers normal runs, recovery, retry, snapshot cleanup and stage cleanup; execution leases heartbeat and lost leases abort execution; lost cleanup leases stop deletion",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; ImmutableDataConsistencyTests.ActiveExecutionBlocksCleanupAndIsReleasedWithTheLease; ImmutableDataConsistencyTests.ActiveCleanupBlocksExecutionUntilReleased; ImmutableDataConsistencyTests.CleanupLeaseLostWhenAnExecutionLeaseAppears; ImmutableDataConsistencyTests.ExecutionHeartbeatRenewsAndCompletesSlowWork; ImmutableDataConsistencyTests.ExecutionHeartbeatLossCancelsSlowWorkAndSurfacesFailure; ElsaAdapter RunWorkflowAsync/RecoverAllAsync/RetryDeliveryAsync"
     },
     {
       "requirement": "manual history backfill longer than one year is segmented and resumable without widening automatic catch-up",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; BusinessDateLedgerTests.ManualHistoryRangeRunsInResumableChunksAcrossLongOutages; BusinessDatePlanner.DefaultCatchUpDays=30; BusinessDatePlanner.MaxExplicitHistoryDays=366 per chunk"
     },
     {
       "requirement": "crash-orphaned snapshots are reclaimed after a safe retention window and maintenance runs automatically on the existing timer",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; ImmutableDataConsistencyTests.SnapshotRejectsAFileChangedAfterDiscovery=passed; ImmutableDataConsistencyTests.ReaderSeesTheSnapshotBytesEvenWhenTheOriginalChanges=passed; ImmutableDataConsistencyTests.MaintenanceLockIsExclusiveAndBlocksConcurrentCleanup=passed; ImmutableDataConsistencyTests.OrphanSnapshotIsReclaimedAfterTheRetentionWindow=passed; BindingRunIntegrityTests.RetryAfterOriginalFileDeletedUsesTheImmutableSnapshot=passed"
     },
     {
       "requirement": "source nodes are identified by declared node-role contract rather than node type strings",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; NodeDescriptor.Role; IndustrialNodesComponent source/sink roles; SourceSessionScope.IsSourceNode"
     },
     {
       "requirement": "Credential secret inputs are password controls and never render typed secrets",
-      "status": "passed",
+      "status": "failed",
       "evidence": "industrial-browser-e2e.log; industrial/web/e2e/user-stories.spec.ts; CredentialConsole Input.Password"
     },
     {
       "requirement": "CSV import supports quoted commas, escaped quotes and embedded newlines",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; CsvImportTests.QuotedCsvFieldsRoundTripThroughMachineImport; CsvHelper Tabular"
     },
     {
       "requirement": "Machine deletion is refused while a CollectionBinding still references it",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; ResourceReferenceGuardTests.MachineReferencedByBindingCannotBeDeleted"
     },
     {
       "requirement": "Binding console uses one control per field and server-side preview before create",
-      "status": "passed",
+      "status": "failed",
       "evidence": "industrial-browser-e2e.log; BindingConsole preview-bindings before create"
     },
     {
       "requirement": "Keyboard paste preserves full node configuration and config package supports file download/upload",
-      "status": "passed",
+      "status": "failed",
       "evidence": "industrial-browser-e2e.log; industrial/web/e2e/designer-advanced.spec.ts; BindingConsole package file input"
     },
     {
@@ -480,47 +480,47 @@
     },
     {
       "requirement": "resource edit preserves connection config and credential binding",
-      "status": "passed",
+      "status": "failed",
       "evidence": "industrial-browser-e2e.log; IndustrialUiPluginTests"
     },
     {
       "requirement": "delivery retry reuses published mapping and validation",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; CrashRecoveryTests.DeliveryRetryReusesPublishedMappingAndValidation"
     },
     {
       "requirement": "multi-run retry resolves delivery→run→Elsa instance and never reuses another run's stages",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; CrashRecoveryTests.DeliveryRetryResumesTheRunThatOwnsTheFailedDelivery (two different files, first run's delivery and rows unchanged)"
     },
     {
       "requirement": "schedule fires separate claim from completion, compensate missed fires and recover failed fires",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; SchedulerRecoveryTests.MissedScheduleFiresAreRetriedAfterFailureAndRecovery; DeliveryLeaseTests.ScheduleFireLifecycleSeparatesClaimCompletionAndRecovery"
     },
     {
       "requirement": "G6 native gestures: palette drag-drop, port drag connect, node move, canvas pan, save/reload",
-      "status": "passed",
+      "status": "failed",
       "evidence": "industrial-browser-e2e.log; industrial/web/e2e/designer-gestures.spec.ts"
     },
     {
       "requirement": "schedule fire claim is durable and at-most-once across restarts",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; DeliveryLeaseTests.ScheduleFireIsClaimedAtMostOnceAcrossRestarts"
     },
     {
       "requirement": "backfill preview uses published sink target set",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; ElsaPocTests.BackfillPreviewUsesPublishedSinkTargets"
     },
     {
       "requirement": "newly added sink backfills historical files without duplicating existing targets",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; CrashRecoveryTests.PublishANewSinkBackfillsOnlyThatTargetForHistoricalFiles"
     },
     {
       "requirement": "shared sink write options (writeMode/businessKey) reach all database sinks",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; SinkWriteOptionsTests"
     },
     {
@@ -541,66 +541,66 @@
     {
       "requirement": "SQL Server real-server integration",
       "status": "passed",
-      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46227613274",
-      "evidence": "artifacts/sqlserver-result.json; https://github.com/ccb1900/gocordis/actions/runs/46227613274",
+      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46228889049",
+      "evidence": "artifacts/sqlserver-result.json; https://github.com/ccb1900/gocordis/actions/runs/46228889049",
       "runner": "ubuntu-latest",
       "script": ".github/workflows/database-evidence.yml"
     },
     {
       "requirement": "MySQL real-server integration",
       "status": "passed",
-      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46227613274",
-      "evidence": "artifacts/mysql-result.json; https://github.com/ccb1900/gocordis/actions/runs/46227613274",
+      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46228889049",
+      "evidence": "artifacts/mysql-result.json; https://github.com/ccb1900/gocordis/actions/runs/46228889049",
       "runner": "ubuntu-latest",
       "script": ".github/workflows/database-evidence.yml"
     },
     {
       "requirement": "Windows UNC/SMB integration",
       "status": "passed",
-      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46227613246",
-      "evidence": "artifacts/windows-unc-result.json; https://github.com/ccb1900/gocordis/actions/runs/46227613246",
+      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46228888986",
+      "evidence": "artifacts/windows-unc-result.json; https://github.com/ccb1900/gocordis/actions/runs/46228888986",
       "runner": "windows-latest",
       "script": "industrial/e2e-windows-unc.ps1"
     },
     {
       "requirement": "real OS process kill mid-write resumes original instance and retries only incomplete delivery",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; industrial/tests/Industrial.ProcessCrashFixture"
     },
     {
       "requirement": "two-target mid-write crash resumes original instance and retries only incomplete delivery",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log"
     },
     {
       "requirement": "concurrent claims, lease renewal and staged-file identity guard",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; DeliveryHeartbeatTests.HeartbeatRenewsOnIntervalAndCompletesSlowOperation=passed; DeliveryHeartbeatTests.FailedRenewalCancelsTheOperationAndSurfacesTheLoss=passed; DeliveryHeartbeatTests.SlowSinkDeliveryKeepsItsLeaseValidAndCompletes=passed; DeliveryHeartbeatTests.FailedRenewalAbortsTheSlowSinkAndLeavesTheClaimFenced=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatRenewsAndCompletesSlowWork=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatActuallyExtendsLedgerLease=passed; ImmutableDataConsistencyTests.HeartbeatWillNotStartAlreadyLostExecutionLease=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatLossCancelsSlowWorkAndSurfacesFailure=passed; DeliveryHeartbeatTests.HeartbeatRenewsOnIntervalAndCompletesSlowOperation=passed; DeliveryHeartbeatTests.FailedRenewalCancelsTheOperationAndSurfacesTheLoss=passed; DeliveryLeaseTests.LeaseRenewalExtendsOnlyTheCurrentClaim=passed; DeliveryLeaseTests.ConcurrentClaimsProduceExactlyOneValidToken=passed"
     },
     {
       "requirement": "ledger claim/lease/retry state machine",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; DeliveryHeartbeatTests.HeartbeatRenewsOnIntervalAndCompletesSlowOperation=passed; DeliveryHeartbeatTests.FailedRenewalCancelsTheOperationAndSurfacesTheLoss=passed; DeliveryHeartbeatTests.SlowSinkDeliveryKeepsItsLeaseValidAndCompletes=passed; DeliveryHeartbeatTests.FailedRenewalAbortsTheSlowSinkAndLeavesTheClaimFenced=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatRenewsAndCompletesSlowWork=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatActuallyExtendsLedgerLease=passed; ImmutableDataConsistencyTests.HeartbeatWillNotStartAlreadyLostExecutionLease=passed; ImmutableDataConsistencyTests.ExecutionHeartbeatLossCancelsSlowWorkAndSurfacesFailure=passed; DeliveryHeartbeatTests.HeartbeatRenewsOnIntervalAndCompletesSlowOperation=passed; DeliveryHeartbeatTests.FailedRenewalCancelsTheOperationAndSurfacesTheLoss=passed; DeliveryLeaseTests.LeaseRenewalExtendsOnlyTheCurrentClaim=passed; DeliveryLeaseTests.ConcurrentClaimsProduceExactlyOneValidToken=passed"
     },
     {
       "requirement": "stage output resume and EF migrations",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; StageOutputStoreTests.RoundTripReturnsExactlyTheCommittedRecordsWithAnIntegritySidecar=passed; StageOutputStoreTests.TruncatedCommittedSpoolThrowsDuringEnumerationInsteadOfReturningFewerRecords=passed; StageOutputStoreTests.CorruptedJsonLineThrowsWithItsLineNumber=passed; StageOutputStoreTests.TerminalInstanceStageIsCleanedAfterRetention=passed; StageOutputStoreTests.NonTerminalInstanceStageIsRetained=passed; StageOutputStoreTests.MissingOrCorruptSpoolDoesNotBreakCleanup=passed; StageOutputStoreTests.OrphanSpoolsAndPartialsAreReclaimedAfterSafetyWindow=passed"
     },
     {
       "requirement": "multi-target partial failure retries only the failed target and preserves successful targets",
-      "status": "failed",
-      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46227613274",
-      "evidence": "industrial-dotnet.log; CrashRecoveryTests.TwoTargetMidWriteCrashResumesAndRetriesOnlyTheIncompleteTarget=passed; CrashRecoveryTests.DeliveryRetryReusesPublishedMappingAndValidation=passed; LedgerCorrectnessTests.RetryCanTargetOneFailedDelivery=passed; LedgerCorrectnessTests.SuccessfulRetryRollsUpFileStatus=passed; CollectionPipelineTests.ArchiveFailureIsRetriedWithoutRepeatingDatabaseDelivery=passed; multi-target-real-E2E=passed (https://github.com/ccb1900/gocordis/actions/runs/46227613274)"
+      "status": "passed",
+      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/46228889049",
+      "evidence": "industrial-dotnet.log; CrashRecoveryTests.TwoTargetMidWriteCrashResumesAndRetriesOnlyTheIncompleteTarget=passed; CrashRecoveryTests.DeliveryRetryReusesPublishedMappingAndValidation=passed; LedgerCorrectnessTests.RetryCanTargetOneFailedDelivery=passed; LedgerCorrectnessTests.SuccessfulRetryRollsUpFileStatus=passed; CollectionPipelineTests.ArchiveFailureIsRetriedWithoutRepeatingDatabaseDelivery=passed; multi-target-real-E2E=passed (https://github.com/ccb1900/gocordis/actions/runs/46228889049)"
     },
     {
       "requirement": "stage cleanup cannot bypass the unified cleanup lease; preflight and delivery share one immutable file handle; crash orphans are reclaimed",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; StageOutputStore.CleanupAsync requires MaintenanceLease; StageOutputStore.ReadAsync validate+deliver on one FileStream; StageOutputStoreTests.OrphanSpoolsAndPartialsAreReclaimedAfterSafetyWindow"
     },
     {
       "requirement": "disconnect and large-file recovery",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log"
     },
     {
@@ -610,12 +610,12 @@
     },
     {
       "requirement": "run path unification: legacy run-collection command is removed; collections run only through Elsa and the shared ledger",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; BindingRunIntegrityTests.RunCollectionCommandIsRemovedAndOnlyElsaRunsACollection=passed; IndustrialUiPluginTests.CollectionRunsGoThroughElsaAndTheSharedLedger=passed"
     },
     {
       "requirement": "stage data lifecycle: terminal-instance stages are reclaimed after retention, non-terminal stages stay, and corrupt/missing spools do not break maintenance",
-      "status": "failed",
+      "status": "passed",
       "evidence": "industrial-dotnet.log; StageOutputStoreTests.RoundTripReturnsExactlyTheCommittedRecordsWithAnIntegritySidecar=passed; StageOutputStoreTests.TruncatedCommittedSpoolThrowsDuringEnumerationInsteadOfReturningFewerRecords=passed; StageOutputStoreTests.CorruptedJsonLineThrowsWithItsLineNumber=passed; StageOutputStoreTests.TerminalInstanceStageIsCleanedAfterRetention=passed; StageOutputStoreTests.NonTerminalInstanceStageIsRetained=passed; StageOutputStoreTests.MissingOrCorruptSpoolDoesNotBreakCleanup=passed; StageOutputStoreTests.OrphanSpoolsAndPartialsAreReclaimedAfterSafetyWindow=passed"
     }
   ]

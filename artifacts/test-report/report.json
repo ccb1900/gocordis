@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-29T18:05:11.655356+00:00",
+  "generatedAt": "2026-11-29T19:17:16.706150+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "a9ea9ef248727c115e5aee25ede8200f4d9e3f28",
+  "commit": "dd341a614a78c28c2aeb417b3bce13ad48ff16f0",
   "statusVocabulary": [
     "passed",
     "skipped",
@@ -69,7 +69,7 @@
       "exitCode": 0,
       "executionStatus": "passed",
       "countStatus": "parsed",
-      "passed": 244,
+      "passed": 250,
       "skipped": 0,
       "log": "industrial-dotnet.log"
     },
@@ -78,7 +78,7 @@
       "exitCode": 0,
       "executionStatus": "passed",
       "countStatus": "parsed",
-      "passed": 38,
+      "passed": 40,
       "skipped": 0,
       "log": "industrial-frontend.log"
     },
@@ -156,7 +156,7 @@
     }
   ],
   "totals": {
-    "passed": 1128,
+    "passed": 1136,
     "skipped": 7,
     "failedSuites": [],
     "unparsedSuites": [],
@@ -616,6 +616,16 @@
       "evidence": "industrial-dotnet.log; FileProfileRuntimeTests.SharedReaderBrokerRoutesLogExtension=passed; FileProfileRuntimeTests.SharedReaderBrokerRoutesTextExtension=passed; FileProfileRuntimeTests.LogFileProfileRunsThroughThePublishedWorkflowToTheTarget=passed"
     },
     {
+      "requirement": "industrial plugin graph keeps composition roots at the hosts and consumes cleanup through shared contracts",
+      "status": "passed",
+      "evidence": "industrial-dotnet.log; IndustrialBoundaryTests.NonHostProjectsDoNotReferenceAHost=passed; IndustrialBoundaryTests.DomainProjectsDoNotReferenceExecutionOrPlugins=passed; IndustrialBoundaryTests.HostsAreTheOnlyCompositionRoots=passed; IndustrialBoundaryTests.PluginsConsumeStageMaintenanceThroughTheSharedContract=passed"
+    },
+    {
+      "requirement": "industrial query DTO fixtures are consumed by both C# assertions and the real frontend parsers",
+      "status": "passed",
+      "evidence": "industrial-dotnet.log; IndustrialDtoContractTests.ExecutionCenterWireShapeMatchesTheSharedFixture=passed; IndustrialDtoContractTests.FileDetailsWireShapeMatchesTheSharedFixture=passed"
+    },
+    {
       "requirement": "multi-target partial failure retries only the failed target and preserves successful targets",
       "status": "failed",
       "passingResult": null,
@@ -634,7 +644,7 @@
     {
       "requirement": "unified test report",
       "status": "failed",
-      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1128, \"skipped\": 7, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
+      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1136, \"skipped\": 7, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
     },
     {
       "requirement": "run path unification: legacy run-collection command is removed; collections run only through Elsa and the shared ledger",

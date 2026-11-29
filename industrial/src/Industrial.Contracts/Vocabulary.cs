@@ -504,6 +504,36 @@ public sealed record ProcessingResult(
 public sealed record StageOutputView(
     string InstanceId, string NodeId, string Kind, string Fingerprint, string RefId);
 
+/// <summary>Outcome of one ledger-driven stage cleanup pass. Failures are
+/// evidence, never a maintenance crash; retained entries explain why a row was
+/// kept so an operator can tell "still needed" from "deleted".</summary>
+public sealed record StageCleanupReport(
+    int StageRows,
+    long StageBytes,
+    int Candidates,
+    int RowsDeleted,
+    int FilesDeleted,
+    long DeletedBytes,
+    IReadOnlyList<string> Retained,
+    IReadOnlyList<string> Failures,
+    bool MaintenanceBlocked,
+    DateTimeOffset At,
+    int Orphans = 0,
+    long OrphanBytes = 0,
+    IReadOnlyList<string>? OrphanFailures = null,
+    bool LeaseLost = false);
+
+/// <summary>Shared-contract view of the one execution/maintenance lease. A UI
+/// plugin must never cast a provider from another collectible ALC to a concrete
+/// implementation type.</summary>
+public interface IStageCleanupLease : IAsyncDisposable
+{
+    string Name { get; }
+    string Token { get; }
+    bool Lost { get; }
+    ValueTask<bool> EnsureValidAsync(CancellationToken ct = default);
+}
+
 public interface IStageOutputStore
 {
     ValueTask<T?> TryGetAsync<T>(string instanceId, string nodeId, string fingerprint,
@@ -514,6 +544,10 @@ public interface IStageOutputStore
         IAsyncEnumerable<RecordEnvelope> records, CancellationToken ct = default);
     IAsyncEnumerable<RecordEnvelope> ReadAsync(DatasetRef dataset, CancellationToken ct = default);
     ValueTask<IReadOnlyList<StageOutputView>> ListAsync(string instanceId, CancellationToken ct = default);
+    ValueTask<StageCleanupReport> CleanupAsync(
+        IReadOnlySet<string> terminalInstanceIds, TimeSpan retention,
+        IStageCleanupLease lease, CancellationToken ct = default,
+        TimeSpan? orphanRetention = null);
 }
 
 public sealed record CollectionRun(

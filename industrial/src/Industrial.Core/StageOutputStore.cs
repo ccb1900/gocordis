@@ -8,25 +8,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Industrial.Core;
 
-/// <summary>Outcome of one ledger-driven stage cleanup pass. Failures are
-/// evidence, never a maintenance crash; retained entries explain why a row was
-/// kept so an operator can tell "still needed" from "deleted".</summary>
-public sealed record StageCleanupReport(
-    int StageRows,
-    long StageBytes,
-    int Candidates,
-    int RowsDeleted,
-    int FilesDeleted,
-    long DeletedBytes,
-    IReadOnlyList<string> Retained,
-    IReadOnlyList<string> Failures,
-    bool MaintenanceBlocked,
-    DateTimeOffset At,
-    int Orphans = 0,
-    long OrphanBytes = 0,
-    IReadOnlyList<string>? OrphanFailures = null,
-    bool LeaseLost = false);
-
 /// <summary>Cordis-owned data plane. Elsa keeps control flow; this store keeps
 /// stage outputs as small refs plus an NDJSON spool so a resumed Activity never
 /// needs to re-read or re-transform a completed stage.</summary>
@@ -334,7 +315,7 @@ public sealed class StageOutputStore : IStageOutputStore
     /// needs the committed stage to avoid re-reading/re-transforming input.</summary>
     public ValueTask<StageCleanupReport> CleanupAsync(
         IReadOnlySet<string> terminalInstanceIds, TimeSpan retention,
-        MaintenanceLease lease, CancellationToken ct = default,
+        IStageCleanupLease lease, CancellationToken ct = default,
         TimeSpan? orphanRetention = null)
     {
         ArgumentNullException.ThrowIfNull(terminalInstanceIds);
@@ -350,7 +331,7 @@ public sealed class StageOutputStore : IStageOutputStore
     /// before their DB row; a file failure keeps the row so the next pass can
     /// retry. Missing spools are already-cleaned state and never fail the pass.</summary>
     public async ValueTask<StageCleanupReport> CleanupAsync(
-        Func<string, bool> isTerminal, TimeSpan retention, MaintenanceLease lease,
+        Func<string, bool> isTerminal, TimeSpan retention, IStageCleanupLease lease,
         CancellationToken ct = default, TimeSpan? orphanRetention = null)
     {
         ArgumentNullException.ThrowIfNull(isTerminal);

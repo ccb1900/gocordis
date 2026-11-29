@@ -134,7 +134,7 @@ public sealed class IndustrialUiComponent : Component
         var workflows = context.Require(IndustrialKeys.WorkflowRegistry);
         var nodes = context.Require(IndustrialKeys.NodeCatalog);
         var ledger = context.Require(IndustrialKeys.CollectionLedger);
-        var stageStore = context.Require(IndustrialKeys.StageOutputStore) as StageOutputStore;
+        var stageStore = context.Require(IndustrialKeys.StageOutputStore);
         var stageRetention = TimeSpan.FromDays(Math.Clamp(
             int.TryParse(Setting("stageRetentionDays", "7"), out var parsedDays) ? parsedDays : 7,
             0, 365));
@@ -831,15 +831,10 @@ public sealed class IndustrialUiComponent : Component
     /// about to reuse committed stages. Failures are published in the report;
     /// maintenance itself never throws on a bad spool or row.</summary>
     private async ValueTask RunStageMaintenanceAsync(
-        ICollectionLedger ledger, StageOutputStore? stageStore, TimeSpan retention, CancellationToken ct)
+        ICollectionLedger ledger, IStageOutputStore stageStore, TimeSpan retention, CancellationToken ct)
     {
         try
         {
-            if (stageStore is null)
-            {
-                _stageMaintenanceError = "stage store does not support ledger-driven cleanup";
-                return;
-            }
             var lease = await MaintenanceCoordination.BeginCleanupAsync(ledger, ct);
             if (lease is null)
             {

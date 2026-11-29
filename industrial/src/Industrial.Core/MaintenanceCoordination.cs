@@ -15,7 +15,7 @@ public static class MaintenanceNames
 /// <summary>A claimed execution or cleanup lease. Execution callers should own a
 /// <see cref="MaintenanceHeartbeat"/> for the entire operation; cleanup callers
 /// must check <see cref="EnsureValidAsync"/> on every deletion boundary.</summary>
-public sealed class MaintenanceLease : IAsyncDisposable
+public sealed class MaintenanceLease : IStageCleanupLease
 {
     private readonly ICollectionLedger _ledger;
     private readonly TimeSpan _lease;

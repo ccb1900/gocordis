@@ -81,7 +81,7 @@ export default function register(api: BuiltinFacade) {
   disposers.push(api.widgets.register("gocordis-console-badge", ConsoleBadge) as never);
   disposers.push(api.actions.register({
     id: "gocordis-console.ping",
-    title: "Console Ping",
+    title: "控制台连通性检测",
     run: () => facade().api.hubCommand("gocordis-console/ping", { source: "action" }),
   }) as never);
   disposers.push(api.settings.register(({ pluginId }: { pluginId: string }) => (

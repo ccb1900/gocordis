@@ -125,14 +125,14 @@ public sealed class WebConsoleComponent : Component
         await context.RegisterUiPageAsync(ui, owner, new UiPageDefinition(
             PageId, "内置控制台", "/console", "gocordis-console-overview",
             Icon: "dashboard", Description: "Web Console 传输插件自身的页面",
-            Order: -100, Group: "Gocordis/Console"));
+            Order: -100, Group: "Gocordis/控制台"));
         await context.RegisterUiRouteAsync(ui, owner, new UiRouteDefinition(
             PageId + "-route", "/console", PageId, "shell", -100));
         await context.RegisterUiNavigationAsync(ui, owner, new UiNavigationDefinition(
             PageId + "-nav", "内置控制台", "/console", "dashboard",
-            "Gocordis/Console", PageId, -100));
+            "Gocordis/控制台", PageId, -100));
         await context.RegisterUiPanelAsync(ui, owner, new UiPanelDefinition(
-            "gocordis-console-status", "Console 插件状态", "bottom", "gocordis-console-status",
+            "gocordis-console-status", "控制台插件状态", "bottom", "gocordis-console-status",
             Pages: [PageId]));
         await context.RegisterUiExtensionAsync(ui, owner, new UiExtensionDefinition(
             "gocordis-console-footer", "shell.footer", "host-status", PageId));

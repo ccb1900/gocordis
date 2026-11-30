@@ -25,7 +25,7 @@ async function choose(page: any, label: string, option: string) {
 }
 
 async function chooseIndex(page: any, label: string, value: string) {
-  await page.getByLabel(label).selectOption(value);
+  await choose(page, label, value);
 }
 
 async function addNode(page: any, title: string, index = 0) {
@@ -134,7 +134,7 @@ test("blank environment: browser-only create, configure, run, fail, repair, retr
   })).toBe(5);
 
   await page.getByRole("button", { name: /属\s*性/ }).click();
-  await page.getByLabel("运行资源").selectOption("flow-source");
+  await choose(page, "运行资源", "flow-source");
   const saveRequest = page.waitForRequest(request =>
     request.method() === "POST" && request.url().includes("/api/command/industrial/save-workflow"));
   await page.getByRole("button", { name: /保\s*存/ }).click();

@@ -32,7 +32,7 @@ vi.mock("antd", async () => {
   InputNumber: Box,
   Select: (props: any) => {
     selects.push(props);
-    return React.createElement("div");
+    return React.createElement("div", { "aria-label": props["aria-label"] });
   },
   Switch: Box,
   Table: Box,
@@ -81,8 +81,8 @@ describe("schema-driven property form", () => {
     }));
 
     expect(formItems.find((item) => item.name === "enabled")?.valuePropName).toBe("checked");
-    const picker = screen.getByLabelText("Source") as HTMLSelectElement;
-    expect(Array.from(picker.options).map((option) => option.value)).toEqual(["", "share"]);
+    const picker = selects.find((props) => props["aria-label"] === "Source");
+    expect(picker?.options.map((option: { value: string }) => option.value)).toEqual(["share"]);
     expect(screen.getByText(/凭证 Account/)).toBeTruthy();
 
     fireEvent.click(screen.getByText("应用配置"));

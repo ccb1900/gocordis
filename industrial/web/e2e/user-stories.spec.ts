@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
-import { bindingStep, chooseAntd, chooseAntdByTyping, openBindingAdvanced, openBindingImports } from "./selectors";
+import { bindingStep, chooseAntd, chooseAntdByTyping, chooseAntdMany, openBindingAdvanced, openBindingImports } from "./selectors";
 
 const flow = {
   workflowId: "browser-user-flow",
@@ -77,7 +77,7 @@ test("a user previews a backfill before running it", async ({ page }) => {
   expect((await page.request.post("/api/command/industrial/save-workflow", { data: previewFlow })).ok()).toBe(true);
   await page.goto("/industrial/designer?workflowId=browser-user-flow");
   await page.getByTestId("open-backfill-preview").click();
-  await page.getByLabel("运行资源").selectOption("backfill-source").catch(() => {});
+  await chooseAntd(page, "运行资源", "backfill-source");
   await page.getByRole("button", { name: /扫描最近 1 天/ }).click();
   await expect(page.getByText(/发现 \d+ 个文件/)).toBeVisible();
   await expect.poll(async () => page.getByText(/recent\.csv/).count()).toBeGreaterThan(0);
@@ -346,7 +346,7 @@ test("a quick wizard creates and publishes a standard workflow", async ({ page }
   expect(source && target).toBeTruthy();
   await page.getByLabel("任务名称").fill("Wizard flow");
   await chooseAntd(page, "数据来源", `${source.name} (${source.type})`);
-  await page.getByLabel("目标资源 ID 列表").selectOption(target.id);
+  await chooseAntdMany(page, "目标资源 ID 列表", [`${target.name} (${target.type})`]);
   const savedRequest = page.waitForRequest(request =>
     request.method() === "POST" && request.url().includes("/api/command/industrial/save-workflow"));
   const publishedResponse = page.waitForResponse(response =>

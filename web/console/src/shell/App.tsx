@@ -249,7 +249,7 @@ export default function App() {
               background: "linear-gradient(135deg, #4d6bfe, #7b5bff)", color: "#fff", fontWeight: 700, fontSize: 14,
             }}>C</div>
             <div>
-              <Typography.Text strong style={{ display: "block", fontSize: 13, color: "#e8ebf3" }}>cordis console</Typography.Text>
+              <Typography.Text strong style={{ display: "block", fontSize: 13, color: "#e8ebf3" }}>Gocordis 控制台</Typography.Text>
               <Typography.Text style={{ display: "block", fontSize: 11, fontFamily: "monospace", color: "#626b80" }}>gocordis</Typography.Text>
             </div>
           </div>

@@ -74,13 +74,10 @@ function ResourcePicker({ value, onChange, resources, resourceType, label, onCre
   const selected = resources.find((resource) => resource.id === value);
   return (
     <div>
-      <select aria-label={label} value={value ?? ""}
-        onChange={(event) => onChange?.(event.target.value || undefined)}>
-        <option value="">未选择</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>{option.label}</option>
-        ))}
-      </select>
+      <Select aria-label={label} allowClear placeholder="未选择"
+        value={value || undefined}
+        onChange={(selected: string | undefined) => onChange?.(selected || undefined)}
+        options={options} />
       {selected && (
         <Typography.Text type={selected.enabled === false ? "danger" : "success"}
           data-testid="resource-picker-status" style={{ fontSize: 11, display: "block" }}>
@@ -224,19 +221,19 @@ export function PropertyEditor(props: PropertyEditorProps) {
     {
       title: "起点节点", key: "reconnect-source", width: 108,
       render: (_: unknown, row: EdgeRow) => (
-        <select aria-label={`连线 ${row.index} 起点节点`} value={row.source}
-          onChange={(event) => onUpdateEdge(row.index, { ...row, source: event.target.value })}>
-          {nodes.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-        </select>
+        <Select size="small" style={{ width: 108 }} aria-label={`连线 ${row.index} 起点节点`}
+          value={row.source}
+          onChange={(source: string) => onUpdateEdge(row.index, { ...row, source })}
+          options={nodes.map((item) => ({ value: item.id, label: item.id }))} />
       ),
     },
     {
       title: "终点节点", key: "reconnect-target", width: 108,
       render: (_: unknown, row: EdgeRow) => (
-        <select aria-label={`连线 ${row.index} 终点节点`} value={row.target}
-          onChange={(event) => onUpdateEdge(row.index, { ...row, target: event.target.value })}>
-          {nodes.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-        </select>
+        <Select size="small" style={{ width: 108 }} aria-label={`连线 ${row.index} 终点节点`}
+          value={row.target}
+          onChange={(target: string) => onUpdateEdge(row.index, { ...row, target })}
+          options={nodes.map((item) => ({ value: item.id, label: item.id }))} />
       ),
     },
     {
@@ -357,16 +354,14 @@ export function PropertyEditor(props: PropertyEditorProps) {
         {showAllEdges ? "仅看当前节点" : "显示全部连线"}
       </Button>}
       {nodes.length > 1 && <Space wrap style={{ marginBottom: 8 }}>
-        <select aria-label="连线起点" value={fromNode ?? ""}
-          onChange={(event) => setFromNode(event.target.value || undefined)}>
-          <option value="">起点节点</option>
-          {nodes.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-        </select>
-        <select aria-label="连线终点" value={toNode ?? ""}
-          onChange={(event) => setToNode(event.target.value || undefined)}>
-          <option value="">终点节点</option>
-          {nodes.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-        </select>
+        <Select aria-label="连线起点" allowClear placeholder="起点节点"
+          value={fromNode || undefined}
+          onChange={(value: string | undefined) => setFromNode(value || undefined)}
+          options={nodes.map((item) => ({ value: item.id, label: item.id }))} />
+        <Select aria-label="连线终点" allowClear placeholder="终点节点"
+          value={toNode || undefined}
+          onChange={(value: string | undefined) => setToNode(value || undefined)}
+          options={nodes.map((item) => ({ value: item.id, label: item.id }))} />
         <Button size="small" disabled={!fromNode || !toNode || fromNode === toNode}
           onClick={() => {
             if (fromNode && toNode) onCreateEdge(fromNode, toNode);

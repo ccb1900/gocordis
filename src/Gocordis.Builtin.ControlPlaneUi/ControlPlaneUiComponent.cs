@@ -31,12 +31,12 @@ public sealed class ControlPlaneUiComponent : Component
         await context.RegisterUiPageAsync(ui, owner, new UiPageDefinition(
             "plugin-control-plane", "插件控制面", "/plugins/control-plane", "plugin-explorer",
             Icon: "setting", Description: "受保护内置插件提供的控制面 UI",
-            Order: -60, Group: "Gocordis/Console"));
+            Order: -60, Group: "Gocordis/控制台"));
         await context.RegisterUiRouteAsync(ui, owner, new UiRouteDefinition(
             "plugin-control-plane-route", "/plugins/control-plane", "plugin-control-plane", "shell", -60));
         await context.RegisterUiNavigationAsync(ui, owner, new UiNavigationDefinition(
             "plugin-control-plane-nav", "插件控制面", "/plugins/control-plane", "setting",
-            "Gocordis/Console", "plugin-control-plane", -60));
+            "Gocordis/控制台", "plugin-control-plane", -60));
         await context.RegisterUiPanelAsync(ui, owner, new UiPanelDefinition(
             "gocordis-event-feed", "观察事件流", "bottom", "event-feed"));
         await BuiltinUiModule.RegisterAsync(

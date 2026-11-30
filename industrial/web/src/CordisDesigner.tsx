@@ -582,21 +582,23 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
                 {
                   key: "fit",
                   label: (
-                    <button type="button" data-testid="designer-fit" title="缩放并容纳所有节点"
+                    <Button type="text" size="small" block data-testid="designer-fit"
+                      title="缩放并容纳所有节点"
                       onClick={() => {
                         graphRef.current?.fitView?.({ when: "always" });
                         setViewMenuOpen(false);
-                      }}>适应画布</button>
+                      }}>适应画布</Button>
                   ),
                 },
                 {
                   key: "center",
                   label: (
-                    <button type="button" data-testid="designer-center" title="保持当前缩放并把画布居中"
+                    <Button type="text" size="small" block data-testid="designer-center"
+                      title="保持当前缩放并把画布居中"
                       onClick={() => {
                         graphRef.current?.fitCenter?.();
                         setViewMenuOpen(false);
-                      }}>居中</button>
+                      }}>居中</Button>
                   ),
                 },
               ],
@@ -611,15 +613,16 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
             <Button size="small" loading={busy} onClick={() => void publish()}>发布</Button>
             <Button size="small" type="primary" loading={busy} onClick={() => void run()}>运行</Button>
           </Space>
-          <select
+          <Select
             className="industrial-resource-select"
+            size="small"
             aria-label="运行资源"
-            value={resourceId}
-            onChange={(event) => setResourceId(event.target.value)}
-          >
-            <option value="">运行资源</option>
-            {resourceIds.map((id) => <option key={id} value={id}>{id}</option>)}
-          </select>
+            placeholder="运行资源"
+            allowClear
+            value={resourceId || undefined}
+            onChange={(value: string | undefined) => setResourceId(value ?? "")}
+            options={resourceIds.map((id) => ({ value: id, label: id }))}
+          />
           <InputNumber
             className="industrial-backfill-input"
             size="small"

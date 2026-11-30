@@ -65,9 +65,9 @@ test("real browser edits and saves a complete workflow", async ({ page }) => {
 test("industrial product opens on the workflow list and links into a designer", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/industrial\/workflows$/);
-  await page.getByRole("menuitem", { name: "Industrial" }).click();
-  await expect(page.getByRole("menuitem", { name: "Workflows" }).first()).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Workflow Designer" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "工业采集" }).click();
+  await expect(page.getByRole("menuitem", { name: "采集工作流" }).first()).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "工作流设计器" })).toHaveCount(0);
   const link = page.getByRole("button", { name: "browser-flow" });
   await expect(link).toBeVisible();
   await page.getByRole("row").filter({ hasText: "browser-flow" })

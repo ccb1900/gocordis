@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { bindingStep, fillKeyValueEditor, fillRuleRows, openBindingAdvanced } from "./selectors";
+import { bindingStep, chooseAntd, fillKeyValueEditor, fillRuleRows, openBindingAdvanced } from "./selectors";
 
 // Browser-facing regressions for the audited command/config surfaces. Every
 // assertion goes through the real console HTTP commands and queries.
@@ -11,7 +11,7 @@ test("a rejected command reaches the component catch and does not report success
   await page.getByLabel("机台 ID 列表").fill("audit-machine");
   await page.getByLabel("文件配置 ID 列表").fill("audit-profile");
   await page.getByLabel("目标资源 ID 列表").fill("audit-target");
-  await page.getByLabel("绑定触发策略").selectOption("schedule");
+  await chooseAntd(page, "绑定触发策略", "定时");
   await page.getByLabel("绑定 Cron").fill("0 99 * * *"); // five fields, invalid hour
   await bindingStep(page, "2 预览并创建");
   await page.getByRole("button", { name: "生成绑定" }).click();

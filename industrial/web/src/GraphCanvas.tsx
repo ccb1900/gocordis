@@ -5,6 +5,7 @@
 
 import type { Graph } from "@antv/g6";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { Button } from "./facade-antd";
 import { graphBehaviors, graphOptions, positionsFromG6, workflowToG6 } from "./graph-model";
 import type { ExecutionStateView, NodeDescriptor, WorkflowDefinition } from "./types";
 
@@ -205,16 +206,20 @@ export function GraphCanvas(props: GraphCanvasProps) {
         />
         {menu && <div className="industrial-context-menu" style={{ left: menu.x, top: menu.y }}>
           {menu.type === "node" ? <>
-            <button onClick={() => { onDuplicateNode?.(menu.id); setMenu(null); }}>复制节点</button>
-            <button onClick={() => { onDeleteNodeById?.(menu.id); setMenu(null); }}>删除节点</button>
+            <Button type="text" size="small" block
+              onClick={() => { onDuplicateNode?.(menu.id); setMenu(null); }}>复制节点</Button>
+            <Button type="text" size="small" block
+              onClick={() => { onDeleteNodeById?.(menu.id); setMenu(null); }}>删除节点</Button>
           </> : <>
-            <button onClick={() => { onSelectEdge?.(menu.id); setMenu(null); }}>编辑连线</button>
-            <button onClick={() => { onDeleteEdgeById?.(menu.id); setMenu(null); }}>删除连线</button>
+            <Button type="text" size="small" block
+              onClick={() => { onSelectEdge?.(menu.id); setMenu(null); }}>编辑连线</Button>
+            <Button type="text" size="small" block
+              onClick={() => { onDeleteEdgeById?.(menu.id); setMenu(null); }}>删除连线</Button>
           </>}
         </div>}
         <div className="industrial-graph-hint">
           红色节点=最近运行失败 · Shift+点击多选 · Shift+拖拽框选 · Ctrl/⌘+A 全选 · 方向键微移 · 端口拖拽连线 · 滚轮缩放 · 空格/中键平移
-          <button type="button" data-testid="designer-snap" onClick={snapToGrid}>对齐到网格</button>
+          <Button size="small" data-testid="designer-snap" onClick={snapToGrid}>对齐到网格</Button>
         </div>
       </div>
     </div>

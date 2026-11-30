@@ -42,11 +42,11 @@ public sealed class InsightUiComponent : Component
             await context.RegisterUiPageAsync(ui, owner, new UiPageDefinition(
                 id, title, route, renderer, Icon: icon,
                 Description: "受保护内置洞察插件提供的页面",
-                Order: order, Group: "Gocordis/Console"));
+                Order: order, Group: "Gocordis/控制台"));
             await context.RegisterUiRouteAsync(ui, owner, new UiRouteDefinition(
                 id + "-route", route, id, "shell", order));
             await context.RegisterUiNavigationAsync(ui, owner, new UiNavigationDefinition(
-                id + "-nav", title, route, icon, "Gocordis/Console", id, order));
+                id + "-nav", title, route, icon, "Gocordis/控制台", id, order));
         }
 
         await BuiltinUiModule.RegisterAsync(

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { chooseAntd } from "./selectors";
 
 const definition = {
   workflowId: "advanced-designer-flow",
@@ -92,7 +93,7 @@ test("designer guides, snapping, copy/paste, edge reconnect and deletion", async
   await expect(related).toBeVisible();
   const showAll = page.getByRole("button", { name: "显示全部连线" });
   if (await showAll.isVisible()) await showAll.click();
-  await page.getByLabel("连线 0 起点节点").selectOption("store");
+  await chooseAntd(page, "连线 0 起点节点", "store");
   // A sink cannot be the source of this edge. Whether the editor reports the
   // incompatible port or the resulting duplicate, it must never create the
   // invalid store→read edge or lose the original src→read edge.

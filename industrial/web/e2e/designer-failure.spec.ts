@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import fs from "node:fs";
+import { chooseAntd } from "./selectors";
 
 const flow = {
   workflowId: "designer-failure-flow",
@@ -31,9 +33,11 @@ const graphNodes = (page: any) => page.evaluate(() => {
 
 test("designer marks the failed node and locates it after an in-page run", async ({ page }) => {
   test.setTimeout(120_000);
+  const brokenDir = `/tmp/gocordis-designer-failure-${Date.now().toString(36)}`;
+  fs.mkdirSync(brokenDir, { recursive: true });
   expect((await page.request.post("/api/command/industrial/save-resource", { data: {
     id: "broken-target", name: "Broken target", type: "sqlite", provider: "local",
-    config: { database: "/tmp/gocordis-industrial-browser-e2e/source" }, enabled: true,
+    config: { database: brokenDir }, enabled: true,
   } })).ok()).toBe(true);
   expect((await page.request.post("/api/command/industrial/save-workflow", { data: flow })).ok()).toBe(true);
   expect((await page.request.post("/api/command/industrial/publish-workflow", {
@@ -48,7 +52,7 @@ test("designer marks the failed node and locates it after an in-page run", async
   const locate = page.getByTestId("designer-locate-failure");
   await expect(locate).toBeDisabled();
 
-  await page.getByLabel("运行资源").selectOption("source-1");
+  await chooseAntd(page, "运行资源", "source-1");
   await page.getByRole("button", { name: /运\s*行/ }).click();
   await expect.poll(async () => {
     const center = await (await page.request.get("/api/query/industrial/execution-center")).json();

@@ -164,73 +164,73 @@ public sealed class IndustrialUiComponent : Component
 
         var pages = new[]
         {
-            Page("industrial.dashboard", "Industrial Dashboard", "/industrial", "dashboard", "Dashboard",
-                "industrial/dashboard-rows", 10, "Industrial",
-                [("metric", "Metric"), ("value", "Value")]),
+            Page("industrial.dashboard", "采集概览", "/industrial", "dashboard", "Dashboard",
+                "industrial/dashboard-rows", 10, "工业采集",
+                [("metric", "指标"), ("value", "数值")]),
             new UiPageDefinition(
-                "industrial.resources", "Resources", "/industrial/resources", "generic", "Database",
-                "Configure sources and targets",
+                "industrial.resources", "资源管理", "/industrial/resources", "generic", "Database",
+                "配置数据源与目标资源",
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-resource-console",
                     ["query"] = "industrial/resources",
                 }),
-                Order: 20, Group: "Industrial"),
+                Order: 20, Group: "工业采集"),
             // User-owned workflow creation lives in the client module; the
             // page and its data query remain backend contributions.
             new UiPageDefinition(
-                "industrial.workflows", "Workflows", "/industrial/workflows", "generic", "Apartment",
-                "Create and open collection workflows",
+                "industrial.workflows", "采集工作流", "/industrial/workflows", "generic", "Apartment",
+                "创建并打开采集工作流",
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-workflow-list",
                     ["query"] = "industrial/workflows",
                 }),
-                Order: 30, Group: "Industrial", Home: true),
+                Order: 30, Group: "工业采集", Home: true),
             // The backend owns the PAGE; the packaged client module only
             // contributes the renderer for this declarative block kind. This
             // is the Koishi-shaped split: one plugin, backend service + UI data.
             new UiPageDefinition(
-                "industrial.designer", "Workflow Designer", "/industrial/designer", "generic", "Branches",
-                "Industrial workflow designer",
+                "industrial.designer", "工作流设计器", "/industrial/designer", "generic", "Branches",
+                "工业采集工作流设计器",
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-workflow-canvas",
-                    ["title"] = "Workflow",
+                    ["title"] = "工作流",
                     ["query"] = "industrial/workflow-definitions",
                 }),
-                Order: 40, Group: "Industrial", HiddenFromMenu: true),
+                Order: 40, Group: "工业采集", HiddenFromMenu: true),
             new UiPageDefinition(
-                "industrial.executions", "Execution Center", "/industrial/executions", "generic", "Activity",
-                "Runs, files and per-target delivery results",
+                "industrial.executions", "执行中心", "/industrial/executions", "generic", "Activity",
+                "运行记录、文件与各目标交付结果",
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-execution-center",
                     ["query"] = "industrial/execution-center",
                 }),
-                Order: 50, Group: "Industrial"),
+                Order: 50, Group: "工业采集"),
             // File processing AND per-target delivery status are both visible.
             new UiPageDefinition(
-                "industrial.collections", "Collection History", "/industrial/collections", "generic", "History",
-                "Industrial collection and delivery history",
+                "industrial.collections", "采集历史", "/industrial/collections", "generic", "History",
+                "工业采集与交付历史",
                 new JsonArray(
                     new JsonObject
                     {
-                        ["kind"] = "table", ["title"] = "Files", ["query"] = "industrial/collections",
+                        ["kind"] = "table", ["title"] = "文件", ["query"] = "industrial/collections",
                         ["columns"] = new JsonArray(
-                            (JsonNode?)new JsonObject { ["key"] = "path", ["title"] = "Path" },
-                            (JsonNode?)new JsonObject { ["key"] = "sourceDate", ["title"] = "Source date" },
-                            (JsonNode?)new JsonObject { ["key"] = "status", ["title"] = "Status" }),
+                            (JsonNode?)new JsonObject { ["key"] = "path", ["title"] = "路径" },
+                            (JsonNode?)new JsonObject { ["key"] = "sourceDate", ["title"] = "源日期" },
+                            (JsonNode?)new JsonObject { ["key"] = "status", ["title"] = "状态" }),
                     },
                     new JsonObject
                     {
-                        ["kind"] = "table", ["title"] = "Target deliveries", ["query"] = "industrial/deliveries",
+                        ["kind"] = "table", ["title"] = "目标交付", ["query"] = "industrial/deliveries",
                         ["columns"] = new JsonArray(
-                            (JsonNode?)new JsonObject { ["key"] = "targetId", ["title"] = "Target" },
-                            (JsonNode?)new JsonObject { ["key"] = "status", ["title"] = "Status" },
-                            (JsonNode?)new JsonObject { ["key"] = "records", ["title"] = "Records" },
-                            (JsonNode?)new JsonObject { ["key"] = "attempts", ["title"] = "Attempts" },
-                            (JsonNode?)new JsonObject { ["key"] = "error", ["title"] = "Error" }),
+                            (JsonNode?)new JsonObject { ["key"] = "targetId", ["title"] = "目标" },
+                            (JsonNode?)new JsonObject { ["key"] = "status", ["title"] = "状态" },
+                            (JsonNode?)new JsonObject { ["key"] = "records", ["title"] = "记录数" },
+                            (JsonNode?)new JsonObject { ["key"] = "attempts", ["title"] = "尝试次数" },
+                            (JsonNode?)new JsonObject { ["key"] = "error", ["title"] = "错误" }),
                         ["rowActions"] = new JsonArray(new JsonObject
                         {
                             ["label"] = "重试此目标",
@@ -242,66 +242,66 @@ public sealed class IndustrialUiComponent : Component
                             },
                         }),
                     }),
-                Order: 60, Group: "Industrial"),
+                Order: 60, Group: "工业采集"),
             new UiPageDefinition(
-                "industrial.file-details", "File Details", "/industrial/files", "generic", "FileText",
-                "Per-file processing details and actionable failure diagnosis",
+                "industrial.file-details", "文件详情", "/industrial/files", "generic", "FileText",
+                "单个文件的处理详情与可操作的失败诊断",
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-file-details",
                     ["query"] = "industrial/file-details",
                 }),
-                Order: 65, Group: "Industrial"),
+                Order: 65, Group: "工业采集"),
             new UiPageDefinition(
-                "industrial.machines", "Machine Management", "/industrial/machines", "generic", "Desktop",
-                "Manage machines and the resources bound to them",
+                "industrial.machines", "机台管理", "/industrial/machines", "generic", "Desktop",
+                "管理机台及其绑定的资源",
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-machine-console",
                     ["query"] = "industrial/machines",
                     ["resourcesQuery"] = "industrial/machine-resources",
                 }),
-                Order: 70, Group: "Industrial"),
+                Order: 70, Group: "工业采集"),
             new UiPageDefinition(
-                "industrial.file-profiles", "File Profiles", "/industrial/file-profiles", "generic", "FileText",
-                "Reusable parsing, mapping and validation profiles",
+                "industrial.file-profiles", "文件配置", "/industrial/file-profiles", "generic", "FileText",
+                "可复用的解析、映射与校验配置",
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-file-profiles",
                     ["query"] = "industrial/file-profiles",
                 }),
-                Order: 78, Group: "Industrial"),
+                Order: 78, Group: "工业采集"),
             new UiPageDefinition(
-                "industrial.bindings", "Collection Bindings", "/industrial/bindings", "generic", "DeploymentUnit",
-                "Bind machines, file profiles and workflow templates without copying workflows",
+                "industrial.bindings", "采集绑定", "/industrial/bindings", "generic", "DeploymentUnit",
+                "绑定机台、文件配置与工作流模板，无需复制工作流",
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-binding-console",
                     ["query"] = "industrial/bindings",
                 }),
-                Order: 79, Group: "Industrial"),
+                Order: 79, Group: "工业采集"),
             new UiPageDefinition(
-                "industrial.wizard", "Quick Collection", "/industrial/wizard", "generic", "Thunderbolt",
-                "Create a simple directory-to-database collection task",
+                "industrial.wizard", "快速采集", "/industrial/wizard", "generic", "Thunderbolt",
+                "快速创建从目录到数据库的采集任务",
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-collection-wizard",
                     ["query"] = "industrial/resources",
                     ["nodesQuery"] = "industrial/nodes",
                 }),
-                Order: 5, Group: "Industrial"),
+                Order: 5, Group: "工业采集"),
             new UiPageDefinition(
-                "industrial.credentials", "Credential Management", "/industrial/credentials", "generic", "Key",
-                "Manage credential references without exposing secrets",
+                "industrial.credentials", "凭证管理", "/industrial/credentials", "generic", "Key",
+                "管理凭证引用且不暴露密钥",
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-credential-console",
                     ["query"] = "industrial/credentials",
                 }),
-                Order: 80, Group: "Industrial"),
-            Page("industrial.tasks", "Collection Tasks", "/industrial/tasks", "generic", "Schedule",
-                "industrial/workflows", 90, "Industrial",
-                [("workflowId", "Workflow"), ("version", "Version"), ("name", "Name")]),
+                Order: 80, Group: "工业采集"),
+            Page("industrial.tasks", "采集任务", "/industrial/tasks", "generic", "Schedule",
+                "industrial/workflows", 90, "工业采集",
+                [("workflowId", "工作流"), ("version", "版本"), ("name", "名称")]),
         };
         foreach (var page in pages)
         {
@@ -448,8 +448,8 @@ public sealed class IndustrialUiComponent : Component
                 ["collections"] = ledger.ListAllFilesAsync().GetAwaiter().GetResult().Count,
             }),
             ("industrial/dashboard-rows", () => new JsonArray(
-                (JsonNode?)new JsonObject { ["metric"] = "Resources", ["value"] = resources.ListAsync().GetAwaiter().GetResult().Count },
-                (JsonNode?)new JsonObject { ["metric"] = "Workflows", ["value"] = workflows.ListAsync().GetAwaiter().GetResult().Count },
+                (JsonNode?)new JsonObject { ["metric"] = "资源", ["value"] = resources.ListAsync().GetAwaiter().GetResult().Count },
+                (JsonNode?)new JsonObject { ["metric"] = "工作流", ["value"] = workflows.ListAsync().GetAwaiter().GetResult().Count },
                 (JsonNode?)new JsonObject { ["metric"] = "Nodes", ["value"] = nodes.ListAsync().GetAwaiter().GetResult().Count },
                 (JsonNode?)new JsonObject { ["metric"] = "Files", ["value"] = ledger.ListAllFilesAsync().GetAwaiter().GetResult().Count })),
             ("industrial/resources", () =>
@@ -2322,12 +2322,12 @@ public sealed class IndustrialUiComponent : Component
             }).ToArray()),
         });
         return new UiPageDefinition(
-            id, title, route, renderer, icon, $"Industrial page: {title}", views,
+            id, title, route, renderer, icon, $"工业采集页面：{title}", views,
             Actions:
             [
                 // A published workflow is run only through the Elsa command path.
-                new UiPageAction("Run workflow", "industrial/run-workflow"),
-                new UiPageAction("Retry failed", "industrial/retry-failed"),
+                new UiPageAction("运行工作流", "industrial/run-workflow"),
+                new UiPageAction("重试失败项", "industrial/retry-failed"),
             ],
             Order: order, Group: group, Home: home);
     }

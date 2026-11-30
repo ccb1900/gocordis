@@ -13,6 +13,7 @@ const component = (name: string) => {
 
 export const Alert = component("Alert");
 export const Button = component("Button");
+export const Checkbox = component("Checkbox");
 export const Divider = component("Divider");
 export const Drawer = component("Drawer");
 export const Dropdown = component("Dropdown");
@@ -38,6 +39,7 @@ export const Spin = component("Spin");
 export const Switch = component("Switch");
 export const Table = component("Table");
 export const Tag = component("Tag");
+export const Upload = component("Upload");
 export const Typography = Object.assign(component("Typography"), {
   Title: component("Typography.Title"),
   Text: component("Typography.Text"),

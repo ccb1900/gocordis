@@ -1,7 +1,7 @@
 // Bulk collection binding console. 80 machines x 10 file profiles creates 800
 // binding rows, never 800 workflow definitions.
 
-import { Alert, Button, Input, InputNumber, Modal, Select, Space, Table, Typography } from "./facade-antd";
+import { Alert, Button, Checkbox, Input, InputNumber, Modal, Select, Space, Table, Typography, Upload } from "./facade-antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { unwrapData } from "./dto";
 import { PageControls, pagedQuery } from "./PageControls";
@@ -447,9 +447,9 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
       <Typography.Title level={4} style={{ margin: 0 }}>
         采集任务绑定
-        <a href="/industrial/wizard" style={{ marginLeft: 12, fontSize: 13 }}>
+        <Button type="link" href="/industrial/wizard" style={{ marginLeft: 12, fontSize: 13 }}>
           快速创建采集任务
-        </a>
+        </Button>
       </Typography.Title>
       {error && <Alert type="error" showIcon message={error} />}
       <Space wrap>
@@ -524,10 +524,13 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
               <th style={{ textAlign: "left", padding: 4 }}>设备 / 格式</th>
               {profileIds.map((profile) => (
                 <th key={profile} style={{ padding: 4 }}>
-                  <input type="checkbox"
+                  <Checkbox
                     aria-label={`全选文件格式 ${profiles.find((item) => item.id === profile)?.name ?? profile}`}
                     checked={visibleMachines.length > 0 &&
                       visibleMachines.every((machine) => selectedRelations.has(pair(machine.id, profile)))}
+                    indeterminate={visibleMachines.some((machine) =>
+                      selectedRelations.has(pair(machine.id, profile))) &&
+                      !visibleMachines.every((machine) => selectedRelations.has(pair(machine.id, profile)))}
                     onChange={() => toggleProfileColumn(profile)} />
                   <div>{profiles.find((item) => item.id === profile)?.name ?? profile}</div>
                 </th>
@@ -538,9 +541,9 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
             {visibleMachines.map((machine) => (
               <tr key={machine.id} data-testid={`relation-row-${machine.id}`}>
                 <td style={{ padding: 4, whiteSpace: "nowrap" }}>
-                  <button type="button" aria-label={`${machine.name} 整行切换`}
+                  <Button size="small" type="text" aria-label={`${machine.name} 整行切换`}
                     onClick={() => toggleMachineRow(machine.id)}
-                    style={{ marginRight: 6 }}>整行</button>
+                    style={{ marginRight: 6 }}>整行</Button>
                   {machine.name} <Typography.Text type="secondary">({machine.group || "未分组"})</Typography.Text>
                 </td>
                 {profileIds.map((profile) => {
@@ -548,7 +551,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
                   const checked = selectedRelations.has(id);
                   return (
                     <td key={profile} style={{ textAlign: "center", padding: 4 }}>
-                      <input type="checkbox" aria-label={`${machine.name} 使用 ${profiles.find((item) => item.id === profile)?.name ?? profile}`}
+                      <Checkbox
+                        aria-label={`${machine.name} 使用 ${profiles.find((item) => item.id === profile)?.name ?? profile}`}
                         checked={checked} onChange={() => toggleRelation(machine.id, profile)} />
                     </td>
                   );
@@ -578,11 +582,9 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           value={targetIds.join(",")}
           onChange={(e: any) => setTargetIds(e.target.value.split(",")
             .map((item: string) => item.trim()).filter(Boolean))} />
-        <select aria-label="绑定触发策略" value={triggerKind}
-          onChange={(e: any) => setTriggerKind(e.target.value)}>
-          <option value="manual">手动</option>
-          <option value="schedule">定时</option>
-        </select>
+        <Select aria-label="绑定触发策略" style={{ width: 120 }} value={triggerKind}
+          onChange={setTriggerKind}
+          options={[{ value: "manual", label: "手动" }, { value: "schedule", label: "定时" }]} />
         <Input aria-label="绑定 Cron" placeholder="cron（定时策略）" value={cron}
           onChange={(e: any) => setCron(e.target.value)} />
         <Input aria-label="绑定时区" placeholder="时区（可选，如 Asia/Shanghai）" value={timezone}
@@ -659,31 +661,27 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       <Button loading={busy} onClick={() => void importBindingRows()}>导入采集绑定</Button>
       <Typography.Title level={5} style={{ margin: 0 }}>Excel 批量导入（.xlsx，选择即导入）</Typography.Title>
       <Space wrap>
-        <label>
-          机台 Excel
-          <input type="file" accept=".xlsx" aria-label="机台 Excel 文件"
-            onChange={(event: any) => void importExcel("machines", event.target.files?.[0])} />
-        </label>
-        <label>
-          文件配置 Excel
-          <input type="file" accept=".xlsx" aria-label="文件配置 Excel 文件"
-            onChange={(event: any) => void importExcel("profiles", event.target.files?.[0])} />
-        </label>
-        <label>
-          采集绑定 Excel
-          <input type="file" accept=".xlsx" aria-label="绑定 Excel 文件"
-            onChange={(event: any) => void importExcel("bindings", event.target.files?.[0])} />
-        </label>
+        <Upload accept=".xlsx" showUploadList={false} aria-label="机台 Excel 文件"
+          beforeUpload={(file: any) => { void importExcel("machines", file); return false; }}>
+          <Button>机台 Excel</Button>
+        </Upload>
+        <Upload accept=".xlsx" showUploadList={false} aria-label="文件配置 Excel 文件"
+          beforeUpload={(file: any) => { void importExcel("profiles", file); return false; }}>
+          <Button>文件配置 Excel</Button>
+        </Upload>
+        <Upload accept=".xlsx" showUploadList={false} aria-label="绑定 Excel 文件"
+          beforeUpload={(file: any) => { void importExcel("bindings", file); return false; }}>
+          <Button>采集绑定 Excel</Button>
+        </Upload>
       </Space>
       <Typography.Title level={5} style={{ margin: 0 }}>配置包（不含凭证）</Typography.Title>
       <Space wrap>
         <Button onClick={() => void exportConfig()}>导出配置</Button>
         <Button loading={busy} onClick={() => void importConfig()}>导入配置</Button>
-        <label>
-          上传配置文件
-          <input type="file" accept=".json,application/json" aria-label="上传配置文件"
-            onChange={(event: any) => void loadPackageFile(event.target.files?.[0])} />
-        </label>
+        <Upload accept=".json,application/json" showUploadList={false} aria-label="上传配置文件"
+          beforeUpload={(file: any) => { void loadPackageFile(file); return false; }}>
+          <Button>上传配置文件</Button>
+        </Upload>
       </Space>
       {importReport && (
         <Alert type="warning" showIcon data-testid="config-import-report"

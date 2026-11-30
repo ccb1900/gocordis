@@ -70,7 +70,8 @@ test("industrial product opens on the workflow list and links into a designer", 
   await expect(page.getByRole("menuitem", { name: "Workflow Designer" })).toHaveCount(0);
   const link = page.getByRole("button", { name: "browser-flow" });
   await expect(link).toBeVisible();
-  await page.getByTestId("workflow-open-designer").first().click();
+  await page.getByRole("row").filter({ hasText: "browser-flow" })
+    .getByTestId("workflow-open-designer").click();
   await expect(page).toHaveURL(/\/industrial\/designer\?workflowId=browser-flow$/);
   await expect(page.getByText("Industrial Workflow", { exact: true })).toBeVisible();
   await page.getByTestId("designer-back-to-workflows").click();

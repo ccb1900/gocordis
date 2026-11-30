@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-29T23:31:56.580761+00:00",
+  "generatedAt": "2026-11-30T00:27:54.834415+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "796d1687acbf801ecb9a3c60774d3327ce908133",
+  "commit": "ac781d8254c6788b06f0574f0ec2e88400e45436",
   "statusVocabulary": [
     "passed",
     "skipped",
@@ -549,7 +549,7 @@
     {
       "requirement": "UI interaction audit: staged binding flow with collapsed advanced fields, non-Cartesian relation matrix, itemized source-aware preview with create confirmation, group filter and production-reader trial parsing",
       "status": "passed",
-      "evidence": "industrial-browser-e2e.log; e2e/ux-audit.spec.ts::relation matrix expresses non-Cartesian bindings through the UI=passed; e2e/ux-audit.spec.ts::file profile trial run parses a real sample with the production reader=passed; e2e/ux-audit.spec.ts::FTP resource form configures encryption and a safe default port=passed; e2e/ux-audit.spec.ts::a single binding can be edited without changing its neighbours=passed; e2e/designer-selection.spec.ts::designer supports real multi-selection, group edit and diagram JSON round-trip=passed; e2e/designer-failure.spec.ts::designer marks the failed node and locates it after an in-page run=passed; e2e/designer-usability.spec.ts::designer repairs collapsed layout, auto-arranges and supports history=passed"
+      "evidence": "industrial-browser-e2e.log; e2e/ux-audit.spec.ts::relation matrix expresses non-Cartesian bindings through the UI=passed; e2e/ux-audit.spec.ts::file profile trial run parses a real sample with the production reader=passed; e2e/ux-audit.spec.ts::FTP resource form configures encryption and a safe default port=passed; e2e/ux-audit.spec.ts::a single binding can be edited without changing its neighbours=passed; e2e/designer-selection.spec.ts::designer supports real multi-selection, group edit and diagram JSON round-trip=passed; e2e/designer-failure.spec.ts::designer marks the failed node and locates it after an in-page run=passed; e2e/designer-usability.spec.ts::designer repairs collapsed layout, auto-arranges and supports history=passed; e2e/designer.spec.ts::industrial product opens on the workflow list and links into a designer=passed"
     },
     {
       "requirement": "real packaged-plugin E2E",

@@ -48,6 +48,30 @@ export async function openBindingImports(page: any) {
   await openDetails(page, "更多批量导入：文件格式、采集绑定、Excel 与配置包");
 }
 
+export async function fillKeyValueEditor(
+  page: any, testId: string, entries: Array<[string, string]>) {
+  const scope = page.getByTestId(testId);
+  for (let index = 0; index < entries.length; index++) {
+    await scope.getByRole("button", { name: "添加字段" }).click();
+    await scope.getByLabel(`目标字段 ${index + 1}`).fill(entries[index][0]);
+    await scope.getByLabel(`来源字段 ${index + 1}`).fill(entries[index][1]);
+  }
+}
+
+export async function fillRuleRows(
+  page: any, testId: string, label: string,
+  rows: Array<{ from?: string; pattern: string; key: string }>) {
+  const scope = page.getByTestId(testId);
+  for (let index = 0; index < rows.length; index++) {
+    await scope.getByRole("button", { name: `添加${label}` }).click();
+    const row = rows[index];
+    if (row.from !== undefined)
+      await scope.getByLabel(`${label} 来源 ${index + 1}`).fill(row.from);
+    await scope.getByLabel(`${label} 正则 ${index + 1}`).fill(row.pattern);
+    await scope.getByLabel(`${label} 字段 ${index + 1}`).fill(row.key);
+  }
+}
+
 export async function chooseAntdByTyping(page: any, label: string, value: string) {
   await page.getByLabel(label).click();
   await page.keyboard.type(value);

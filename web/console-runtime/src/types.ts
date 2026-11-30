@@ -29,6 +29,8 @@ export interface UIPage {
   order?: number;
   /** A plugin may declare its preferred landing page. */
   home?: boolean;
+  /** Sub-business pages stay routable but are not shown in the main menu. */
+  hiddenFromMenu?: boolean;
   description?: string;
   view?: unknown;
   views?: ViewBlock[];

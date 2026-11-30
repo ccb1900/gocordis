@@ -532,6 +532,8 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
       {contextHolder}
       <Header className="industrial-header">
         <div className="industrial-title">
+          <Button type="link" size="small" data-testid="designer-back-to-workflows"
+            onClick={() => ctx.navigate?.("/industrial/workflows")}>返回工作流</Button>
           <Typography.Text strong>Industrial Workflow</Typography.Text>
           <Typography.Text type="secondary">{definition.name || definition.workflowId}</Typography.Text>
           {dirty && <Tag color="orange">未保存</Tag>}

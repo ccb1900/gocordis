@@ -20,6 +20,15 @@ public sealed class CsvRecordReader : IRecordReader
 
     public int Warnings { get; private set; }
 
+    /// <summary>Columns observed by the production parse. Header mode uses the
+    /// real header row; headerless mode uses keys actually read from the first
+    /// record, not the 64 synthetic names.</summary>
+    public string[] Columns { get; private set; } = [];
+
+    /// <summary>Header recommendation from the same parse. It never changes the
+    /// runtime contract; the UI can offer it as an explicit suggestion.</summary>
+    public bool DetectedHasHeader { get; private set; }
+
     private static IReadOnlyList<(Regex Pattern, string Key, bool Required)> ContentRules(
         IReadOnlyDictionary<string, object?> config)
     {
@@ -49,6 +58,17 @@ public sealed class CsvRecordReader : IRecordReader
             catch (ArgumentException) { /* ignore an invalid optional rule */ }
         }
         return rules;
+    }
+
+    private static bool LooksLikeHeader(
+        IReadOnlyDictionary<string, object?> first, IReadOnlyDictionary<string, object?> second)
+    {
+        if (first.Count == 0 || second.Count == 0) return false;
+        var firstHasOnlyLabels = first.Values.All(value =>
+            !double.TryParse(value?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out _));
+        var secondHasValue = second.Values.Any(value =>
+            double.TryParse(value?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out _));
+        return firstHasOnlyLabels && secondHasValue;
     }
 
     public async IAsyncEnumerable<RecordEnvelope> ReadAsync(
@@ -108,6 +128,9 @@ public sealed class CsvRecordReader : IRecordReader
             headers = Enumerable.Range(1, 64)
                 .Select(index => $"Column{index}").ToArray();
         }
+        Columns = headers;
+        DetectedHasHeader = hasHeader;
+        var headerProbe = new List<Dictionary<string, object?>>();
 
         var index = 0;
         while (true)
@@ -123,6 +146,13 @@ public sealed class CsvRecordReader : IRecordReader
                 {
                     values[headers[column]] = field;
                 }
+            }
+
+            if (!hasHeader)
+            {
+                if (index == 0) Columns = values.Keys.ToArray();
+                if (index < 2) headerProbe.Add(new Dictionary<string, object?>(values, StringComparer.OrdinalIgnoreCase));
+                if (headerProbe.Count == 2) DetectedHasHeader = LooksLikeHeader(headerProbe[0], headerProbe[1]);
             }
 
             var columnMap = config.GetStringMap("columnMap");

@@ -845,6 +845,7 @@ public sealed class WebUiServer : IAsyncDisposable
                 ["order"] = page.Order,
                 ["home"] = page.Home,
             };
+            if (page.HiddenFromMenu) item["hiddenFromMenu"] = true;
             if (page.Icon is not null)
             {
                 item["icon"] = page.Icon;

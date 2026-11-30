@@ -4,6 +4,8 @@
 import { Alert, Button, Input, Modal, Space, Switch, Table, Typography } from "./facade-antd";
 import { useCallback, useEffect, useState } from "react";
 import { unwrapData } from "./dto";
+import { KeyValueEditor } from "./KeyValueEditor";
+import { RuleRowsEditor, type RuleRow } from "./RuleRowsEditor";
 
 interface Context {
   hubQuery: <T = unknown>(name: string, params?: Record<string, string>) => Promise<T>;
@@ -40,14 +42,14 @@ const empty = (): ProfileRow => ({
 export function FileProfileConsole({ block, ctx }: { block?: { query?: string }; ctx: Context }) {
   const [items, setItems] = useState<ProfileRow[]>([]);
   const [draft, setDraft] = useState<ProfileRow | null>(null);
-  const [mapping, setMapping] = useState("");
+  const [mapping, setMapping] = useState<Record<string, string>>({});
   const [required, setRequired] = useState("");
-  const [metadataText, setMetadataText] = useState("");
+  const [metadataRules, setMetadataRules] = useState<RuleRow[]>([]);
   const [extensions, setExtensions] = useState("");
   const [skipLines, setSkipLines] = useState("0");
   const [commentPrefix, setCommentPrefix] = useState("");
-  const [columnMapText, setColumnMapText] = useState("");
-  const [contentMetadataText, setContentMetadataText] = useState("");
+  const [columnMap, setColumnMap] = useState<Record<string, string>>({});
+  const [contentRules, setContentRules] = useState<RuleRow[]>([]);
   const [sampleText, setSampleText] = useState("");
   const [trialReport, setTrialReport] = useState<any>(null);
   const [focusId, setFocusId] = useState(() =>
@@ -64,18 +66,15 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
     const value = row ? { ...row } : empty();
     setDraft(value);
     setTrialReport(null);
-    setMapping(Object.entries(value.mapping ?? {}).map(([target, source]) => `${target}=${source}`).join(","));
+    setMapping({ ...(value.mapping ?? {}) });
     setRequired((value.requiredFields ?? []).join(","));
-    setMetadataText((value.metadataRules ?? []).map((rule) =>
-      `${rule.from}|${rule.pattern}|${rule.key}|${rule.required}`).join("\n"));
+    setMetadataRules((value.metadataRules ?? []).map((rule) => ({ ...rule })));
     const reader = value.readerOptions;
     setExtensions((reader?.extensions ?? []).join(","));
     setSkipLines(String(reader?.skipLines ?? 0));
     setCommentPrefix(reader?.commentPrefix ?? "");
-    setColumnMapText(Object.entries(reader?.columnMap ?? {})
-      .map(([target, source]) => `${target}=${source}`).join(","));
-    setContentMetadataText((reader?.contentMetadataRules ?? []).map((rule) =>
-      `${rule.pattern}|${rule.key}|${rule.required}`).join("\n"));
+    setColumnMap({ ...(reader?.columnMap ?? {}) });
+    setContentRules((reader?.contentMetadataRules ?? []).map((rule) => ({ ...rule })));
     setError(null);
   }, []);
 
@@ -85,80 +84,70 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
     setError(null);
     try {
       const map: Record<string, string> = {};
-      // The form uses commas; older CSV exports use semicolons. Both are
-      // accepted here and by the server so a round-trip cannot drop fields.
-      for (const pair of mapping.split(/[,;]/)) {
-        const [target, source] = pair.split("=").map((part) => part?.trim());
-        if (target && source) map[target] = source;
+      for (const [target, source] of Object.entries(mapping)) {
+        if (target.trim() && source.trim()) map[target.trim()] = source.trim();
       }
-      const metadataRules = metadataText.split(/\r?\n/).map((line) => line.split("|"))
-        .filter((parts) => parts.length >= 3 && parts[0].trim() && parts[1].trim() && parts[2].trim())
-        .map((parts, index) => {
-          // The form documents Python-style named groups; normalize to the
-          // .NET/JS-compatible form before validating and storing.
-          const pattern = parts[1].trim().replace(/\(\?P</g, "(?<");
-          try { new RegExp(pattern); }
-          catch (cause) {
-            throw new Error(`元数据规则第 ${index + 1} 行正则无效：${cause instanceof Error ? cause.message : String(cause)}`);
-          }
-          return { from: parts[0].trim(), pattern,
-            key: parts[2].trim(), required: parts[3]?.trim() !== "false" };
-        });
+      const rules = metadataRules.map((rule, index) => ({
+        from: (rule.from ?? "").trim(),
+        // Normalize Python-style named groups before validating and storing.
+        pattern: rule.pattern.trim().replace(/\(\?P</g, "(?<"),
+        key: rule.key.trim(), required: rule.required,
+      })).filter((rule) => rule.from && rule.pattern && rule.key);
+      rules.forEach((rule, index) => {
+        try { new RegExp(rule.pattern); }
+        catch (cause) {
+          throw new Error(`元数据规则第 ${index + 1} 行正则无效：${cause instanceof Error ? cause.message : String(cause)}`);
+        }
+      });
       const readerColumnMap: Record<string, string> = {};
-      for (const pair of columnMapText.split(/[,;]/)) {
-        const [target, source] = pair.split("=").map((part) => part?.trim());
-        if (target && source) readerColumnMap[target] = source;
+      for (const [target, source] of Object.entries(columnMap)) {
+        if (target.trim() && source.trim()) readerColumnMap[target.trim()] = source.trim();
       }
-      const contentMetadataRules = contentMetadataText.split(/\r?\n/).map((line) => line.split("|"))
-        .filter((parts) => parts.length >= 2 && parts[0].trim() && parts[1].trim())
-        .map((parts, index) => {
-          const pattern = parts[0].trim().replace(/\(\?P</g, "(?<");
-          try { new RegExp(pattern); }
-          catch (cause) {
-            throw new Error(`内容元数据规则第 ${index + 1} 行正则无效：${cause instanceof Error ? cause.message : String(cause)}`);
-          }
-          return { pattern, key: parts[1].trim(), required: parts[2]?.trim() !== "false" };
-        });
+      const contentRulesPayload = contentRules.map((rule) => ({
+        pattern: rule.pattern.trim().replace(/\(\?P</g, "(?<"),
+        key: rule.key.trim(), required: rule.required,
+      })).filter((rule) => rule.pattern && rule.key);
+      contentRulesPayload.forEach((rule, index) => {
+        try { new RegExp(rule.pattern); }
+        catch (cause) {
+          throw new Error(`内容元数据规则第 ${index + 1} 行正则无效：${cause instanceof Error ? cause.message : String(cause)}`);
+        }
+      });
       await ctx.hubCommand("industrial/save-file-profile", {
         id: draft.id, name: draft.name.trim(), fileNamePattern: draft.fileNamePattern,
         format: draft.format, delimiter: draft.delimiter, hasHeader: draft.hasHeader,
         encoding: draft.encoding, enabled: draft.enabled, mapping: map,
         required: required.split(/[,;]/).map((part) => part.trim()).filter(Boolean),
         directoryPattern: draft.directoryPattern, datePattern: draft.datePattern,
-        flat: draft.flat, metadataRules,
+        flat: draft.flat, metadataRules: rules,
         reader: {
           extensions: extensions.split(/[,;]/).map((part) => part.trim()).filter(Boolean),
           skipLines: Math.max(0, Number.parseInt(skipLines, 10) || 0),
           commentPrefix,
           columnMap: readerColumnMap,
-          contentMetadataRules,
+          contentMetadataRules: contentRulesPayload,
         },
       });
       setDraft(null); await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-  }, [commentPrefix, columnMapText, contentMetadataText, ctx, draft, extensions, load, mapping,
-    metadataText, required, skipLines]);
+  }, [columnMap, commentPrefix, contentRules, ctx, draft, extensions, load, mapping,
+    metadataRules, required, skipLines]);
 
   const trialParse = useCallback(async () => {
     if (!draft) return;
     setError(null);
     setTrialReport(null);
     try {
-      const columnMap: Record<string, string> = {};
-      for (const pair of columnMapText.split(/[,;]/)) {
-        const [target, source] = pair.split("=").map((part) => part?.trim());
-        if (target && source) columnMap[target] = source;
-      }
-      const rules = contentMetadataText.split(/\r?\n/).map((line) => line.split("|"))
-        .filter((parts) => parts.length >= 2 && parts[0].trim() && parts[1].trim())
-        .map((parts) => {
-          const pattern = parts[0].trim().replace(/\(\?P</g, "(?<");
-          try { new RegExp(pattern); }
-          catch (cause) {
-            throw new Error(`内容元数据规则正则无效：${cause instanceof Error ? cause.message : String(cause)}`);
-          }
-          return { pattern, key: parts[1].trim(), required: parts[2]?.trim() !== "false" };
-        });
+      const rules = contentRules.map((rule) => ({
+        pattern: rule.pattern.trim().replace(/\(\?P</g, "(?<"),
+        key: rule.key.trim(), required: rule.required,
+      })).filter((rule) => rule.pattern && rule.key);
+      rules.forEach((rule) => {
+        try { new RegExp(rule.pattern); }
+        catch (cause) {
+          throw new Error(`内容元数据规则正则无效：${cause instanceof Error ? cause.message : String(cause)}`);
+        }
+      });
       const requestId = typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID() : `trial-${Date.now()}`;
       await ctx.hubCommand("industrial/preview-file-profile", {
@@ -171,7 +160,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, [columnMapText, commentPrefix, contentMetadataText, ctx, draft, sampleText, skipLines]);
+  }, [columnMap, commentPrefix, contentRules, ctx, draft, sampleText, skipLines]);
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
@@ -212,8 +201,9 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
             onChange={(e: any) => setDraft({ ...draft, encoding: e.target.value })} />
           <Switch aria-label="首行为表头" checked={draft.hasHeader}
             onChange={(next: boolean) => setDraft({ ...draft, hasHeader: next })} />
-          <Input aria-label="字段映射" placeholder="目标字段=来源字段，逗号分隔" value={mapping}
-            onChange={(e: any) => setMapping(e.target.value)} />
+          <Typography.Text>字段映射</Typography.Text>
+          <KeyValueEditor value={mapping} onChange={setMapping} testId="profile-mapping"
+            valueOptions={trialReport?.columns ?? []} />
           <Input aria-label="必填字段" placeholder="必填字段，逗号分隔" value={required}
             onChange={(e: any) => setRequired(e.target.value)} />
           <Input aria-label="日期目录模板" placeholder="YYYY-MM-DD / 留空按递归扫描" value={draft.directoryPattern}
@@ -222,9 +212,9 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
             onChange={(e: any) => setDraft({ ...draft, datePattern: e.target.value })} />
           <Switch aria-label="单文件模式" checked={draft.flat}
             onChange={(next: boolean) => setDraft({ ...draft, flat: next })} />
-          <Input.TextArea aria-label="元数据规则" rows={3}
-            placeholder="每行：filename|正则(?P&lt;value&gt;...)|字段名|required"
-            value={metadataText} onChange={(e: any) => setMetadataText(e.target.value)} />
+          <Typography.Text>元数据规则</Typography.Text>
+          <RuleRowsEditor label="元数据规则" includeFrom
+            value={metadataRules} onChange={setMetadataRules} testId="profile-metadata-rules" />
           <Typography.Text type="secondary">文件格式（可选）：.log/.txt 等扩展名、无表头列映射、工单元数据</Typography.Text>
           <Input aria-label="扩展名" placeholder=".log,.txt（逗号分隔）" value={extensions}
             onChange={(e: any) => setExtensions(e.target.value)} />
@@ -232,20 +222,32 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
             onChange={(e: any) => setSkipLines(e.target.value)} />
           <Input aria-label="注释前缀" placeholder="注释行前缀，例如 #" value={commentPrefix}
             onChange={(e: any) => setCommentPrefix(e.target.value)} />
-          <Input aria-label="无表头列映射" placeholder="目标字段=Column1,目标字段=Column2" value={columnMapText}
-            onChange={(e: any) => setColumnMapText(e.target.value)} />
-          <Input.TextArea aria-label="内容元数据规则" rows={2}
-            placeholder="每行：正则(?P&lt;value&gt;...)|字段名|required，从原始数据行提取工单等字段"
-            value={contentMetadataText} onChange={(e: any) => setContentMetadataText(e.target.value)} />
+          <Typography.Text>无表头列映射</Typography.Text>
+          <KeyValueEditor value={columnMap} onChange={setColumnMap} testId="profile-column-map"
+            valueOptions={trialReport?.columns ?? []} />
+          <Typography.Text>内容元数据规则</Typography.Text>
+          <RuleRowsEditor label="内容元数据规则"
+            value={contentRules} onChange={setContentRules} testId="profile-content-rules" />
           <Typography.Text type="secondary">配置试运行：粘贴真实文件样本，使用生产解析器查看前 20 条结果</Typography.Text>
           <Input.TextArea aria-label="文件样本" rows={3} placeholder="粘贴 CSV / log / txt 样本"
             value={sampleText} onChange={(e: any) => setSampleText(e.target.value)} />
           <Button size="small" onClick={() => void trialParse()}>试解析样本</Button>
           {trialReport && (
             <div data-testid="profile-trial-result">
-              <Typography.Text type="secondary">
-                前 20 行中解析 {trialReport.count} 行，告警 {trialReport.warnings}
-              </Typography.Text>
+              <Space wrap>
+                <Typography.Text type="secondary">
+                  前 20 行中解析 {trialReport.count} 行，告警 {trialReport.warnings}
+                </Typography.Text>
+                <Typography.Text type="secondary">
+                  推荐列：{(trialReport.columns ?? []).join("、") || "未识别"}
+                </Typography.Text>
+                {trialReport.detectedHasHeader !== draft.hasHeader && (
+                  <Button size="small" onClick={() =>
+                    setDraft({ ...draft, hasHeader: Boolean(trialReport.detectedHasHeader) })}>
+                    采用推荐表头
+                  </Button>
+                )}
+              </Space>
               <Table rowKey="__index" size="small" pagination={false}
                 dataSource={(trialReport.records ?? []).map((row: any, index: number) =>
                   ({ ...row, __index: index }))}

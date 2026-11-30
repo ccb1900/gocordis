@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { bindingStep, chooseAntd, openBindingAdvanced } from "./selectors";
+import { bindingStep, chooseAntd, fillKeyValueEditor, openBindingAdvanced } from "./selectors";
 
 test("relation matrix expresses non-Cartesian bindings through the UI", async ({ page }) => {
   const runId = Date.now().toString(36);
@@ -110,12 +110,13 @@ test("file profile trial run parses a real sample with the production reader", a
   await page.goto("/industrial/file-profiles");
   await page.getByRole("button", { name: "新建文件配置" }).click();
   await page.getByLabel("配置名称").fill("Trial profile");
-  await page.getByLabel("字段映射").fill("reading=value");
+  await fillKeyValueEditor(page, "profile-mapping", [["reading", "value"]]);
   await page.getByLabel("文件样本").fill("record_id,reading\n1,42\n2,43\n");
   await page.getByRole("button", { name: "试解析样本" }).click();
 
   const result = page.getByTestId("profile-trial-result");
   await expect(result).toContainText("前 20 行中解析 2 行");
+  await expect(result).toContainText("推荐列：record_id、reading");
   await expect(result.getByRole("cell", { name: "42", exact: true })).toBeVisible();
   await expect(result.getByRole("cell", { name: "43", exact: true })).toBeVisible();
 });

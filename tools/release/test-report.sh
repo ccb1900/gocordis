@@ -389,6 +389,7 @@ for item in report["acceptance"]:
             ("e2e/designer-selection.spec.ts", "designer supports real multi-selection, group edit and diagram JSON round-trip"),
             ("e2e/designer-failure.spec.ts", "designer marks the failed node and locates it after an in-page run"),
             ("e2e/designer-usability.spec.ts", "designer repairs collapsed layout, auto-arranges and supports history"),
+            ("e2e/designer.spec.ts", "industrial product opens on the workflow list and links into a designer"),
         ])
 expected_non_passed = {"Windows UNC/SMB execution on this macOS host"}
 blocking_acceptance = [item["requirement"] for item in report["acceptance"]

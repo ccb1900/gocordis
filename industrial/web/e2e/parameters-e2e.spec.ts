@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { bindingStep, chooseAntd, openBindingAdvanced } from "./selectors";
+import { bindingStep, chooseAntd, fillKeyValueEditor, fillRuleRows, openBindingAdvanced } from "./selectors";
 import fs from "node:fs";
 
 test("binding run parameters reach the published template at runtime", async ({ page }) => {
@@ -78,11 +78,12 @@ test("file profile date layouts and metadata rules are configured in the browser
   await page.getByLabel("配置名称").fill("Date layout profile");
   await page.getByLabel("文件匹配规则").fill("*.csv");
   await page.getByLabel("文件格式").fill("csv");
-  await page.getByLabel("字段映射").fill("value=reading");
+  await fillKeyValueEditor(page, "profile-mapping", [["value", "reading"]]);
   await page.getByLabel("必填字段").fill("value");
   await page.getByLabel("日期目录模板").fill("YYYY-MM-DD");
   await page.getByLabel("日期文件模板").fill("yyyyMMdd-*.csv");
-  await page.getByLabel("元数据规则", { exact: true }).fill("filename|(?<value>line-\\d+)|line|true");
+  await fillRuleRows(page, "profile-metadata-rules", "元数据规则",
+    [{ from: "filename", pattern: "(?<value>line-\\d+)", key: "line" }]);
   await page.getByRole("button", { name: "保存配置" }).click();
 
   await expect.poll(async () => {

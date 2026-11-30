@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { bindingStep, openBindingAdvanced } from "./selectors";
+import { bindingStep, fillKeyValueEditor, fillRuleRows, openBindingAdvanced } from "./selectors";
 
 // Browser-facing regressions for the audited command/config surfaces. Every
 // assertion goes through the real console HTTP commands and queries.
@@ -100,14 +100,17 @@ test("file profile round-trip accepts comma and semicolon lists and locates bad 
   await page.goto("/industrial/file-profiles");
   await page.getByRole("button", { name: "新建文件配置" }).click();
   await page.getByLabel("配置名称").fill("Audit UI profile");
-  await page.getByLabel("字段映射").fill("reading=value,shift=night");
+  await fillKeyValueEditor(page, "profile-mapping", [["reading", "value"], ["shift", "night"]]);
   await page.getByLabel("必填字段").fill("reading,shift");
-  await page.getByLabel("元数据规则", { exact: true }).fill("filename|(?P<value>[0-9]{8})|date|true");
+  await fillRuleRows(page, "profile-metadata-rules", "元数据规则",
+    [{ from: "filename", pattern: "(?P<value>[0-9]{8})", key: "date" }]);
   await page.getByLabel("扩展名").fill(".log,.txt");
   await page.getByLabel("跳过行数").fill("1");
   await page.getByLabel("注释前缀").fill("#");
-  await page.getByLabel("无表头列映射").fill("record_id=Column1,reading=Column2");
-  await page.getByLabel("内容元数据规则").fill("(?<value>WO-\\d+)|work_order|true");
+  await fillKeyValueEditor(page, "profile-column-map",
+    [["record_id", "Column1"], ["reading", "Column2"]]);
+  await fillRuleRows(page, "profile-content-rules", "内容元数据规则",
+    [{ pattern: "(?<value>WO-\\d+)", key: "work_order" }]);
   await page.getByRole("button", { name: "保存配置" }).click();
 
   const profile = async (name: string) => {

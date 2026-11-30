@@ -15,7 +15,10 @@ public sealed record UiPageDefinition(
     IReadOnlyList<UiPageAction>? Actions = null,
     int Order = 0,
     string? Group = null,
-    bool Home = false);
+    bool Home = false,
+    /// <summary>Sub-business pages remain routable and deep-linkable but are
+    /// intentionally absent from the top-level menu.</summary>
+    bool HiddenFromMenu = false);
 
 public sealed record UiPageAction(string Label, string Command, bool DatePicker = false);
 
@@ -109,7 +112,8 @@ public sealed record UiPage(
     int Order,
     ContributionOwner Owner,
     string? Group = null,
-    bool Home = false);
+    bool Home = false,
+    bool HiddenFromMenu = false);
 
 /// <summary>Stable UI panel contribution contract (Go registry.PanelDefinition equivalent).</summary>
 public sealed record UiPanelDefinition(

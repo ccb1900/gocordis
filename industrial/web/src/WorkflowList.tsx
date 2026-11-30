@@ -84,6 +84,13 @@ export function WorkflowList({ block, ctx }: { block?: { query?: string }; ctx: 
           },
           { title: "名称", dataIndex: "name" },
           { title: "版本", dataIndex: "version" },
+          {
+            title: "操作", key: "actions",
+            render: (_: unknown, row: any) => (
+              <Button size="small" data-testid="workflow-open-designer"
+                onClick={() => openWorkflow(row.workflowId)}>设计</Button>
+            ),
+          },
         ]}
       />
       <Modal

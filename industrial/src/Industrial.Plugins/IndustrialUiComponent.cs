@@ -199,7 +199,7 @@ public sealed class IndustrialUiComponent : Component
                     ["title"] = "Workflow",
                     ["query"] = "industrial/workflow-definitions",
                 }),
-                Order: 40, Group: "Industrial"),
+                Order: 40, Group: "Industrial", HiddenFromMenu: true),
             new UiPageDefinition(
                 "industrial.executions", "Execution Center", "/industrial/executions", "generic", "Activity",
                 "Runs, files and per-target delivery results",
@@ -1980,6 +1980,9 @@ public sealed class IndustrialUiComponent : Component
             {
                 ["count"] = records.Count,
                 ["warnings"] = reader.Warnings,
+                ["columns"] = new JsonArray(reader.Columns
+                    .Select(column => (JsonNode?)JsonValue.Create(column)).ToArray()),
+                ["detectedHasHeader"] = reader.DetectedHasHeader,
                 ["records"] = new JsonArray(records.Select(row => (JsonNode?)row).ToArray()),
             };
             PublishPreview(api, owner, requestId, report);

@@ -256,7 +256,7 @@ export default function App() {
           <Menu
             theme="dark" mode="inline"
             selectedKeys={active ? [active.route] : []}
-            items={toMenuItems(buildMenuTree(pages))}
+            items={toMenuItems(buildMenuTree(pages.filter((page) => !page.hiddenFromMenu)))}
             onClick={({ key }) => navigate(key)}
           />
           <div style={{ marginTop: "auto", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 8 }}>

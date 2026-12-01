@@ -31,6 +31,13 @@ export function KeyValueEditor({
   const { duplicateKeys } = rowsToRecord(rows);
   return (
     <div data-testid={testId} className="industrial-kv-editor">
+      {rows.length > 0 && (
+        <div className="industrial-kv-header" aria-hidden="true">
+          <span>{keyTitle}</span>
+          <span>{valueTitle}</span>
+          <span />
+        </div>
+      )}
       {rows.map((row, index) => (
         <div className="industrial-kv-row" key={index}>
           <Input

@@ -302,7 +302,7 @@ function Av(e) {
     const D = m.current;
     if (!D || k.current) return;
     let J = !1;
-    return import("./esm-D8Dz0fol.js").then(({ Graph: ue }) => {
+    return import("./esm-BgfYEFp-.js").then(({ Graph: ue }) => {
       if (J || !m.current || k.current) return;
       const A = kv(B.current, D), Y = new ue({
         ...A,
@@ -753,6 +753,11 @@ function pl({
     l(v), r == null || r(yu(v).record);
   }, { duplicateKeys: p } = yu(o);
   return /* @__PURE__ */ C("div", { "data-testid": s, className: "industrial-kv-editor", children: [
+    o.length > 0 && /* @__PURE__ */ C("div", { className: "industrial-kv-header", "aria-hidden": "true", children: [
+      /* @__PURE__ */ d("span", { children: n }),
+      /* @__PURE__ */ d("span", { children: a }),
+      /* @__PURE__ */ d("span", {})
+    ] }),
     o.map((v, y) => /* @__PURE__ */ C("div", { className: "industrial-kv-row", children: [
       /* @__PURE__ */ d(
         G,
@@ -10426,8 +10431,13 @@ const PI = `
 .industrial-edge-ports{display:flex;flex-direction:column;gap:4px}
 .industrial-issue{display:flex;flex-direction:column;gap:2px;margin-bottom:8px;font-size:12px}
 .industrial-kv-editor,.industrial-list-editor{display:flex;flex-direction:column;gap:5px}
-.industrial-kv-row,.industrial-list-row{display:flex;align-items:center;gap:4px}
+.industrial-kv-row,.industrial-list-row{display:flex;align-items:center;gap:6px}
 .industrial-kv-row>*:first-child,.industrial-list-row>*:first-child{flex:1;min-width:0}
+.industrial-kv-row>*:nth-child(2){flex:1;min-width:0}
+.industrial-kv-row>:last-child{flex:0 0 auto}
+.industrial-kv-header{display:flex;gap:6px;padding:0 2px;color:#8c8c8c;font-size:11px}
+.industrial-kv-header span{flex:1;min-width:0}
+.industrial-kv-header span:last-child{flex:0 0 30px}
 .industrial-editor-error{display:block;font-size:11px}
 @media(max-width:1180px){.industrial-body{grid-template-columns:224px minmax(0,1fr)}.industrial-resource-select{width:104px}.industrial-backfill-input{width:104px}}
 .industrial-context-menu{position:absolute;z-index:30;display:flex;flex-direction:column;min-width:120px;padding:4px;background:#fff;border:1px solid #dfe7f2;border-radius:8px;box-shadow:0 6px 18px rgba(20,40,80,.16)}

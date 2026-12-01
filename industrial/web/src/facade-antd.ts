@@ -14,6 +14,7 @@ const component = (name: string) => {
 export const Alert = component("Alert");
 export const Button = component("Button");
 export const Checkbox = component("Checkbox");
+export const Collapse = component("Collapse");
 export const Divider = component("Divider");
 export const Drawer = component("Drawer");
 export const Dropdown = component("Dropdown");

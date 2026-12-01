@@ -1,7 +1,7 @@
 // Bulk collection binding console. 80 machines x 10 file profiles creates 800
 // binding rows, never 800 workflow definitions.
 
-import { Alert, Button, Checkbox, Input, InputNumber, Modal, Select, Space, Table, Typography, Upload } from "./facade-antd";
+import { Alert, Button, Checkbox, Collapse, Input, InputNumber, Modal, Select, Space, Table, Typography, Upload } from "./facade-antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { unwrapData } from "./dto";
 import { PageControls, pagedQuery } from "./PageControls";
@@ -518,13 +518,28 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         <Button size="small" onClick={() => setRelations(new Set(allPairs))}>全选关系</Button>
         <Button size="small" onClick={() => setRelations(new Set())}>清空关系</Button>
       </Space>
-      <div data-testid="binding-relation-matrix" style={{ overflowX: "auto" }}>
-        <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12 }}>
-          <thead>
-            <tr>
-              <th style={{ textAlign: "left", padding: 4 }}>设备 / 格式</th>
-              {profileIds.map((profile) => (
-                <th key={profile} style={{ padding: 4 }}>
+      <div data-testid="binding-relation-matrix">
+        <Table size="small" bordered rowKey="id" pagination={false}
+          dataSource={visibleMachines}
+          scroll={{ x: "max-content" }}
+          onRow={(machine: any) => ({ "data-testid": `relation-row-${machine.id}` })}
+          columns={[
+            {
+              title: "设备 / 格式", key: "machine", width: 260,
+              render: (_: unknown, machine: any) => (
+                <Space size={4}>
+                  <Button size="small" type="text" aria-label={`${machine.name} 整行切换`}
+                    onClick={() => toggleMachineRow(machine.id)}>整行</Button>
+                  <span>{machine.name}</span>
+                  <Typography.Text type="secondary">({machine.group || "未分组"})</Typography.Text>
+                </Space>
+              ),
+            },
+            ...profileIds.map((profile) => ({
+              key: profile,
+              align: "center",
+              title: (
+                <Space direction="vertical" size={2}>
                   <Checkbox
                     aria-label={`全选文件格式 ${profiles.find((item) => item.id === profile)?.name ?? profile}`}
                     checked={visibleMachines.length > 0 &&
@@ -533,72 +548,57 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
                       selectedRelations.has(pair(machine.id, profile))) &&
                       !visibleMachines.every((machine) => selectedRelations.has(pair(machine.id, profile)))}
                     onChange={() => toggleProfileColumn(profile)} />
-                  <div>{profiles.find((item) => item.id === profile)?.name ?? profile}</div>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {visibleMachines.map((machine) => (
-              <tr key={machine.id} data-testid={`relation-row-${machine.id}`}>
-                <td style={{ padding: 4, whiteSpace: "nowrap" }}>
-                  <Button size="small" type="text" aria-label={`${machine.name} 整行切换`}
-                    onClick={() => toggleMachineRow(machine.id)}
-                    style={{ marginRight: 6 }}>整行</Button>
-                  {machine.name} <Typography.Text type="secondary">({machine.group || "未分组"})</Typography.Text>
-                </td>
-                {profileIds.map((profile) => {
-                  const id = pair(machine.id, profile);
-                  const checked = selectedRelations.has(id);
-                  return (
-                    <td key={profile} style={{ textAlign: "center", padding: 4 }}>
-                      <Checkbox
-                        aria-label={`${machine.name} 使用 ${profiles.find((item) => item.id === profile)?.name ?? profile}`}
-                        checked={checked} onChange={() => toggleRelation(machine.id, profile)} />
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  <span>{profiles.find((item) => item.id === profile)?.name ?? profile}</span>
+                </Space>
+              ),
+              render: (_: unknown, machine: any) => (
+                <Checkbox
+                  aria-label={`${machine.name} 使用 ${profiles.find((item) => item.id === profile)?.name ?? profile}`}
+                  checked={selectedRelations.has(pair(machine.id, profile))}
+                  onChange={() => toggleRelation(machine.id, profile)} />
+              ),
+            })),
+          ]} />
       </div>
       <Typography.Title level={5} style={{ margin: 0 }}>3. 采集流程与参数</Typography.Title>
-      <details>
-        <summary>高级：原始 ID 与批量字段（兼容/粘贴）</summary>
-      <Space wrap>
-        <Input aria-label="工作流 ID" placeholder="工作流 ID" value={workflowId ?? ""}
-          onChange={(e: any) => setWorkflowId(e.target.value)} />
-        <InputNumber aria-label="模板版本" min={1} value={version}
-          onChange={(value: number | null) => setVersion(Number(value) || 1)} />
-        <Input aria-label="机台 ID 列表" placeholder="机台 ID，逗号分隔"
-          value={machineIds.join(",")}
-          onChange={(e: any) => setMachineIds(e.target.value.split(",")
-            .map((item: string) => item.trim()).filter(Boolean))} />
-        <Input aria-label="文件配置 ID 列表" placeholder="文件配置 ID，逗号分隔"
-          value={profileIds.join(",")}
-          onChange={(e: any) => setProfileIds(e.target.value.split(",")
-            .map((item: string) => item.trim()).filter(Boolean))} />
-        <Input aria-label="目标资源 ID 列表" placeholder="目标资源 ID，逗号分隔"
-          value={targetIds.join(",")}
-          onChange={(e: any) => setTargetIds(e.target.value.split(",")
-            .map((item: string) => item.trim()).filter(Boolean))} />
-        <Select aria-label="绑定触发策略" style={{ width: 120 }} value={triggerKind}
-          showSearch optionFilterProp="label"
-          onChange={setTriggerKind}
-          options={[{ value: "manual", label: "手动" }, { value: "schedule", label: "定时" }]} />
-        <Input aria-label="绑定 Cron" placeholder="cron（定时策略）" value={cron}
-          onChange={(e: any) => setCron(e.target.value)} />
-        <Input aria-label="绑定时区" placeholder="时区（可选，如 Asia/Shanghai）" value={timezone}
-          onChange={(e: any) => setTimezone(e.target.value)} />
-        <Input aria-label="来源资源模板" placeholder="来源资源模板，{machine} 占位符" value={sourcePattern}
-          onChange={(e: any) => setSourcePattern(e.target.value)} />
-        <Input aria-label="运行参数" placeholder="运行参数，如 lookbackDays=7;shift=day" value={runParameters}
-          onChange={(e: any) => setRunParameters(e.target.value)} />
-        <Input aria-label="例外规则" placeholder="例外规则：机台:文件配置，逗号或换行分隔" value={exclusions}
-          onChange={(e: any) => setExclusions(e.target.value)} />
-      </Space>
-      </details>
+      <Collapse size="small" items={[{
+        key: "advanced-ids",
+        label: "高级：原始 ID 与批量字段（兼容/粘贴）",
+        children: (
+          <Space wrap>
+            <Input aria-label="工作流 ID" placeholder="工作流 ID" value={workflowId ?? ""}
+              onChange={(e: any) => setWorkflowId(e.target.value)} />
+            <InputNumber aria-label="模板版本" min={1} value={version}
+              onChange={(value: number | null) => setVersion(Number(value) || 1)} />
+            <Input aria-label="机台 ID 列表" placeholder="机台 ID，逗号分隔"
+              value={machineIds.join(",")}
+              onChange={(e: any) => setMachineIds(e.target.value.split(",")
+                .map((item: string) => item.trim()).filter(Boolean))} />
+            <Input aria-label="文件配置 ID 列表" placeholder="文件配置 ID，逗号分隔"
+              value={profileIds.join(",")}
+              onChange={(e: any) => setProfileIds(e.target.value.split(",")
+                .map((item: string) => item.trim()).filter(Boolean))} />
+            <Input aria-label="目标资源 ID 列表" placeholder="目标资源 ID，逗号分隔"
+              value={targetIds.join(",")}
+              onChange={(e: any) => setTargetIds(e.target.value.split(",")
+                .map((item: string) => item.trim()).filter(Boolean))} />
+            <Select aria-label="绑定触发策略" style={{ width: 120 }} value={triggerKind}
+              showSearch optionFilterProp="label"
+              onChange={setTriggerKind}
+              options={[{ value: "manual", label: "手动" }, { value: "schedule", label: "定时" }]} />
+            <Input aria-label="绑定 Cron" placeholder="cron（定时策略）" value={cron}
+              onChange={(e: any) => setCron(e.target.value)} />
+            <Input aria-label="绑定时区" placeholder="时区（可选，如 Asia/Shanghai）" value={timezone}
+              onChange={(e: any) => setTimezone(e.target.value)} />
+            <Input aria-label="来源资源模板" placeholder="来源资源模板，{machine} 占位符" value={sourcePattern}
+              onChange={(e: any) => setSourcePattern(e.target.value)} />
+            <Input aria-label="运行参数" placeholder="运行参数，如 lookbackDays=7;shift=day" value={runParameters}
+              onChange={(e: any) => setRunParameters(e.target.value)} />
+            <Input aria-label="例外规则" placeholder="例外规则：机台:文件配置，逗号或换行分隔" value={exclusions}
+              onChange={(e: any) => setExclusions(e.target.value)} />
+          </Space>
+        ),
+      }]} />
       </div>
       <div hidden={step !== 1}>
       <Typography.Title level={5} style={{ margin: 0 }}>4. 预览并创建</Typography.Title>
@@ -650,61 +650,66 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       <Input.TextArea aria-label="机台 CSV" rows={4} value={csv}
         placeholder="id,name,endpoint,credentialId,group" onChange={(e: any) => setCsv(e.target.value)} />
       <Button loading={busy} onClick={() => void importCsv()}>导入机台</Button>
-      <details>
-        <summary>更多批量导入：文件格式、采集绑定、Excel 与配置包</summary>
-      <Input.TextArea aria-label="文件配置 CSV" rows={3} value={profileCsv}
-        placeholder="id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required"
-        onChange={(e: any) => setProfileCsv(e.target.value)} />
-      <Button loading={busy} onClick={() => void importProfiles()}>导入文件配置</Button>
-      <Input.TextArea aria-label="绑定 CSV" rows={3} value={bindingCsv}
-        placeholder="id,name,machineId,workflowId,workflowVersion,fileProfileId,sourceResourceId,targetResourceIds,triggerKind,cron"
-        onChange={(e: any) => setBindingCsv(e.target.value)} />
-      <Button loading={busy} onClick={() => void previewImport()}>预览导入</Button>
-      <Button loading={busy} onClick={() => void importBindingRows()}>导入采集绑定</Button>
-      <Typography.Title level={5} style={{ margin: 0 }}>Excel 批量导入（.xlsx，选择即导入）</Typography.Title>
-      <Space wrap>
-        <Upload accept=".xlsx" showUploadList={false} aria-label="机台 Excel 文件"
-          beforeUpload={(file: any) => { void importExcel("machines", file); return false; }}>
-          <Button>机台 Excel</Button>
-        </Upload>
-        <Upload accept=".xlsx" showUploadList={false} aria-label="文件配置 Excel 文件"
-          beforeUpload={(file: any) => { void importExcel("profiles", file); return false; }}>
-          <Button>文件配置 Excel</Button>
-        </Upload>
-        <Upload accept=".xlsx" showUploadList={false} aria-label="绑定 Excel 文件"
-          beforeUpload={(file: any) => { void importExcel("bindings", file); return false; }}>
-          <Button>采集绑定 Excel</Button>
-        </Upload>
-      </Space>
-      <Typography.Title level={5} style={{ margin: 0 }}>配置包（不含凭证）</Typography.Title>
-      <Space wrap>
-        <Button onClick={() => void exportConfig()}>导出配置</Button>
-        <Button loading={busy} onClick={() => void importConfig()}>导入配置</Button>
-        <Upload accept=".json,application/json" showUploadList={false} aria-label="上传配置文件"
-          beforeUpload={(file: any) => { void loadPackageFile(file); return false; }}>
-          <Button>上传配置文件</Button>
-        </Upload>
-      </Space>
-      {importReport && (
-        <Alert type="warning" showIcon data-testid="config-import-report"
-          message={`配置导入：工作流 ${importReport.workflows ?? 0} · 机台 ${importReport.machines ?? 0} · 资源 ${importReport.resources ?? 0} · 绑定 ${importReport.bindings ?? 0}`}
-          description={importReport.publishRequired
-            ? "导入的工作流保存为草稿，必须在设计器中发布到声明版本后绑定才能运行。"
-            : importReport.message} />
-      )}
-      {packageMeta?.dependencies && (
-        <Alert type="info" showIcon data-testid="package-dependencies"
-          message={`配置包 v${packageMeta.formatVersion ?? 1} · ${packageMeta.dependencies.length} 项依赖`}
-          description={packageMeta.dependencies.map((item: any, index: number) =>
-            <div key={index}>{item.kind}: {item.id}{item.version ? ` @ ${item.version}` : ""}</div>)} />
-      )}
-      <Input aria-label="资源 ID 映射" placeholder="旧资源ID=新资源ID，逗号或换行分隔" value={resourceMap}
-        onChange={(e: any) => setResourceMap(e.target.value)} />
-      <Input aria-label="凭证别名映射" placeholder="旧凭证ID=新凭证ID" value={credentialMap}
-        onChange={(e: any) => setCredentialMap(e.target.value)} />
-      <Input.TextArea aria-label="配置包" rows={5} value={packageText}
-        placeholder="导出后可跨环境导入；资源 ID 需自行映射" onChange={(e: any) => setPackageText(e.target.value)} />
-      </details>
+      <Collapse size="small" items={[{
+        key: "advanced-imports",
+        label: "更多批量导入：文件格式、采集绑定、Excel 与配置包",
+        children: (
+          <Space direction="vertical" size={8} style={{ width: "100%" }}>
+            <Input.TextArea aria-label="文件配置 CSV" rows={3} value={profileCsv}
+              placeholder="id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required"
+              onChange={(e: any) => setProfileCsv(e.target.value)} />
+            <Button loading={busy} onClick={() => void importProfiles()}>导入文件配置</Button>
+            <Input.TextArea aria-label="绑定 CSV" rows={3} value={bindingCsv}
+              placeholder="id,name,machineId,workflowId,workflowVersion,fileProfileId,sourceResourceId,targetResourceIds,triggerKind,cron"
+              onChange={(e: any) => setBindingCsv(e.target.value)} />
+            <Button loading={busy} onClick={() => void previewImport()}>预览导入</Button>
+            <Button loading={busy} onClick={() => void importBindingRows()}>导入采集绑定</Button>
+            <Typography.Title level={5} style={{ margin: 0 }}>Excel 批量导入（.xlsx，选择即导入）</Typography.Title>
+            <Space wrap>
+              <Upload accept=".xlsx" showUploadList={false} aria-label="机台 Excel 文件"
+                beforeUpload={(file: any) => { void importExcel("machines", file); return false; }}>
+                <Button>机台 Excel</Button>
+              </Upload>
+              <Upload accept=".xlsx" showUploadList={false} aria-label="文件配置 Excel 文件"
+                beforeUpload={(file: any) => { void importExcel("profiles", file); return false; }}>
+                <Button>文件配置 Excel</Button>
+              </Upload>
+              <Upload accept=".xlsx" showUploadList={false} aria-label="绑定 Excel 文件"
+                beforeUpload={(file: any) => { void importExcel("bindings", file); return false; }}>
+                <Button>采集绑定 Excel</Button>
+              </Upload>
+            </Space>
+            <Typography.Title level={5} style={{ margin: 0 }}>配置包（不含凭证）</Typography.Title>
+            <Space wrap>
+              <Button onClick={() => void exportConfig()}>导出配置</Button>
+              <Button loading={busy} onClick={() => void importConfig()}>导入配置</Button>
+              <Upload accept=".json,application/json" showUploadList={false} aria-label="上传配置文件"
+                beforeUpload={(file: any) => { void loadPackageFile(file); return false; }}>
+                <Button>上传配置文件</Button>
+              </Upload>
+            </Space>
+            {importReport && (
+              <Alert type="warning" showIcon data-testid="config-import-report"
+                message={`配置导入：工作流 ${importReport.workflows ?? 0} · 机台 ${importReport.machines ?? 0} · 资源 ${importReport.resources ?? 0} · 绑定 ${importReport.bindings ?? 0}`}
+                description={importReport.publishRequired
+                  ? "导入的工作流保存为草稿，必须在设计器中发布到声明版本后绑定才能运行。"
+                  : importReport.message} />
+            )}
+            {packageMeta?.dependencies && (
+              <Alert type="info" showIcon data-testid="package-dependencies"
+                message={`配置包 v${packageMeta.formatVersion ?? 1} · ${packageMeta.dependencies.length} 项依赖`}
+                description={packageMeta.dependencies.map((item: any, index: number) =>
+                  <div key={index}>{item.kind}: {item.id}{item.version ? ` @ ${item.version}` : ""}</div>)} />
+            )}
+            <Input aria-label="资源 ID 映射" placeholder="旧资源ID=新资源ID，逗号或换行分隔" value={resourceMap}
+              onChange={(e: any) => setResourceMap(e.target.value)} />
+            <Input aria-label="凭证别名映射" placeholder="旧凭证ID=新凭证ID" value={credentialMap}
+              onChange={(e: any) => setCredentialMap(e.target.value)} />
+            <Input.TextArea aria-label="配置包" rows={5} value={packageText}
+              placeholder="导出后可跨环境导入；资源 ID 需自行映射" onChange={(e: any) => setPackageText(e.target.value)} />
+          </Space>
+        ),
+      }]} />
       </div>
       <div hidden={step !== 2}>
       <Typography.Title level={5} style={{ margin: 0 }}>5. 已建立的采集配置</Typography.Title>

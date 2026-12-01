@@ -83,19 +83,20 @@ export async function bindingStep(page: any, name: string) {
   await page.getByRole("button", { name }).click();
 }
 
-async function openDetails(page: any, summary: string) {
-  const summaryLocator = page.locator("summary").filter({ hasText: summary }).first();
-  const details = summaryLocator.locator("xpath=..");
-  if (!(await details.evaluate((element: HTMLDetailsElement) => element.open)))
-    await summaryLocator.click();
+async function openCollapse(page: any, label: string) {
+  const header = page.locator(".ant-collapse-header").filter({ hasText: label }).first();
+  const item = header.locator("xpath=ancestor::div[contains(@class,'ant-collapse-item')]").first();
+  if (!(await item.evaluate((element: HTMLElement) =>
+    element.classList.contains("ant-collapse-item-active"))))
+    await header.click();
 }
 
 export async function openBindingAdvanced(page: any) {
-  await openDetails(page, "高级：原始 ID 与批量字段（兼容/粘贴）");
+  await openCollapse(page, "高级：原始 ID 与批量字段（兼容/粘贴）");
 }
 
 export async function openBindingImports(page: any) {
-  await openDetails(page, "更多批量导入：文件格式、采集绑定、Excel 与配置包");
+  await openCollapse(page, "更多批量导入：文件格式、采集绑定、Excel 与配置包");
 }
 
 export async function fillKeyValueEditor(

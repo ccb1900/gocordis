@@ -122,17 +122,30 @@ test("blank environment: browser-only create, configure, run, fail, repair, retr
 
   await page.getByRole("button", { name: /属\s*性/ }).click();
   await choose(page, "运行资源", "flow-source");
-  const saveRequest = page.waitForRequest(request =>
-    request.method() === "POST" && request.url().includes("/api/command/industrial/save-workflow"));
+  const saveResponse = page.waitForResponse(response =>
+    response.request().method() === "POST" &&
+    response.url().includes("/api/command/industrial/save-workflow"));
   await page.getByRole("button", { name: /保\s*存/ }).click();
-  const saved = JSON.parse((await saveRequest).postData() ?? "{}");
+  const savedResponse = await saveResponse;
+  expect(savedResponse.ok()).toBe(true);
+  const saved = JSON.parse(savedResponse.request().postData() ?? "{}");
   expect(saved.nodes).toHaveLength(6);
   expect(saved.edges).toHaveLength(5);
   expect(saved.nodes.some((node: any) => node.config.targetResourceId === "flow-bad")).toBe(true);
-
-  await page.getByRole("button", { name: /发\s*布/ }).click();
+  // Publish refuses while the draft is dirty, so wait until save committed.
   await expect(page.getByText("未保存", { exact: true })).toHaveCount(0);
+
+  const publishResponse = page.waitForResponse(response =>
+    response.request().method() === "POST" &&
+    response.url().includes("/api/command/industrial/publish-workflow"));
+  await page.getByRole("button", { name: /发\s*布/ }).click();
+  expect((await publishResponse).ok()).toBe(true);
+
+  const runResponse = page.waitForResponse(response =>
+    response.request().method() === "POST" &&
+    response.url().includes("/api/command/industrial/run-workflow"));
   await page.getByRole("button", { name: /运\s*行/ }).click();
+  expect((await runResponse).ok()).toBe(true);
 
   await expect.poll(async () => {
     const response = await page.request.get("/api/query/industrial/execution-center");

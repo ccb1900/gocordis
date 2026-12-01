@@ -76,8 +76,8 @@ test("a user previews a backfill before running it", async ({ page }) => {
   };
   expect((await page.request.post("/api/command/industrial/save-workflow", { data: previewFlow })).ok()).toBe(true);
   await page.goto("/industrial/designer?workflowId=browser-user-flow");
-  await page.getByTestId("open-backfill-preview").click();
   await chooseAntd(page, "运行资源", "backfill-source");
+  await page.getByTestId("open-backfill-preview").click();
   await page.getByRole("button", { name: /扫描最近 1 天/ }).click();
   await expect(page.getByText(/发现 \d+ 个文件/)).toBeVisible();
   await expect.poll(async () => page.getByText(/recent\.csv/).count()).toBeGreaterThan(0);

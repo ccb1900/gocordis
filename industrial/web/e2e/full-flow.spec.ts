@@ -1,31 +1,16 @@
 import { expect, test } from "@playwright/test";
+import { chooseAntd as choose } from "./selectors";
 
 const sourceDir = "/tmp/gocordis-industrial-user-flow/source";
 const goodDb = "/tmp/gocordis-industrial-user-flow/good.db";
 const fixedDb = "/tmp/gocordis-industrial-user-flow/fixed.db";
 
-async function choose(page: any, label: string, option: string) {
-  const native = page.locator(`select[aria-label="${label}"]`);
-  if ((await native.count()) > 0) {
-    await native.selectOption({ label: option });
-    return;
-  }
-  const direct = page.getByLabel(label);
-  if ((await direct.count()) > 0 && await direct.first().isVisible()) {
-    await direct.first().click();
-  } else {
-    await page.getByText(label, { exact: true }).locator("..").locator("input").first().click();
-  }
-  const byRole = page.getByRole("option", { name: option });
-  if ((await byRole.count()) > 0) {
-    await byRole.last().evaluate((el: HTMLElement) => el.click());
-  } else {
-    await page.getByText(option, { exact: true }).last().evaluate((el: HTMLElement) => el.click());
-  }
-}
-
 async function chooseIndex(page: any, label: string, value: string) {
-  await choose(page, label, value);
+  const input = page.getByLabel(label);
+  await input.click();
+  await input.fill(value);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
 }
 
 async function addNode(page: any, title: string, index = 0) {

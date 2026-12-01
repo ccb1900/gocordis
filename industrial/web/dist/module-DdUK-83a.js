@@ -302,7 +302,7 @@ function kv(e) {
     const D = m.current;
     if (!D || x.current) return;
     let J = !1;
-    return import("./esm-CH-hMDm9.js").then(({ Graph: le }) => {
+    return import("./esm-R9e8eycX.js").then(({ Graph: le }) => {
       if (J || !m.current || x.current) return;
       const A = Cv(B.current, D), Y = new le({
         ...A,
@@ -1174,6 +1174,8 @@ function jv(e) {
         {
           "aria-label": "连线起点",
           allowClear: !0,
+          showSearch: !0,
+          optionFilterProp: "label",
           placeholder: "起点节点",
           value: b || void 0,
           onChange: (q) => S(q || void 0),
@@ -1185,6 +1187,8 @@ function jv(e) {
         {
           "aria-label": "连线终点",
           allowClear: !0,
+          showSearch: !0,
+          optionFilterProp: "label",
           placeholder: "终点节点",
           value: N || void 0,
           onChange: (q) => Q(q || void 0),

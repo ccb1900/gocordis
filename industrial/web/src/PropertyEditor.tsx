@@ -354,11 +354,13 @@ export function PropertyEditor(props: PropertyEditorProps) {
         {showAllEdges ? "仅看当前节点" : "显示全部连线"}
       </Button>}
       {nodes.length > 1 && <Space wrap style={{ marginBottom: 8 }}>
-        <Select aria-label="连线起点" allowClear placeholder="起点节点"
+        <Select aria-label="连线起点" allowClear showSearch optionFilterProp="label"
+          placeholder="起点节点"
           value={fromNode || undefined}
           onChange={(value: string | undefined) => setFromNode(value || undefined)}
           options={nodes.map((item) => ({ value: item.id, label: item.id }))} />
-        <Select aria-label="连线终点" allowClear placeholder="终点节点"
+        <Select aria-label="连线终点" allowClear showSearch optionFilterProp="label"
+          placeholder="终点节点"
           value={toNode || undefined}
           onChange={(value: string | undefined) => setToNode(value || undefined)}
           options={nodes.map((item) => ({ value: item.id, label: item.id }))} />

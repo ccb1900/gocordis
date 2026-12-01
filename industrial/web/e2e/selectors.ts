@@ -3,7 +3,7 @@ async function pick(page: any, label: string, value: string) {
   const option = page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter({ hasText: value }).last();
   for (let attempt = 0; attempt < 40; attempt++) {
     if ((await option.count()) > 0 && (await option.isVisible())) {
-      await option.evaluate((element: HTMLElement) => element.click());
+      await option.click({ force: true });
       return;
     }
     await page.mouse.wheel(0, 160);
@@ -11,13 +11,23 @@ async function pick(page: any, label: string, value: string) {
   throw new Error(`option ${value} not found in ${label}`);
 }
 
+async function waitSelected(page: any, label: string, value: string) {
+  await page.getByLabel(label)
+    .locator("xpath=ancestor::div[contains(@class,'ant-select')]")
+    .filter({ hasText: value }).first().waitFor({ state: "visible" });
+}
+
 export async function chooseAntd(page: any, label: string, value: string) {
   await pick(page, label, value);
+  await waitSelected(page, label, value);
   await page.keyboard.press("Escape");
 }
 
 export async function chooseAntdMany(page: any, label: string, values: string[]) {
-  for (const value of values) await pick(page, label, value);
+  for (const value of values) {
+    await pick(page, label, value);
+    await waitSelected(page, label, value);
+  }
   await page.keyboard.press("Escape");
 }
 

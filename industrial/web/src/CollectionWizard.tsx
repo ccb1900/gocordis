@@ -105,14 +105,17 @@ export function CollectionWizard({ block, ctx }: {
         onChange={(event: { target: { value: string } }) => setName(event.target.value)} />
       <Space wrap>
         <Select aria-label="数据来源" style={{ width: 260 }} placeholder="数据来源" value={sourceId || undefined}
+          showSearch optionFilterProp="label"
           onChange={(value: string) => setSourceId(value)}
           options={sources.map((resource) => ({ value: resource.id, label: `${resource.name} (${resource.type})` }))} />
         <Select aria-label="数据格式" style={{ width: 160 }} value={format}
+          showSearch optionFilterProp="label"
           onChange={(value: string) => setFormat(value)}
           options={["csv", "excel", "json"].map((value) => ({ value, label: value.toUpperCase() }))} />
       </Space>
       <Select aria-label="目标资源 ID 列表" mode="multiple" allowClear style={{ width: 420 }}
-        value={targetIds} onChange={(values: string[]) => setTargetIds(values)}
+        value={targetIds} optionFilterProp="label"
+        onChange={(values: string[]) => setTargetIds(values)}
         options={targets.map((resource) => ({
           value: resource.id, label: `${resource.name} (${resource.type})`,
         }))} />

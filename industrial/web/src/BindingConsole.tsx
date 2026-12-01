@@ -466,7 +466,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       <Typography.Title level={5} style={{ margin: 0 }}>1. 选择采集配置</Typography.Title>
       <Space wrap>
         <Select aria-label="选择工作流" placeholder="选择已发布工作流" value={workflowId || undefined}
-          style={{ minWidth: 240 }}
+          style={{ minWidth: 240 }} showSearch optionFilterProp="label"
           onChange={(id: string) => {
             setWorkflowId(id);
             const selected = workflows.find((row) => row.workflowId === id);
@@ -476,11 +476,11 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
             value: row.workflowId, label: `${row.name} (v${row.version})`,
           }))} />
         <Select aria-label="选择机台" mode="multiple" allowClear placeholder="选择机台"
-          value={machineIds} style={{ minWidth: 260 }}
+          value={machineIds} style={{ minWidth: 260 }} optionFilterProp="label"
           onChange={(ids: string[]) => setMachineIds(ids)}
           options={machines.map((machine) => ({ value: machine.id, label: machine.name }))} />
         <Select aria-label="选择文件格式" mode="multiple" allowClear placeholder="选择文件格式"
-          value={profileIds} style={{ minWidth: 260 }}
+          value={profileIds} style={{ minWidth: 260 }} optionFilterProp="label"
           onChange={(ids: string[]) => setProfileIds(ids)}
           options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))} />
       </Space>
@@ -493,7 +493,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       </Typography.Text>
       <Space wrap>
         <Select aria-label="维护绑定" allowClear placeholder="选择绑定以管理业务日期"
-          value={maintenanceBinding} style={{ minWidth: 220 }}
+          value={maintenanceBinding} style={{ minWidth: 220 }} showSearch optionFilterProp="label"
           onChange={(id: string | undefined) => setMaintenanceBinding(id ?? undefined)}
           options={bindings.map((row) => ({ value: row.id, label: `${row.name} (${row.id})` }))} />
         <Input aria-label="维护日期" placeholder="yyyy-MM-dd" value={maintenanceDate}
@@ -790,6 +790,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           <Input aria-label="绑定名称" value={editingBinding.name ?? ""}
             onChange={(e: any) => setEditingBinding({ ...editingBinding, name: e.target.value })} />
           <Select aria-label="编辑工作流" value={editingBinding.workflowId || undefined}
+            showSearch optionFilterProp="label"
             onChange={(id: string) => setEditingBinding({ ...editingBinding, workflowId: id })}
             options={workflows.map((row) => ({ value: row.workflowId, label: `${row.name} (v${row.version})` }))} />
           <InputNumber aria-label="编辑工作流版本" min={1}
@@ -797,9 +798,11 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
             onChange={(value: number | null) => setEditingBinding({ ...editingBinding,
               workflowVersion: Number(value) || 1 })} />
           <Select aria-label="编辑机台" value={editingBinding.machineId || undefined}
+            showSearch optionFilterProp="label"
             options={machines.map((machine) => ({ value: machine.id, label: machine.name }))}
             onChange={(id: string) => setEditingBinding({ ...editingBinding, machineId: id })} />
           <Select aria-label="编辑文件格式" value={editingBinding.fileProfileId || undefined}
+            showSearch optionFilterProp="label"
             options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
             onChange={(id: string) => setEditingBinding({ ...editingBinding, fileProfileId: id })} />
           <InputNumber aria-label="文件格式版本锁定" min={0}
@@ -807,9 +810,10 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
             onChange={(value: number | null) => setEditingBinding({ ...editingBinding,
               fileProfileVersion: Number(value) || 0 })} />
           <Select aria-label="编辑来源资源" value={editingBinding.sourceResourceId || undefined}
+            showSearch optionFilterProp="label"
             options={resourceOptions.map((resource: any) => ({ value: resource.id, label: resource.name }))}
             onChange={(id: string) => setEditingBinding({ ...editingBinding, sourceResourceId: id })} />
-          <Select aria-label="编辑目标资源" mode="multiple"
+          <Select aria-label="编辑目标资源" mode="multiple" optionFilterProp="label"
             value={editingBinding.targetResourceIds ?? []}
             options={resourceOptions.map((resource: any) => ({ value: resource.id, label: resource.name }))}
             onChange={(ids: string[]) => setEditingBinding({ ...editingBinding, targetResourceIds: ids })} />

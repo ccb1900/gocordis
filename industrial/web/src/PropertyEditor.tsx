@@ -75,6 +75,7 @@ function ResourcePicker({ value, onChange, resources, resourceType, label, onCre
   return (
     <div>
       <Select aria-label={label} allowClear placeholder="未选择"
+        showSearch optionFilterProp="label"
         value={value || undefined}
         onChange={(selected: string | undefined) => onChange?.(selected || undefined)}
         options={options} />
@@ -222,6 +223,7 @@ export function PropertyEditor(props: PropertyEditorProps) {
       title: "起点节点", key: "reconnect-source", width: 108,
       render: (_: unknown, row: EdgeRow) => (
         <Select size="small" style={{ width: 108 }} aria-label={`连线 ${row.index} 起点节点`}
+          showSearch optionFilterProp="label"
           value={row.source}
           onChange={(source: string) => onUpdateEdge(row.index, { ...row, source })}
           options={nodes.map((item) => ({ value: item.id, label: item.id }))} />
@@ -231,6 +233,7 @@ export function PropertyEditor(props: PropertyEditorProps) {
       title: "终点节点", key: "reconnect-target", width: 108,
       render: (_: unknown, row: EdgeRow) => (
         <Select size="small" style={{ width: 108 }} aria-label={`连线 ${row.index} 终点节点`}
+          showSearch optionFilterProp="label"
           value={row.target}
           onChange={(target: string) => onUpdateEdge(row.index, { ...row, target })}
           options={nodes.map((item) => ({ value: item.id, label: item.id }))} />

@@ -619,6 +619,8 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
             aria-label="运行资源"
             placeholder="运行资源"
             allowClear
+            showSearch
+            optionFilterProp="label"
             value={resourceId || undefined}
             onChange={(value: string | undefined) => setResourceId(value ?? "")}
             options={resourceIds.map((id) => ({ value: id, label: id }))}

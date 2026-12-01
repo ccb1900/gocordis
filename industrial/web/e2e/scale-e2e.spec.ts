@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { e2eSource } from "./fixtures";
 import { bindingStep } from "./selectors";
 
 test("80 machines x 10 profiles generates 800 bindings with policy, restart and diagnostics", async ({ page }) => {
@@ -27,7 +28,7 @@ test("80 machines x 10 profiles generates 800 bindings with policy, restart and 
   for (let i = 0; i < 80; i++) {
     await page.request.post("/api/command/industrial/save-resource", { data: {
       id: `resource-scale-${i}`, name: `Scale source ${i}`, type: "filesystem.local",
-      provider: "local", config: { root: "/tmp/gocordis-industrial-browser-e2e/source" }, enabled: true,
+      provider: "local", config: { root: e2eSource }, enabled: true,
     } });
   }
   await page.request.post("/api/command/industrial/save-resource", { data: {

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
+import { e2eRoot, e2eSource } from "./fixtures";
 import { bindingStep, chooseAntd, chooseAntdByTyping, chooseAntdMany, openBindingAdvanced, openBindingImports } from "./selectors";
 
 const flow = {
@@ -136,7 +137,7 @@ test("a user creates a source resource and tests its connection", async ({ page 
   await page.getByLabel("资源 ID").fill("browser-source");
   await page.getByLabel("资源名称").fill("Browser source");
   // The default type is the local directory, so no select interaction is needed.
-  await page.getByLabel("目录路径").fill("/tmp/gocordis-industrial-browser-e2e/source");
+  await page.getByLabel("目录路径").fill(e2eSource);
   await page.getByRole("button", { name: "保存资源" }).click();
 
   await expect(page.getByText("browser-source", { exact: true })).toBeVisible();
@@ -194,7 +195,7 @@ test("a user edits a resource without losing its connection configuration", asyn
   await page.getByRole("button", { name: "新建资源" }).click();
   await page.getByLabel("资源 ID").fill("edit-source");
   await page.getByLabel("资源名称").fill("Before rename");
-  await page.getByLabel("目录路径").fill("/tmp/gocordis-industrial-browser-e2e/source");
+  await page.getByLabel("目录路径").fill(e2eSource);
   await page.getByRole("button", { name: "保存资源" }).click();
   await expect(page.getByText("edit-source", { exact: true })).toBeVisible();
 
@@ -204,7 +205,7 @@ test("a user edits a resource without losing its connection configuration", asyn
     return rows.find((row: { id: string }) => row.id === "edit-source");
   };
   const before = await readConfig();
-  expect(before.config.root).toBe("/tmp/gocordis-industrial-browser-e2e/source");
+  expect(before.config.root).toBe(e2eSource);
 
   const row = page.getByRole("row").filter({ hasText: "edit-source" });
   await row.getByRole("button", { name: /编\s*辑/ }).click();
@@ -220,8 +221,8 @@ test("a user edits a resource without losing its connection configuration", asyn
 test("a user repairs a failed target and retries only that delivery", async ({ page }) => {
   // A directory is not a valid SQLite database file; opening it fails inside
   // the sink after the delivery has been claimed.
-  const broken = "/tmp/gocordis-industrial-browser-e2e/source";
-  const fixed = "/tmp/gocordis-industrial-browser-e2e/fixed.db";
+  const broken = e2eSource;
+  const fixed = `${e2eRoot}/fixed.db`;
   await page.goto("/industrial/resources");
   await page.getByRole("button", { name: "新建资源" }).click();
   await page.getByLabel("资源 ID").fill("broken-target");

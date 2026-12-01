@@ -1,12 +1,27 @@
 async function pick(page: any, label: string, value: string) {
   await page.getByLabel(label).click();
-  const option = page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter({ hasText: value }).last();
-  for (let attempt = 0; attempt < 40; attempt++) {
-    if ((await option.count()) > 0 && (await option.isVisible())) {
-      await option.click({ force: true });
+  const dropdown = page.locator(".ant-select-dropdown:visible").last();
+  await dropdown.waitFor({ state: "visible" });
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const option = dropdown.locator(".ant-select-item-option")
+      .filter({ hasText: value }).last();
+    if ((await option.count()) > 0) {
+      // DOM click avoids viewport-dependent mouse clicks; Ant Design listens
+      // for the bubbled click on the option itself.
+      await option.evaluate((element: HTMLElement) => element.click());
       return;
     }
-    await page.mouse.wheel(0, 160);
+    // Long resource lists are virtualized: scroll the dropdown's own holder,
+    // not the page, then wait for the next render.
+    const moved = await dropdown.locator(".rc-virtual-list-holder")
+      .evaluate((element: HTMLElement) => {
+        const before = element.scrollTop;
+        element.scrollTop = before + 140;
+        return element.scrollTop !== before;
+      }).catch(() => false);
+    if (!moved) break;
+    await page.evaluate(() => new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   }
   throw new Error(`option ${value} not found in ${label}`);
 }
@@ -20,6 +35,13 @@ async function waitSelected(page: any, label: string, value: string) {
 export async function chooseAntd(page: any, label: string, value: string) {
   await pick(page, label, value);
   await waitSelected(page, label, value);
+  await page.keyboard.press("Escape");
+}
+
+// For edits the product is expected to reject (for example an incompatible
+// port type), the controlled value intentionally stays unchanged.
+export async function clickAntdOption(page: any, label: string, value: string) {
+  await pick(page, label, value);
   await page.keyboard.press("Escape");
 }
 

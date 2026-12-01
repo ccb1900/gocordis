@@ -144,6 +144,7 @@ export function CredentialConsole({ block, ctx }: { block?: { query?: string }; 
               onChange={(e: any) => setName(e.target.value)} />
           )}
           <Select aria-label="凭证类型" style={{ width: "100%" }} value={kind}
+            showSearch optionFilterProp="label"
             onChange={(value: string) => setKind(value)}
             options={kinds.map((item) => ({ value: item, label: item }))} />
           {kind === "api-token" ? (

@@ -511,7 +511,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       </Typography.Text>
       <Space wrap>
         <Select aria-label="设备分组筛选" allowClear placeholder="全部设备分组" value={groupFilter || undefined}
-          style={{ width: 200 }} onChange={(value: string | undefined) => setGroupFilter(value ?? "")}
+          style={{ width: 200 }} showSearch optionFilterProp="label"
+          onChange={(value: string | undefined) => setGroupFilter(value ?? "")}
           options={groups.map((group) => ({ value: group, label: group }))} />
         <Button size="small" disabled={!groupFilter} onClick={() => setGroupFilter("")}>清除分组</Button>
         <Button size="small" onClick={() => setRelations(new Set(allPairs))}>全选关系</Button>
@@ -583,6 +584,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           onChange={(e: any) => setTargetIds(e.target.value.split(",")
             .map((item: string) => item.trim()).filter(Boolean))} />
         <Select aria-label="绑定触发策略" style={{ width: 120 }} value={triggerKind}
+          showSearch optionFilterProp="label"
           onChange={setTriggerKind}
           options={[{ value: "manual", label: "手动" }, { value: "schedule", label: "定时" }]} />
         <Input aria-label="绑定 Cron" placeholder="cron（定时策略）" value={cron}
@@ -818,6 +820,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
             options={resourceOptions.map((resource: any) => ({ value: resource.id, label: resource.name }))}
             onChange={(ids: string[]) => setEditingBinding({ ...editingBinding, targetResourceIds: ids })} />
           <Select aria-label="编辑触发策略" value={editingBinding.trigger?.kind ?? "manual"}
+            showSearch optionFilterProp="label"
             onChange={(kind: string) => setEditingBinding({ ...editingBinding,
               trigger: { ...editingBinding.trigger, kind } })}
             options={[

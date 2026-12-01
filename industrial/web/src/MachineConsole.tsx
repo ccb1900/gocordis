@@ -182,6 +182,7 @@ export function MachineConsole({ block, ctx }: {
             title: "所属设备", key: "machineId",
             render: (_: unknown, row: ResourceRow) => (
               <Select aria-label={`资源 ${row.name} 的设备`} style={{ width: 220 }}
+                showSearch optionFilterProp="label"
                 value={row.machineId ?? undefined} allowClear
                 onChange={(machineId: string | undefined) => void bind(row, machineId ?? "")}
                 options={machines.map((machine) => ({ value: machine.id, label: machine.name }))} />

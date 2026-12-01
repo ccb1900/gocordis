@@ -302,7 +302,7 @@ function kv(e) {
     const D = m.current;
     if (!D || x.current) return;
     let J = !1;
-    return import("./esm-IRDkTIU9.js").then(({ Graph: le }) => {
+    return import("./esm-BrFUWkFv.js").then(({ Graph: le }) => {
       if (J || !m.current || x.current) return;
       const A = Cv(B.current, D), Y = new le({
         ...A,
@@ -7886,6 +7886,8 @@ function dI({ block: e, ctx: r }) {
               {
                 "aria-label": "FTP 加密方式",
                 placeholder: "加密方式",
+                showSearch: !0,
+                optionFilterProp: "label",
                 value: u.config.encryption ?? "explicit",
                 onChange: (b) => {
                   const E = b === "implicit" && (!u.port || u.port === "21") ? "990" : b !== "implicit" && u.port === "990" ? "21" : u.port;
@@ -7958,6 +7960,8 @@ function dI({ block: e, ctx: r }) {
             {
               "aria-label": "凭证",
               allowClear: !0,
+              showSearch: !0,
+              optionFilterProp: "label",
               placeholder: "凭证（可选）",
               value: u.credentialId || void 0,
               options: a.map((b) => ({ value: b.id, label: b.name })),
@@ -8090,6 +8094,8 @@ function fI({ block: e, ctx: r }) {
               "aria-label": "凭证类型",
               style: { width: "100%" },
               value: p,
+              showSearch: !0,
+              optionFilterProp: "label",
               onChange: (k) => v(k),
               options: a.map((k) => ({ value: k, label: k }))
             }
@@ -8514,6 +8520,8 @@ function yI({ block: e, ctx: r }) {
               {
                 "aria-label": `资源 ${J.name} 的设备`,
                 style: { width: 220 },
+                showSearch: !0,
+                optionFilterProp: "label",
                 value: J.machineId ?? void 0,
                 allowClear: !0,
                 onChange: (le) => void he(J, le ?? ""),
@@ -9657,6 +9665,8 @@ function SI({ block: e, ctx: r }) {
             placeholder: "全部设备分组",
             value: Ge || void 0,
             style: { width: 200 },
+            showSearch: !0,
+            optionFilterProp: "label",
             onChange: (h) => yt(h ?? ""),
             options: ie.map((h) => ({ value: h, label: h }))
           }
@@ -9774,6 +9784,8 @@ function SI({ block: e, ctx: r }) {
               "aria-label": "绑定触发策略",
               style: { width: 120 },
               value: q,
+              showSearch: !0,
+              optionFilterProp: "label",
               onChange: k,
               options: [{ value: "manual", label: "手动" }, { value: "schedule", label: "定时" }]
             }
@@ -10257,6 +10269,8 @@ function SI({ block: e, ctx: r }) {
             {
               "aria-label": "编辑触发策略",
               value: ((il = X.trigger) == null ? void 0 : il.kind) ?? "manual",
+              showSearch: !0,
+              optionFilterProp: "label",
               onChange: (h) => ae({
                 ...X,
                 trigger: { ...X.trigger, kind: h }

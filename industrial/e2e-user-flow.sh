@@ -37,5 +37,5 @@ if ! curl -fsS "$URL/api/ui/pages" >/dev/null 2>&1; then
   exit 1
 fi
 
-(cd "$ROOT/industrial/web" && E2E_BASE_URL="$URL" npx playwright test e2e/full-flow.spec.ts)
+(cd "$ROOT/industrial/web" && E2E_BASE_URL="$URL" E2E_USER_FLOW_ROOT="$OUT" npx playwright test e2e/full-flow.spec.ts)
 echo "==> blank-environment user flow passed: $URL"

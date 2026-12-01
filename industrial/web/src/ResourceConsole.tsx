@@ -294,6 +294,7 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
                   onChange={(e: any) => setDraft({ ...draft, root: e.target.value })} />
               </Space>
               <Select aria-label="FTP 加密方式" placeholder="加密方式"
+                showSearch optionFilterProp="label"
                 value={draft.config.encryption ?? "explicit"}
                 onChange={(value: string) => {
                   const nextPort = value === "implicit" && (!draft.port || draft.port === "21")
@@ -330,6 +331,8 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
           <Select
             aria-label="凭证"
             allowClear
+            showSearch
+            optionFilterProp="label"
             placeholder="凭证（可选）"
             value={draft.credentialId || undefined}
             options={credentials.map((credential: CredentialRow) => ({ value: credential.id, label: credential.name }))}

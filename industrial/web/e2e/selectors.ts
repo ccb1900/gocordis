@@ -1,5 +1,23 @@
 async function pick(page: any, label: string, value: string) {
-  await page.getByLabel(label).click();
+  const input = page.getByLabel(label);
+  await input.click();
+  // Searchable selects (all long-list resource/machine/workflow pickers) take
+  // a keyboard path: typing filters the virtualized list and Enter commits
+  // the first match without depending on dropdown coordinates or scroll.
+  const searchable = await input.evaluate((element: HTMLInputElement) =>
+    element.tagName === "INPUT" && !element.readOnly && !element.disabled
+  ).catch(() => false);
+  if (searchable) {
+    await input.fill(value);
+    const dropdown = page.locator(".ant-select-dropdown:visible").last();
+    // Options may still be loading when the select opens (credentials,
+    // resources). Wait for the filtered match before committing.
+    await dropdown.locator(".ant-select-item-option")
+      .filter({ hasText: value }).last()
+      .waitFor({ state: "attached", timeout: 15_000 });
+    await page.keyboard.press("Enter");
+    return;
+  }
   const dropdown = page.locator(".ant-select-dropdown:visible").last();
   await dropdown.waitFor({ state: "visible" });
   for (let attempt = 0; attempt < 60; attempt++) {
@@ -11,8 +29,8 @@ async function pick(page: any, label: string, value: string) {
       await option.evaluate((element: HTMLElement) => element.click());
       return;
     }
-    // Long resource lists are virtualized: scroll the dropdown's own holder,
-    // not the page, then wait for the next render.
+    // Short lists still virtualize once they grow; scroll the dropdown's own
+    // holder rather than the page.
     const moved = await dropdown.locator(".rc-virtual-list-holder")
       .evaluate((element: HTMLElement) => {
         const before = element.scrollTop;

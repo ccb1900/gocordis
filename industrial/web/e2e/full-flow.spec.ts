@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
+import path from "node:path";
+import { userFlowRoot } from "./fixtures";
 import { chooseAntd as choose } from "./selectors";
 
-const sourceDir = "/tmp/gocordis-industrial-user-flow/source";
-const goodDb = "/tmp/gocordis-industrial-user-flow/good.db";
-const fixedDb = "/tmp/gocordis-industrial-user-flow/fixed.db";
+const sourceDir = path.join(userFlowRoot, "source");
+const goodDb = path.join(userFlowRoot, "good.db");
+const fixedDb = path.join(userFlowRoot, "fixed.db");
 
 async function chooseIndex(page: any, label: string, value: string) {
   const input = page.getByLabel(label);

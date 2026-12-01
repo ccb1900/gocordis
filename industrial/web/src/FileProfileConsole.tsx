@@ -1,7 +1,7 @@
 // Reusable file format configuration. Normal users configure parsing, mapping
 // and validation through business fields; no workflow JSON is exposed.
 
-import { Alert, Button, Input, Modal, Space, Switch, Table, Typography } from "./facade-antd";
+import { Alert, Button, Input, Modal, Select, Space, Switch, Table, Typography } from "./facade-antd";
 import { useCallback, useEffect, useState } from "react";
 import { unwrapData } from "./dto";
 import { KeyValueEditor } from "./KeyValueEditor";
@@ -30,6 +30,43 @@ const rows = (raw: unknown): any[] => {
   const data = unwrapData(raw) as unknown;
   return Array.isArray(data) ? data : [];
 };
+
+const formGrid = {
+  display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12,
+} as const;
+
+function Field({ label, hint, required, full, children }: {
+  label: string; hint?: string; required?: boolean; full?: boolean; children: any;
+}) {
+  return (
+    <div style={full ? { gridColumn: "1 / -1" } : undefined}>
+      <div style={{ marginBottom: 4 }}>
+        <Typography.Text strong>{label}</Typography.Text>
+        {required && <Typography.Text type="danger"> *</Typography.Text>}
+      </div>
+      {children}
+      {hint && (
+        <Typography.Text type="secondary" style={{ display: "block", fontSize: 12, marginTop: 2 }}>
+          {hint}
+        </Typography.Text>
+      )}
+    </div>
+  );
+}
+
+function SwitchField({ label, hint, checked, onChange }: {
+  label: string; hint: string; checked: boolean; onChange: (next: boolean) => void;
+}) {
+  return (
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+      <Switch aria-label={label} checked={checked} onChange={onChange} />
+      <div>
+        <Typography.Text>{label}</Typography.Text>
+        <Typography.Text type="secondary" style={{ display: "block", fontSize: 12 }}>{hint}</Typography.Text>
+      </div>
+    </div>
+  );
+}
 
 const empty = (): ProfileRow => ({
   id: `profile-${typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -187,75 +224,147 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
             <Button size="small" onClick={() => open(row)}>编辑</Button> },
         ]} />
       <Modal open={draft !== null} title={draft?.version ? "编辑文件配置" : "新建文件配置"}
-        okText="保存配置" cancelText="取消" onCancel={() => setDraft(null)} onOk={() => void save()}>
-        {draft && <Space direction="vertical" style={{ width: "100%" }}>
-          <Input aria-label="配置名称" placeholder="配置名称" value={draft.name}
-            onChange={(e: any) => setDraft({ ...draft, name: e.target.value })} />
-          <Input aria-label="文件匹配规则" placeholder="文件匹配，例如 *.csv" value={draft.fileNamePattern}
-            onChange={(e: any) => setDraft({ ...draft, fileNamePattern: e.target.value })} />
-          <Input aria-label="文件格式" placeholder="csv / excel / json" value={draft.format}
-            onChange={(e: any) => setDraft({ ...draft, format: e.target.value })} />
-          <Input aria-label="分隔符" placeholder="分隔符" value={draft.delimiter}
-            onChange={(e: any) => setDraft({ ...draft, delimiter: e.target.value })} />
-          <Input aria-label="编码" placeholder="编码" value={draft.encoding}
-            onChange={(e: any) => setDraft({ ...draft, encoding: e.target.value })} />
-          <Switch aria-label="首行为表头" checked={draft.hasHeader}
-            onChange={(next: boolean) => setDraft({ ...draft, hasHeader: next })} />
-          <Typography.Text>字段映射</Typography.Text>
-          <KeyValueEditor value={mapping} onChange={setMapping} testId="profile-mapping"
-            valueOptions={trialReport?.columns ?? []} />
-          <Input aria-label="必填字段" placeholder="必填字段，逗号分隔" value={required}
-            onChange={(e: any) => setRequired(e.target.value)} />
-          <Input aria-label="日期目录模板" placeholder="YYYY-MM-DD / 留空按递归扫描" value={draft.directoryPattern}
-            onChange={(e: any) => setDraft({ ...draft, directoryPattern: e.target.value })} />
-          <Input aria-label="日期文件模板" placeholder="yyyyMMdd-*.csv / 留空按文件名解析" value={draft.datePattern}
-            onChange={(e: any) => setDraft({ ...draft, datePattern: e.target.value })} />
-          <Switch aria-label="单文件模式" checked={draft.flat}
-            onChange={(next: boolean) => setDraft({ ...draft, flat: next })} />
-          <Typography.Text>元数据规则</Typography.Text>
-          <RuleRowsEditor label="元数据规则" includeFrom
-            value={metadataRules} onChange={setMetadataRules} testId="profile-metadata-rules" />
-          <Typography.Text type="secondary">文件格式（可选）：.log/.txt 等扩展名、无表头列映射、工单元数据</Typography.Text>
-          <Input aria-label="扩展名" placeholder=".log,.txt（逗号分隔）" value={extensions}
-            onChange={(e: any) => setExtensions(e.target.value)} />
-          <Input aria-label="跳过行数" placeholder="跳过文件头部行数" value={skipLines}
-            onChange={(e: any) => setSkipLines(e.target.value)} />
-          <Input aria-label="注释前缀" placeholder="注释行前缀，例如 #" value={commentPrefix}
-            onChange={(e: any) => setCommentPrefix(e.target.value)} />
-          <Typography.Text>无表头列映射</Typography.Text>
-          <KeyValueEditor value={columnMap} onChange={setColumnMap} testId="profile-column-map"
-            valueOptions={trialReport?.columns ?? []} />
-          <Typography.Text>内容元数据规则</Typography.Text>
-          <RuleRowsEditor label="内容元数据规则"
-            value={contentRules} onChange={setContentRules} testId="profile-content-rules" />
-          <Typography.Text type="secondary">配置试运行：粘贴真实文件样本，使用生产解析器查看前 20 条结果</Typography.Text>
-          <Input.TextArea aria-label="文件样本" rows={3} placeholder="粘贴 CSV / log / txt 样本"
-            value={sampleText} onChange={(e: any) => setSampleText(e.target.value)} />
-          <Button size="small" onClick={() => void trialParse()}>试解析样本</Button>
-          {trialReport && (
-            <div data-testid="profile-trial-result">
-              <Space wrap>
-                <Typography.Text type="secondary">
-                  前 20 行中解析 {trialReport.count} 行，告警 {trialReport.warnings}
-                </Typography.Text>
-                <Typography.Text type="secondary">
-                  推荐列：{(trialReport.columns ?? []).join("、") || "未识别"}
-                </Typography.Text>
-                {trialReport.detectedHasHeader !== draft.hasHeader && (
-                  <Button size="small" onClick={() =>
-                    setDraft({ ...draft, hasHeader: Boolean(trialReport.detectedHasHeader) })}>
-                    采用推荐表头
-                  </Button>
-                )}
-              </Space>
-              <Table rowKey="__index" size="small" pagination={false}
-                dataSource={(trialReport.records ?? []).map((row: any, index: number) =>
-                  ({ ...row, __index: index }))}
-                columns={[...new Set((trialReport.records ?? []).flatMap((row: any) =>
-                  Object.keys(row)))].filter((key) => key !== "__index")
-                  .map((key) => ({ title: key, dataIndex: key, key }))} />
+        width={900} okText="保存配置" cancelText="取消"
+        onCancel={() => setDraft(null)} onOk={() => void save()}
+        styles={{ body: { maxHeight: "72vh", overflowY: "auto", paddingRight: 8 } }}>
+        {draft && <Space direction="vertical" size={16} style={{ width: "100%" }}>
+          <div>
+            <Typography.Title level={5} style={{ margin: "0 0 8px" }}>基本信息</Typography.Title>
+            <div style={formGrid}>
+              <Field label="配置名称" required>
+                <Input aria-label="配置名称" placeholder="例如：一号线日报 CSV" value={draft.name}
+                  onChange={(e: any) => setDraft({ ...draft, name: e.target.value })} />
+              </Field>
+              <Field label="文件格式" hint="选择用哪个读取器解析文件">
+                <Select aria-label="文件格式" value={draft.format} showSearch optionFilterProp="label"
+                  onChange={(value: string) => setDraft({ ...draft, format: value })}
+                  options={[
+                    { value: "csv", label: "CSV / 文本" },
+                    { value: "excel", label: "Excel" },
+                    { value: "json", label: "JSON" },
+                  ]} />
+              </Field>
+              <Field label="文件匹配规则" hint="支持通配符，例如 *.csv、*.log">
+                <Input aria-label="文件匹配规则" placeholder="*.csv" value={draft.fileNamePattern}
+                  onChange={(e: any) => setDraft({ ...draft, fileNamePattern: e.target.value })} />
+              </Field>
+              <Field label="分隔符" hint="CSV 使用；制表符可填 \t">
+                <Input aria-label="分隔符" placeholder="," value={draft.delimiter}
+                  onChange={(e: any) => setDraft({ ...draft, delimiter: e.target.value })} />
+              </Field>
+              <Field label="编码" hint="一般保持 utf-8">
+                <Input aria-label="编码" placeholder="utf-8" value={draft.encoding}
+                  onChange={(e: any) => setDraft({ ...draft, encoding: e.target.value })} />
+              </Field>
             </div>
-          )}
+            <div style={{ display: "flex", gap: 28, flexWrap: "wrap", marginTop: 12 }}>
+              <SwitchField label="首行为表头" hint="关闭后按 Column1、Column2 读取"
+                checked={draft.hasHeader}
+                onChange={(next) => setDraft({ ...draft, hasHeader: next })} />
+              <SwitchField label="单文件模式" hint="只处理匹配到的单个文件"
+                checked={draft.flat}
+                onChange={(next) => setDraft({ ...draft, flat: next })} />
+              <SwitchField label="启用配置" hint="停用后绑定不会使用该格式"
+                checked={draft.enabled}
+                onChange={(next) => setDraft({ ...draft, enabled: next })} />
+            </div>
+          </div>
+
+          <div>
+            <Typography.Title level={5} style={{ margin: "0 0 8px" }}>文件定位</Typography.Title>
+            <div style={formGrid}>
+              <Field label="日期目录模板" hint="留空则递归扫描来源目录">
+                <Input aria-label="日期目录模板" placeholder="YYYY-MM-DD" value={draft.directoryPattern}
+                  onChange={(e: any) => setDraft({ ...draft, directoryPattern: e.target.value })} />
+              </Field>
+              <Field label="日期文件模板" hint="留空则按文件名中的日期解析">
+                <Input aria-label="日期文件模板" placeholder="yyyyMMdd-*.csv" value={draft.datePattern}
+                  onChange={(e: any) => setDraft({ ...draft, datePattern: e.target.value })} />
+              </Field>
+              <Field label="扩展名" hint="额外识别的扩展名，逗号分隔；例如 .log,.txt" full>
+                <Input aria-label="扩展名" placeholder=".log,.txt" value={extensions}
+                  onChange={(e: any) => setExtensions(e.target.value)} />
+              </Field>
+            </div>
+          </div>
+
+          <div>
+            <Typography.Title level={5} style={{ margin: "0 0 8px" }}>解析与字段映射</Typography.Title>
+            <Space direction="vertical" size={12} style={{ width: "100%" }}>
+              <Field label="字段映射" hint="左边填目标字段，右边填文件中的来源字段">
+                <KeyValueEditor value={mapping} onChange={setMapping} testId="profile-mapping"
+                  valueOptions={trialReport?.columns ?? []} />
+              </Field>
+              <div style={formGrid}>
+                <Field label="必填字段" hint="逗号或分号分隔；缺失时该文件失败">
+                  <Input aria-label="必填字段" placeholder="reading,shift" value={required}
+                    onChange={(e: any) => setRequired(e.target.value)} />
+                </Field>
+                <Field label="跳过行数" hint="跳过文件头部的说明行">
+                  <Input aria-label="跳过行数" placeholder="0" value={skipLines}
+                    onChange={(e: any) => setSkipLines(e.target.value)} />
+                </Field>
+                <Field label="注释前缀" hint="以此前缀开头的行会被忽略">
+                  <Input aria-label="注释前缀" placeholder="#" value={commentPrefix}
+                    onChange={(e: any) => setCommentPrefix(e.target.value)} />
+                </Field>
+              </div>
+              <Field label="无表头列映射" hint="没有表头时，把 Column1、Column2 映射到业务字段">
+                <KeyValueEditor value={columnMap} onChange={setColumnMap} testId="profile-column-map"
+                  valueOptions={trialReport?.columns ?? []} />
+              </Field>
+            </Space>
+          </div>
+
+          <div>
+            <Typography.Title level={5} style={{ margin: "0 0 8px" }}>元数据规则</Typography.Title>
+            <Space direction="vertical" size={12} style={{ width: "100%" }}>
+              <Field label="路径 / 文件名元数据" hint="从目录或文件名中提取日期、工单号等">
+                <RuleRowsEditor label="元数据规则" includeFrom
+                  value={metadataRules} onChange={setMetadataRules} testId="profile-metadata-rules" />
+              </Field>
+              <Field label="内容元数据" hint="从文件内容行中提取元数据">
+                <RuleRowsEditor label="内容元数据规则"
+                  value={contentRules} onChange={setContentRules} testId="profile-content-rules" />
+              </Field>
+            </Space>
+          </div>
+
+          <div>
+            <Typography.Title level={5} style={{ margin: "0 0 8px" }}>试解析样本</Typography.Title>
+            <Space direction="vertical" size={8} style={{ width: "100%" }}>
+              <Typography.Text type="secondary">
+                粘贴真实文件样本，使用生产解析器查看前 20 条结果
+              </Typography.Text>
+              <Input.TextArea aria-label="文件样本" rows={3} placeholder="粘贴 CSV / log / txt 样本"
+                value={sampleText} onChange={(e: any) => setSampleText(e.target.value)} />
+              <Button size="small" onClick={() => void trialParse()}>试解析样本</Button>
+              {trialReport && (
+                <div data-testid="profile-trial-result">
+                  <Space wrap>
+                    <Typography.Text type="secondary">
+                      前 20 行中解析 {trialReport.count} 行，告警 {trialReport.warnings}
+                    </Typography.Text>
+                    <Typography.Text type="secondary">
+                      推荐列：{(trialReport.columns ?? []).join("、") || "未识别"}
+                    </Typography.Text>
+                    {trialReport.detectedHasHeader !== draft.hasHeader && (
+                      <Button size="small" onClick={() =>
+                        setDraft({ ...draft, hasHeader: Boolean(trialReport.detectedHasHeader) })}>
+                        采用推荐表头
+                      </Button>
+                    )}
+                  </Space>
+                  <Table rowKey="__index" size="small" pagination={false}
+                    dataSource={(trialReport.records ?? []).map((row: any, index: number) =>
+                      ({ ...row, __index: index }))}
+                    columns={[...new Set((trialReport.records ?? []).flatMap((row: any) =>
+                      Object.keys(row)))].filter((key) => key !== "__index")
+                      .map((key) => ({ title: key, dataIndex: key, key }))} />
+                </div>
+              )}
+            </Space>
+          </div>
         </Space>}
       </Modal>
     </Space>

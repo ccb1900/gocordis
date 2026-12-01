@@ -77,7 +77,7 @@ test("file profile date layouts and metadata rules are configured in the browser
   await page.getByRole("button", { name: "新建文件配置" }).click();
   await page.getByLabel("配置名称").fill("Date layout profile");
   await page.getByLabel("文件匹配规则").fill("*.csv");
-  await page.getByLabel("文件格式").fill("csv");
+  await chooseAntd(page, "文件格式", "CSV");
   await fillKeyValueEditor(page, "profile-mapping", [["value", "reading"]]);
   await page.getByLabel("必填字段").fill("value");
   await page.getByLabel("日期目录模板").fill("YYYY-MM-DD");

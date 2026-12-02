@@ -390,6 +390,7 @@ public sealed class SqlServerRecordSink : IRecordSink
 {
     private readonly string _connectionString;
     private readonly string _table;
+    private readonly string _rawTable;
     private readonly string _schemaTable;
     private readonly string _fileTable;
     private readonly string _fileSchemaTable;
@@ -406,10 +407,10 @@ public sealed class SqlServerRecordSink : IRecordSink
         {
             ["writeMode"] = writeMode, ["businessKey"] = businessKey,
         });
-        var raw = SqlIdentifier.Validate(
+        _rawTable = SqlIdentifier.Validate(
             string.IsNullOrWhiteSpace(_options.Table) ? table : _options.Table);
-        _table = $"dbo.[{raw}]";
-        _schemaTable = $"dbo.{raw}";
+        _table = $"dbo.[{_rawTable}]";
+        _schemaTable = $"dbo.{_rawTable}";
         _fileTable = string.IsNullOrWhiteSpace(_options.FileTable)
             ? string.Empty : SqlIdentifier.Validate(_options.FileTable);
         _fileSchemaTable = _fileTable.Length == 0 ? string.Empty : $"dbo.{_fileTable}";
@@ -589,9 +590,9 @@ public sealed class SqlServerRecordSink : IRecordSink
             await using var fk = connection.CreateCommand();
             fk.Transaction = (SqlTransaction?)transaction;
             fk.CommandText = $"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name="
-                             + $"N'{Literal("IX_" + _table + "_fk")}' AND object_id=OBJECT_ID("
+                             + $"N'{Literal("IX_" + _rawTable + "_fk")}' AND object_id=OBJECT_ID("
                              + $"N'{Literal(_schemaTable)}')) CREATE INDEX "
-                             + $"[IX_{_table.Replace("[", "").Replace("]", "")}_fk] ON {_table}(file_key);";
+                             + $"[IX_{_rawTable}_fk] ON {_table}(file_key);";
             // The index name above is intentionally simple; the guard keeps
             // this idempotent on repeated deliveries.
             await fk.ExecuteNonQueryAsync(ct);
@@ -712,7 +713,7 @@ public sealed class SqlServerRecordSink : IRecordSink
     private async ValueTask EnsureDateIndexAsync(SqlConnection connection,
         System.Data.Common.DbTransaction? transaction, CancellationToken ct)
     {
-        var name = "IX_" + _table.Replace("[", "").Replace("]", "") + "_date_ord";
+        var name = "IX_" + _rawTable + "_date_ord";
         await using var command = connection.CreateCommand();
         command.Transaction = (SqlTransaction?)transaction;
         command.CommandText = $"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'{Literal(name)}' "

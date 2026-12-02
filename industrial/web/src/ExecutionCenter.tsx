@@ -1,7 +1,7 @@
 // Execution history from the ledger, not from in-memory _lastExecution. Runs,
 // files and per-target deliveries answer the questions users actually ask.
 
-import { Alert, Button, Space, Table, Tag, Typography } from "./facade-antd";
+import { Alert, Button, Empty, Space, Table, Tag, Typography } from "./facade-antd";
 import { useCallback, useEffect, useState } from "react";
 import { parseExecutionCenter } from "./dto";
 import { PageControls, pagedQuery } from "./PageControls";
@@ -10,6 +10,7 @@ import type { DeliveryRow, ExecutionRunRow } from "./types";
 interface Context {
   hubQuery: <T = unknown>(name: string, params?: Record<string, string>) => Promise<T>;
   hubCommand: (name: string, body: unknown) => Promise<void>;
+  navigate?: (route: string) => void;
 }
 
 const statusColor = (status: string) => status === "Succeeded" || status === "Completed"
@@ -76,6 +77,12 @@ export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ct
           ? runs.filter((run) => run.workflowId === workflowFilter)
           : runs}
         pagination={false}
+        locale={{ emptyText: (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有运行记录">
+            <Button type="primary" size="small"
+              onClick={() => ctx.navigate?.("/industrial/workflows")}>打开采集工作流</Button>
+          </Empty>
+        ) }}
         title={() => "采集运行"}
         columns={[
           { title: "运行 ID", dataIndex: "runId" },
@@ -90,6 +97,12 @@ export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ct
         rowKey="id"
         dataSource={deliveries}
         pagination={false}
+        locale={{ emptyText: (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有交付记录">
+            <Button type="primary" size="small"
+              onClick={() => ctx.navigate?.("/industrial/collections")}>打开采集历史</Button>
+          </Empty>
+        ) }}
         title={() => "交付目标"}
         columns={[
           { title: "运行 ID", dataIndex: "runId" },

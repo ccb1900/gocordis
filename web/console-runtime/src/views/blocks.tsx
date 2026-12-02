@@ -201,7 +201,18 @@ function TableBlock({ block, ctx }: { block: ViewBlock; ctx: ViewContext }) {
         loading={loading}
         scroll={{ x: "max-content" }}
         dataSource={raw}
-        locale={{ emptyText: <Typography.Text type="secondary">暂无记录</Typography.Text> }}
+        locale={{
+          emptyText: block.empty ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={block.empty.text}>
+              {block.empty.label && block.empty.route && ctx.navigate && (
+                <Button type="primary" size="small"
+                  onClick={() => ctx.navigate!(block.empty!.route!)}>
+                  {block.empty.label}
+                </Button>
+              )}
+            </Empty>
+          ) : <Typography.Text type="secondary">暂无记录</Typography.Text>,
+        }}
         pagination={{ pageSize: block.pageSize ?? 20, hideOnSinglePage: true }}
         columns={cols}
         expandable={expand ? { expandedRowRender: expand, rowExpandable: () => true } : undefined}

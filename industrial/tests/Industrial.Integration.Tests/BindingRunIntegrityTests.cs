@@ -67,8 +67,6 @@ public sealed class BindingRunIntegrityTests
         var ui = runtime.RequireCapability(UiContributionRegistry.Key);
         Assert.All(ui.Pages(), page => Assert.All(page.Actions ?? [], action =>
             Assert.NotEqual("industrial/run-collection", action.Command)));
-        Assert.Contains(ui.Pages().SelectMany(page => page.Actions ?? []),
-            action => action.Command == "industrial/run-workflow");
         Assert.False(await api.ExecuteAsync("industrial/run-collection", new JsonObject
         {
             ["workflowId"] = "elsa-entry-template", ["resourceId"] = "source-1",

@@ -464,6 +464,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           onClick={() => setStep(3)}>3 批量导入</Button>
         <Button size="small" type={step === 2 ? "primary" : "default"}
           onClick={() => setStep(2)}>4 已建立绑定</Button>
+        <Button size="small" type={step === 4 ? "primary" : "default"}
+          onClick={() => setStep(4)}>业务日期</Button>
       </Space>
       <div hidden={step !== 0}>
       <Typography.Title level={5} style={{ margin: 0 }}>1. 选择采集配置</Typography.Title>
@@ -494,20 +496,6 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         影响范围：工作流 {workflowId || "未选择"} 当前被 {bindings.filter((row) => row.workflowId === workflowId).length} 条绑定引用；
         文件格式 {profileIds.length ? profileIds.join(", ") : "未选择"} 当前被 {bindings.filter((row) => profileIds.includes(row.fileProfileId)).length} 条绑定使用。
       </Typography.Text>
-      <Space wrap>
-        <Select aria-label="维护绑定" allowClear placeholder="选择绑定以管理业务日期"
-          value={maintenanceBinding} style={{ minWidth: 220 }} showSearch optionFilterProp="label"
-          onChange={(id: string | undefined) => setMaintenanceBinding(id ?? undefined)}
-          options={bindings.map((row) => ({ value: row.id, label: `${row.name} (${row.id})` }))} />
-        <Input aria-label="维护日期" placeholder="yyyy-MM-dd" value={maintenanceDate}
-          onChange={(e: any) => setMaintenanceDate(e.target.value)} />
-        <Input aria-label="维护原因" value={maintenanceReason}
-          onChange={(e: any) => setMaintenanceReason(e.target.value)} />
-        <Button size="small" loading={busy}
-          onClick={() => void changeDateState("industrial/mark-date-maintenance")}>标记维护日</Button>
-        <Button size="small" loading={busy}
-          onClick={() => void changeDateState("industrial/reopen-date")}>重开日期</Button>
-      </Space>
       <Typography.Title level={5} style={{ margin: 0 }}>2. 设备 × 格式关系（显式组合）</Typography.Title>
       <Typography.Text type="secondary" style={{ display: "block" }}>
         勾选表示“该设备使用该格式”并生成一条绑定；取消勾选等同于例外规则。关系会同步到下方例外字段，复用现有批量创建逻辑。
@@ -870,6 +858,34 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           </Field>
         </Space>}
       </Modal>
+      <div hidden={step !== 4}>
+        <Typography.Title level={5} style={{ margin: 0 }}>维护与重开日期</Typography.Title>
+        <Typography.Text type="secondary" style={{ display: "block" }}>
+          机台停机或上游没有文件时，把该业务日标记为维护而不是失败；迟到文件到达后可重开该日期。
+        </Typography.Text>
+        <Space wrap>
+          <Field label="绑定">
+            <Select aria-label="维护绑定" allowClear placeholder="选择绑定"
+              value={maintenanceBinding} style={{ minWidth: 220 }} showSearch optionFilterProp="label"
+              onChange={(id: string | undefined) => setMaintenanceBinding(id ?? undefined)}
+              options={bindings.map((row) => ({ value: row.id, label: `${row.name} (${row.id})` }))} />
+          </Field>
+          <Field label="业务日期">
+            <Input aria-label="维护日期" placeholder="yyyy-MM-dd" value={maintenanceDate}
+              onChange={(e: any) => setMaintenanceDate(e.target.value)} />
+          </Field>
+          <Field label="原因">
+            <Input aria-label="维护原因" value={maintenanceReason}
+              onChange={(e: any) => setMaintenanceReason(e.target.value)} />
+          </Field>
+          <Space align="end">
+            <Button size="small" loading={busy}
+              onClick={() => void changeDateState("industrial/mark-date-maintenance")}>标记维护日</Button>
+            <Button size="small" loading={busy}
+              onClick={() => void changeDateState("industrial/reopen-date")}>重开日期</Button>
+          </Space>
+        </Space>
+      </div>
     </Space>
   );
 }

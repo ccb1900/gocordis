@@ -13,6 +13,10 @@ using Gocordis.Plugins;
 using ExcelDataReader;
 using Industrial.Contracts;
 using Industrial.Core;
+using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
+using MySqlConnector;
+using Npgsql;
 
 namespace Industrial.Plugins;
 
@@ -51,6 +55,7 @@ public sealed class IndustrialUiComponent : Component
     private const int MaxPageSize = 1000;
     private const int MaxPageVariants = 20;
     private JsonObject? _lastImportPreview;
+    private JsonObject? _lastTargetBrowse;
     private JsonObject? _lastBindingPreview;
     private SnapshotCleanupReport? _lastSnapshotReport;
     private string? _snapshotMaintenanceError;
@@ -217,6 +222,12 @@ public sealed class IndustrialUiComponent : Component
                     new JsonObject
                     {
                         ["kind"] = "table", ["title"] = "文件", ["query"] = "industrial/collections",
+                        ["empty"] = new JsonObject
+                        {
+                            ["text"] = "还没有采集历史",
+                            ["label"] = "打开采集工作流",
+                            ["route"] = "/industrial/workflows",
+                        },
                         ["columns"] = new JsonArray(
                             (JsonNode?)new JsonObject { ["key"] = "path", ["title"] = "路径" },
                             (JsonNode?)new JsonObject { ["key"] = "sourceDate", ["title"] = "源日期" },
@@ -225,6 +236,12 @@ public sealed class IndustrialUiComponent : Component
                     new JsonObject
                     {
                         ["kind"] = "table", ["title"] = "目标交付", ["query"] = "industrial/deliveries",
+                        ["empty"] = new JsonObject
+                        {
+                            ["text"] = "还没有交付记录",
+                            ["label"] = "打开执行中心",
+                            ["route"] = "/industrial/executions",
+                        },
                         ["columns"] = new JsonArray(
                             (JsonNode?)new JsonObject { ["key"] = "targetId", ["title"] = "目标" },
                             (JsonNode?)new JsonObject { ["key"] = "status", ["title"] = "状态" },
@@ -281,6 +298,15 @@ public sealed class IndustrialUiComponent : Component
                 }),
                 Order: 79, Group: "工业采集"),
             new UiPageDefinition(
+                "industrial.targets", "目标数据", "/industrial/targets", "generic", "Database",
+                "浏览目标数据表和文件登记表",
+                new JsonArray(new JsonObject
+                {
+                    ["kind"] = "industrial-target-browser",
+                    ["query"] = "industrial/resources",
+                }),
+                Order: 85, Group: "工业采集"),
+            new UiPageDefinition(
                 "industrial.wizard", "快速采集", "/industrial/wizard", "generic", "Thunderbolt",
                 "快速创建从目录到数据库的采集任务",
                 new JsonArray(new JsonObject
@@ -300,13 +326,11 @@ public sealed class IndustrialUiComponent : Component
                 }),
                 Order: 80, Group: "工业采集"),
             Page("industrial.tasks", "采集任务", "/industrial/tasks", "generic", "Schedule",
-                "industrial/workflows", 90, "工业采集",
-                [("workflowId", "工作流"), ("version", "版本"), ("name", "名称")],
-                actions:
-                [
-                    new UiPageAction("运行工作流", "industrial/run-workflow"),
-                    new UiPageAction("重试失败项", "industrial/retry-failed"),
-                ]),
+                "industrial/tasks", 90, "工业采集",
+                [("name", "任务"), ("machine", "机台"), ("workflow", "工作流"),
+                 ("profile", "文件配置"), ("trigger", "触发"), ("status", "状态")],
+                emptyText: "还没有采集任务", emptyLabel: "打开采集绑定",
+                emptyRoute: "/industrial/bindings"),
         };
         foreach (var page in pages)
         {
@@ -457,6 +481,32 @@ public sealed class IndustrialUiComponent : Component
                 (JsonNode?)new JsonObject { ["metric"] = "工作流", ["value"] = workflows.ListAsync().GetAwaiter().GetResult().Count },
                 (JsonNode?)new JsonObject { ["metric"] = "节点类型", ["value"] = nodes.ListAsync().GetAwaiter().GetResult().Count },
                 (JsonNode?)new JsonObject { ["metric"] = "文件", ["value"] = ledger.ListAllFilesAsync().GetAwaiter().GetResult().Count })),
+            ("industrial/tasks", () =>
+            {
+                var machineNames = machines.ListAsync().GetAwaiter().GetResult()
+                    .ToDictionary(row => row.Id, row => row.Name);
+                var workflowNames = workflows.ListAsync().GetAwaiter().GetResult()
+                    .ToDictionary(row => row.WorkflowId, row => row.Name);
+                var profileNames = fileProfiles.ListAsync().GetAwaiter().GetResult()
+                    .ToDictionary(row => row.Id, row => row.Name);
+                return new JsonArray(bindings.ListAsync().GetAwaiter().GetResult()
+                    .Select(binding => (JsonNode?)new JsonObject
+                    {
+                        ["id"] = binding.Id,
+                        ["name"] = binding.Name,
+                        ["machine"] = machineNames.TryGetValue(binding.MachineId, out var machine)
+                            ? machine : binding.MachineId,
+                        ["workflow"] = workflowNames.TryGetValue(binding.WorkflowId, out var workflow)
+                            ? $"{workflow} v{binding.WorkflowVersion}"
+                            : $"{binding.WorkflowId} v{binding.WorkflowVersion}",
+                        ["profile"] = profileNames.TryGetValue(binding.FileProfileId, out var profile)
+                            ? profile : binding.FileProfileId,
+                        ["trigger"] = binding.Trigger.Kind == "schedule"
+                            ? $"定时 {binding.Trigger.Cron}".Trim()
+                            : binding.Trigger.Kind == "file" ? "监听文件" : "手动",
+                        ["status"] = binding.Enabled ? "启用" : "暂停",
+                    }).ToArray());
+            }),
             ("industrial/resources", () =>
             {
                 var credentialNames = credentials.ListAsync().GetAwaiter().GetResult()
@@ -609,6 +659,8 @@ public sealed class IndustrialUiComponent : Component
                 ? null : (JsonNode)_lastBindingPreview.DeepClone()),
             ("industrial/import-preview", () => _lastImportPreview is null
                 ? null : (JsonNode)_lastImportPreview.DeepClone()),
+            ("industrial/target-browse-result", () => _lastTargetBrowse is null
+                ? null : (JsonNode)_lastTargetBrowse.DeepClone()),
             ("industrial/snapshot-status", () => new JsonObject
             {
                 ["report"] = _lastSnapshotReport is null
@@ -770,6 +822,13 @@ public sealed class IndustrialUiComponent : Component
                 api.RegisterCommand("industrial/stage-maintenance", _ =>
                     new ValueTask(RunStageMaintenanceAsync(
                         ledger, stageStore, stageRetention, context.CancellationToken).AsTask()), owner);
+                api.RegisterCommand("industrial/target-browse", payload =>
+                {
+                    var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
+                    TargetBrowseAsync(body, resources, credentials, api, owner,
+                        context.CancellationToken).GetAwaiter().GetResult();
+                    return ValueTask.CompletedTask;
+                }, owner);
                 api.RegisterCommand("industrial/import-file-profiles", payload =>
                     new ValueTask(ImportFileProfilesAsync(payload, fileProfiles).AsTask()), owner);
                 api.RegisterCommand("industrial/import-bindings", payload =>
@@ -2000,6 +2059,102 @@ public sealed class IndustrialUiComponent : Component
         }
     }
 
+    private async ValueTask TargetBrowseAsync(JsonObject body, IResourceRegistry resources,
+        ICredentialVault vault, ApiGateway api, ContributionOwner owner, CancellationToken ct)
+    {
+        var requestId = ReadRequestId(body);
+        var resourceId = Text(body, "resourceId")
+                         ?? throw new InvalidOperationException("resourceId is required");
+        var resource = await resources.GetAsync(resourceId, ct)
+                       ?? throw new InvalidOperationException($"resource '{resourceId}' was not found");
+        string Config(params string[] keys)
+        {
+            foreach (var key in keys)
+                if (resource.Configuration.TryGetValue(key, out var value) &&
+                    !string.IsNullOrWhiteSpace(value?.ToString()))
+                    return value!.ToString()!;
+            return string.Empty;
+        }
+        await using System.Data.Common.DbConnection connection = resource.Type switch
+        {
+            "sqlite" => new SqliteConnection($"Data Source={Config("database", "path")}"),
+            "sqlserver" => new SqlConnection(
+                await SqlServerSinkFactory.BuildConnectionStringAsync(resource, vault, ct)),
+            "postgresql" => new NpgsqlConnection(
+                await PostgreSqlSinkFactory.BuildConnectionStringAsync(resource, vault, ct)),
+            "mysql" => new MySqlConnection(
+                await MySqlSinkFactory.BuildConnectionStringAsync(resource, vault, ct)),
+            _ => throw new InvalidOperationException(
+                $"resource type '{resource.Type}' is not a browsable database"),
+        };
+        await connection.OpenAsync(ct);
+        var tables = new JsonArray();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = resource.Type switch
+            {
+                "sqlite" => "SELECT name FROM sqlite_master WHERE type='table' "
+                            + "AND name NOT LIKE 'sqlite_%' ORDER BY name;",
+                "sqlserver" => "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
+                               + "WHERE TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME;",
+                "postgresql" => "SELECT table_name FROM information_schema.tables "
+                                + "WHERE table_schema=current_schema() AND table_type='BASE TABLE' "
+                                + "ORDER BY table_name;",
+                _ => "SELECT table_name FROM information_schema.tables "
+                     + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE' ORDER BY table_name;",
+            };
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) tables.Add(reader.GetString(0));
+        }
+        var table = (Text(body, "table") ?? string.Empty).Trim();
+        var offset = Math.Clamp(body["offset"]?.GetValue<int>() ?? 0, 0, 100_000);
+        var columns = new JsonArray();
+        var rows = new JsonArray();
+        if (table.Length > 0)
+        {
+            var name = SqlIdentifier.Validate(table);
+            var quoted = resource.Type switch
+            {
+                "sqlserver" => $"[{name}]",
+                "mysql" => $"`{name}`",
+                _ => $"\"{name}\"",
+            };
+            await using var command = connection.CreateCommand();
+            command.CommandText = resource.Type switch
+            {
+                "sqlserver" => $"SELECT * FROM {quoted} ORDER BY (SELECT NULL) "
+                               + $"OFFSET {offset} ROWS FETCH NEXT 200 ROWS ONLY;",
+                _ => $"SELECT * FROM {quoted} LIMIT 200 OFFSET {offset};",
+            };
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            for (var index = 0; index < reader.FieldCount; index++)
+                columns.Add(new JsonObject
+                {
+                    ["key"] = reader.GetName(index),
+                    ["title"] = reader.GetName(index),
+                });
+            while (await reader.ReadAsync(ct))
+            {
+                var row = new JsonObject();
+                for (var index = 0; index < reader.FieldCount; index++)
+                    row[reader.GetName(index)] = reader.IsDBNull(index)
+                        ? null
+                        : reader.GetValue(index)?.ToString();
+                rows.Add(row);
+            }
+        }
+        _lastTargetBrowse = new JsonObject
+        {
+            ["resourceId"] = resourceId,
+            ["table"] = table,
+            ["tables"] = tables,
+            ["columns"] = columns,
+            ["rows"] = rows,
+            ["offset"] = offset,
+            ["limit"] = 200,
+        };
+    }
+
     private static async ValueTask SaveFileProfileAsync(JsonNode? payload, IFileProfileRegistry registry)
     {
         var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
@@ -2317,11 +2472,11 @@ public sealed class IndustrialUiComponent : Component
         string query, int order, string group,
         IReadOnlyList<(string Key, string Title)> columns,
         string? linkColumnKey = null, string? linkHref = null, bool home = false,
-        IReadOnlyList<UiPageAction>? actions = null)
+        string? emptyText = null, string? emptyLabel = null, string? emptyRoute = null)
     {
         // Views must be an ARRAY of declarative blocks. The shell consumes
         // these blocks directly; no TSX page is hardcoded in the UI host.
-        var views = new JsonArray(new JsonObject
+        var block = new JsonObject
         {
             ["kind"] = "table",
             ["title"] = string.Empty,
@@ -2332,9 +2487,17 @@ public sealed class IndustrialUiComponent : Component
                 if (linkHref is not null && column.Key == linkColumnKey) cell["href"] = linkHref;
                 return (JsonNode?)cell;
             }).ToArray()),
-        });
+        };
+        if (emptyText is not null)
+            block["empty"] = new JsonObject
+            {
+                ["text"] = emptyText,
+                ["label"] = emptyLabel,
+                ["route"] = emptyRoute,
+            };
+        var views = new JsonArray(block);
         return new UiPageDefinition(
             id, title, route, renderer, icon, string.Empty, views,
-            Actions: actions, Order: order, Group: group, Home: home);
+            Order: order, Group: group, Home: home);
     }
 }

@@ -34,6 +34,7 @@ export interface ViewBlock {
   }>;
   titleKey?: string;
   pageSize?: number;
+  empty?: { text: string; label?: string; route?: string };
   selectFocus?: boolean;
   expand?: string;
   /** Render nothing (not even an empty state) while the query returns no

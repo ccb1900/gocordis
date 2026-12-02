@@ -1,7 +1,7 @@
 // Per-file processing detail: what happened to each discovered file and each
 // target delivery, with a user-actionable diagnosis instead of raw exceptions.
 
-import { Alert, Button, Space, Table, Tag, Typography } from "./facade-antd";
+import { Alert, Button, Empty, Space, Table, Tag, Typography } from "./facade-antd";
 import { useCallback, useEffect, useState } from "react";
 import { parseFileDetails } from "./dto";
 import { PageControls, pagedQuery } from "./PageControls";
@@ -9,6 +9,7 @@ import type { FileDeliveryDetail, FileDetailRow } from "./types";
 
 interface Context {
   hubQuery: <T = unknown>(name: string, params?: Record<string, string>) => Promise<T>;
+  navigate?: (route: string) => void;
 }
 
 export function FileDetails({ block, ctx }: { block?: { query?: string }; ctx: Context }) {
@@ -75,6 +76,12 @@ export function FileDetails({ block, ctx }: { block?: { query?: string }; ctx: C
         </Space>
       )}
       <Table rowKey="id" dataSource={visible} pagination={false}
+        locale={{ emptyText: (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有文件处理记录">
+            <Button type="primary" size="small"
+              onClick={() => ctx.navigate?.("/industrial/executions")}>打开执行中心</Button>
+          </Empty>
+        ) }}
         expandable={{ expandedRowRender: expanded }}
         columns={[
           { title: "运行 ID", dataIndex: "runId" },

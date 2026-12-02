@@ -7,14 +7,6 @@ const sourceDir = path.join(userFlowRoot, "source");
 const goodDb = path.join(userFlowRoot, "good.db");
 const fixedDb = path.join(userFlowRoot, "fixed.db");
 
-async function chooseIndex(page: any, label: string, value: string) {
-  const input = page.getByLabel(label);
-  await input.click();
-  await input.fill(value);
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Escape");
-}
-
 async function addNode(page: any, title: string, index = 0) {
   await page.locator(".industrial-palette-node")
     .filter({ has: page.locator(".industrial-palette-node-title", { hasText: new RegExp(`^${title}$`) }) })
@@ -107,8 +99,8 @@ test("blank environment: browser-only create, configure, run, fail, repair, retr
   const pairs = [["n1", "n2"], ["n2", "n3"], ["n3", "n4"], ["n4", "n5"], ["n4", "n6"]];
   for (let index = 0; index < pairs.length; index++) {
     const [from, to] = pairs[index];
-    await chooseIndex(page, "连线起点", from);
-    await chooseIndex(page, "连线终点", to);
+    await choose(page, "连线起点", from);
+    await choose(page, "连线终点", to);
     await page.getByRole("button", { name: "添加连线" }).click();
     await page.waitForFunction((count: number) => {
       const el = document.querySelector('[data-testid="industrial-graph"]') as any;

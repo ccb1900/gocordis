@@ -50,7 +50,16 @@ public sealed class SqliteRecordSink : IRecordSink
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         await EnsureSchemaAsync(connection, transaction, known, ct);
         var fileKeyMode = _fileTable.Length > 0;
-        if (fileKeyMode) _snowflake ??= await CreateSnowflakeAsync(connection, transaction, ct);
+        if (fileKeyMode) _snowflake ??= FileKeyGenerators.Get(
+            $"{_connectionString}|{_fileTable}",
+            () =>
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = (SqliteTransaction)transaction;
+                command.CommandText = $"SELECT COALESCE(MAX(file_key), 0) FROM {Quote(_fileTable)};";
+                return Convert.ToInt64(command.ExecuteScalar());
+            },
+            _options.FileKeyNode);
 
         var commands = new Dictionary<string, SqliteCommand>(StringComparer.Ordinal);
         await using var delete = connection.CreateCommand();
@@ -269,17 +278,6 @@ public sealed class SqliteRecordSink : IRecordSink
         }
     }
 
-    private async ValueTask<SnowflakeFileKey> CreateSnowflakeAsync(SqliteConnection connection,
-        System.Data.Common.DbTransaction transaction, CancellationToken ct)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = (SqliteTransaction)transaction;
-        command.CommandText = $"SELECT COALESCE(MAX(file_key), 0) FROM {Quote(_fileTable)};";
-        var baseline = Convert.ToInt64(await command.ExecuteScalarAsync(ct));
-        var node = _options.FileKeyNode >= 0 ? _options.FileKeyNode : SnowflakeFileKey.RandomNode();
-        return new SnowflakeFileKey(node, baseline);
-    }
-
     private async ValueTask<long> ResolveFileKeyAsync(SqliteConnection connection,
         System.Data.Common.DbTransaction transaction, RecordEnvelope record, CancellationToken ct)
     {
@@ -473,7 +471,16 @@ public sealed class SqlServerRecordSink : IRecordSink
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var fileKeyMode = _fileTable.Length > 0;
         await EnsureSchemaAsync(connection, transaction, known, fileKeyMode, ct);
-        if (fileKeyMode) _snowflake ??= await CreateSnowflakeAsync(connection, transaction, ct);
+        if (fileKeyMode) _snowflake ??= FileKeyGenerators.Get(
+            $"{_connectionString}|{_fileTable}",
+            () =>
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = (SqlTransaction?)transaction;
+                command.CommandText = $"SELECT ISNULL(MAX(file_key), 0) FROM dbo.[{_fileTable}];";
+                return Convert.ToInt64(command.ExecuteScalar());
+            },
+            _options.FileKeyNode);
 
         var commands = new Dictionary<string, SqlCommand>(StringComparer.Ordinal);
         await using var delete = connection.CreateCommand();
@@ -687,17 +694,6 @@ public sealed class SqlServerRecordSink : IRecordSink
             CREATE INDEX [IX_{_fileTable}_source] ON {ft}(source_id) INCLUDE(file_key);
             """;
         await indexes.ExecuteNonQueryAsync(ct);
-    }
-
-    private async ValueTask<SnowflakeFileKey> CreateSnowflakeAsync(SqlConnection connection,
-        System.Data.Common.DbTransaction? transaction, CancellationToken ct)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = (SqlTransaction?)transaction;
-        command.CommandText = $"SELECT ISNULL(MAX(file_key), 0) FROM dbo.[{_fileTable}];";
-        var baseline = Convert.ToInt64(await command.ExecuteScalarAsync(ct));
-        var node = _options.FileKeyNode >= 0 ? _options.FileKeyNode : SnowflakeFileKey.RandomNode();
-        return new SnowflakeFileKey(node, baseline);
     }
 
     private async ValueTask<long> ResolveFileKeyAsync(SqlConnection connection,

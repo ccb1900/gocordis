@@ -29,6 +29,7 @@ describe("industrial console client module", () => {
       "industrial-collection-wizard",
       "industrial-file-profiles",
       "industrial-binding-console",
+      "industrial-target-browser",
     ]);
     expect(registrations.every((entry) => typeof entry.component === "function")).toBe(true);
     expect(getFacade()).toBe(api);

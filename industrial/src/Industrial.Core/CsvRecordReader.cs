@@ -185,8 +185,9 @@ public sealed class CsvRecordReader : IRecordReader
                 ? parsed
                 : file.SourceDate;
             values["record_time"] = recordTime.ToString("O", CultureInfo.InvariantCulture);
+            values["row_number"] = index + 1;
 
-            yield return new RecordEnvelope(values, file.Identity, recordTime);
+            yield return new RecordEnvelope(values, file.Identity, recordTime, headers, file.SourceDate);
             index++;
             if (!await csv.ReadAsync()) break;
         }

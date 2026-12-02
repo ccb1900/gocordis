@@ -48,14 +48,15 @@ public sealed class ExcelRecordReader : IRecordReader
             values["record_id"] = values.GetValueOrDefault("record_id")?.ToString() ?? $"{file.Identity.Key}#{row}";
             values["record_time"] = values.GetValueOrDefault("record_time")?.ToString()
                                     ?? file.SourceDate.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
-            yield return new RecordEnvelope(values, file.Identity, file.SourceDate);
+            values["row_number"] = row + 1;
+            yield return new RecordEnvelope(values, file.Identity, file.SourceDate, headers, file.SourceDate);
             row++;
         }
     }
 }
 
-/// <summary>PostgreSQL target with record_id primary key. Write mode and
-/// business key come from the shared SinkWriteOptions contract.</summary>
+/// <summary>PostgreSQL target with the Go collector backbone:
+/// source_id / collection_date / file_id / row_number plus mapped columns.</summary>
 public sealed class PostgreSqlRecordSink : IRecordSink
 {
     private readonly string _connectionString;
@@ -67,10 +68,11 @@ public sealed class PostgreSqlRecordSink : IRecordSink
         SinkWriteOptions? options = null, string? table = null)
     {
         _connectionString = connectionString;
-        _rawTable = SqlIdentifier.Validate(table ?? "industrial_records");
+        _options = options ?? SinkWriteOptions.From(null);
+        _rawTable = SqlIdentifier.Validate(
+            string.IsNullOrWhiteSpace(_options.Table) ? table ?? "records" : _options.Table);
         _table = $"\"{_rawTable}\"";
         TargetId = targetId ?? "postgresql";
-        _options = options ?? SinkWriteOptions.From(null);
     }
 
     public string TargetId { get; }
@@ -90,25 +92,13 @@ public sealed class PostgreSqlRecordSink : IRecordSink
             setup.Transaction = transaction;
             setup.CommandText = $"""
                 CREATE TABLE IF NOT EXISTS {_table} (
-                    record_id text PRIMARY KEY, source_identity text NOT NULL,
-                    record_time timestamptz NOT NULL);
+                    source_id text NOT NULL,
+                    collection_date date NOT NULL,
+                    file_id text NOT NULL,
+                    row_number bigint NOT NULL,
+                    PRIMARY KEY (source_id, collection_date, file_id, row_number));
                 """;
             await setup.ExecuteNonQueryAsync(ct);
-        }
-        await using (var payload = connection.CreateCommand())
-        {
-            payload.Transaction = transaction;
-            payload.CommandText = "SELECT 1 FROM information_schema.columns "
-                                  + "WHERE table_schema = current_schema() AND table_name = @table "
-                                  + "AND column_name = 'payload'";
-            payload.Parameters.AddWithValue("@table", _rawTable);
-            if (await payload.ExecuteScalarAsync(ct) is not null)
-            {
-                await using var nullable = connection.CreateCommand();
-                nullable.Transaction = transaction;
-                nullable.CommandText = $"ALTER TABLE {_table} ALTER COLUMN payload DROP NOT NULL;";
-                await nullable.ExecuteNonQueryAsync(ct);
-            }
         }
         await using (var columns = connection.CreateCommand())
         {
@@ -119,26 +109,47 @@ public sealed class PostgreSqlRecordSink : IRecordSink
             await using var reader = await columns.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct)) known.Add(reader.GetString(0));
         }
+        if (known.Contains("recordid"))
+            throw new InvalidOperationException(
+                $"target table '{_rawTable}' has the legacy .NET schema; use a new table name or migrate it");
 
         var commands = new Dictionary<string, NpgsqlCommand>(StringComparer.Ordinal);
         await using var delete = connection.CreateCommand();
         delete.Transaction = transaction;
-        delete.CommandText = $"DELETE FROM {_table} WHERE source_identity = @source;";
+        delete.CommandText = $"DELETE FROM {_table} WHERE source_id=@source "
+                             + "AND collection_date=@date AND file_id=@file;";
         delete.Parameters.Add("@source", NpgsqlTypes.NpgsqlDbType.Text);
-        var replacedSources = new HashSet<string>(StringComparer.Ordinal);
-        var count = 0;
-        var pending = 0;
-        var pendingIds = new HashSet<string>(StringComparer.Ordinal);
-        const int batchSize = 500;
+        delete.Parameters.Add("@date", NpgsqlTypes.NpgsqlDbType.Date);
+        delete.Parameters.Add("@file", NpgsqlTypes.NpgsqlDbType.Text);
+        var replacedFile = false;
+        var fileKey = string.Empty;
+        var rowFallback = 0L;
+        var seenRows = new HashSet<long>();
+        var processed = 0;
+        var inserted = 0;
         try
         {
             await foreach (var record in records.WithCancellation(ct))
             {
-                var id = _options.ResolveId(record);
-                if (!pendingIds.Add(id)) continue;
-                if (_options.WriteMode == "replace" && replacedSources.Add(record.Source.Key))
+                var sourceId = SinkColumns.SourceId(record);
+                var date = SinkColumns.CollectionDate(record);
+                var fileId = record.Source.Key;
+                var currentKey = $"{sourceId}\u001f{date}\u001f{fileId}";
+                if (!string.Equals(currentKey, fileKey, StringComparison.Ordinal))
                 {
-                    delete.Parameters["@source"].Value = record.Source.Key;
+                    fileKey = currentKey;
+                    replacedFile = false;
+                    seenRows.Clear();
+                }
+                var rowNumber = SinkColumns.RowNumber(record, ++rowFallback);
+                if (!seenRows.Add(rowNumber)) continue;
+                processed++;
+                if (_options.WriteMode == "replace" && !replacedFile)
+                {
+                    replacedFile = true;
+                    delete.Parameters["@source"].Value = sourceId;
+                    delete.Parameters["@date"].Value = date;
+                    delete.Parameters["@file"].Value = fileId;
                     await delete.ExecuteNonQueryAsync(ct);
                 }
                 var business = SinkColumns.Business(record.Values);
@@ -149,35 +160,44 @@ public sealed class PostgreSqlRecordSink : IRecordSink
                     command = BuildInsert(connection, transaction, business);
                     commands[signature] = command;
                 }
-                command.Parameters["@id"].Value = id;
-                command.Parameters["@source"].Value = record.Source.Key;
-                command.Parameters["@time"].Value = record.RecordTime;
+                command.Parameters["@source"].Value = sourceId;
+                command.Parameters["@date"].Value = date;
+                command.Parameters["@file"].Value = fileId;
+                command.Parameters["@row"].Value = rowNumber;
                 for (var index = 0; index < business.Count; index++)
                     command.Parameters[$"@c{index}"].Value = business[index].Value ?? (object)DBNull.Value;
-                count += await command.ExecuteNonQueryAsync(ct);
-                if (++pending >= batchSize)
-                {
-                    await VerifyAsync(connection, transaction, pendingIds, ct);
-                    pendingIds.Clear();
-                    pending = 0;
-                }
+                inserted += await command.ExecuteNonQueryAsync(ct);
             }
-            if (pending > 0) await VerifyAsync(connection, transaction, pendingIds, ct);
+            if (processed > 0)
+            {
+                var parts = fileKey.Split('\u001f');
+                await using var verify = connection.CreateCommand();
+                verify.Transaction = transaction;
+                verify.CommandText = $"SELECT COUNT(*) FROM {_table} WHERE source_id=@source "
+                                     + "AND collection_date=@date AND file_id=@file;";
+                verify.Parameters.Add("@source", NpgsqlTypes.NpgsqlDbType.Text).Value = parts[0];
+                verify.Parameters.Add("@date", NpgsqlTypes.NpgsqlDbType.Date).Value = parts[1];
+                verify.Parameters.Add("@file", NpgsqlTypes.NpgsqlDbType.Text).Value = parts[2];
+                var stored = Convert.ToInt64(await verify.ExecuteScalarAsync(ct));
+                if (stored < processed)
+                    throw new InvalidOperationException(
+                        $"target verification failed: wrote {processed} rows but found {stored}");
+            }
             if (transaction is not null) await transaction.CommitAsync(ct);
         }
         finally
         {
             foreach (var command in commands.Values) await command.DisposeAsync();
         }
-        return new DeliveryResultRef(idempotencyKey, TargetId, count);
+        return new DeliveryResultRef(idempotencyKey, TargetId, inserted);
     }
 
     private NpgsqlCommand BuildInsert(NpgsqlConnection connection,
         NpgsqlTransaction? transaction,
         IReadOnlyList<(string Name, string? Value)> business)
     {
-        var columns = new List<string> { "record_id", "source_identity", "record_time" };
-        var values = new List<string> { "@id", "@source", "@time" };
+        var columns = new List<string> { "source_id", "collection_date", "file_id", "row_number" };
+        var values = new List<string> { "@source", "@date", "@file", "@row" };
         for (var index = 0; index < business.Count; index++)
         {
             columns.Add(SinkColumns.PostgreSql(business[index].Name));
@@ -187,22 +207,19 @@ public sealed class PostgreSqlRecordSink : IRecordSink
                   + $"VALUES ({string.Join(",", values)})";
         sql += _options.WriteMode switch
         {
-            "upsert" => " ON CONFLICT (record_id) DO UPDATE SET "
-                        + string.Join(",", new[]
-                        {
-                            "source_identity = EXCLUDED.source_identity",
-                            "record_time = EXCLUDED.record_time",
-                        }.Concat(business.Select(column =>
-                            $"{SinkColumns.PostgreSql(column.Name)} = EXCLUDED.{SinkColumns.PostgreSql(column.Name)}"))),
+            "upsert" => " ON CONFLICT (source_id, collection_date, file_id, row_number) DO UPDATE SET "
+                        + string.Join(",", business.Select(column =>
+                            $"{SinkColumns.PostgreSql(column.Name)} = EXCLUDED.{SinkColumns.PostgreSql(column.Name)}").DefaultIfEmpty("source_id = EXCLUDED.source_id")),
             "replace" => string.Empty,
-            _ => " ON CONFLICT (record_id) DO NOTHING",
+            _ => " ON CONFLICT (source_id, collection_date, file_id, row_number) DO NOTHING",
         };
         var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = sql;
-        command.Parameters.Add("@id", NpgsqlTypes.NpgsqlDbType.Text);
         command.Parameters.Add("@source", NpgsqlTypes.NpgsqlDbType.Text);
-        command.Parameters.Add("@time", NpgsqlTypes.NpgsqlDbType.TimestampTz);
+        command.Parameters.Add("@date", NpgsqlTypes.NpgsqlDbType.Date);
+        command.Parameters.Add("@file", NpgsqlTypes.NpgsqlDbType.Text);
+        command.Parameters.Add("@row", NpgsqlTypes.NpgsqlDbType.Bigint);
         for (var index = 0; index < business.Count; index++)
             command.Parameters.Add($"@c{index}", NpgsqlTypes.NpgsqlDbType.Text);
         return command;
@@ -222,32 +239,10 @@ public sealed class PostgreSqlRecordSink : IRecordSink
             await alter.ExecuteNonQueryAsync(ct);
         }
     }
-
-    private async ValueTask VerifyAsync(NpgsqlConnection connection,
-        NpgsqlTransaction? transaction, HashSet<string> ids, CancellationToken ct)
-    {
-        if (ids.Count == 0) return;
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        var parameters = new List<string>();
-        var index = 0;
-        foreach (var id in ids)
-        {
-            parameters.Add($"@v{index}");
-            command.Parameters.Add($"@v{index}", NpgsqlTypes.NpgsqlDbType.Text).Value = id;
-            index++;
-        }
-        command.CommandText = $"SELECT COUNT(*) FROM {_table} "
-                              + $"WHERE record_id IN ({string.Join(",", parameters)})";
-        var stored = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
-        if (stored != ids.Count)
-            throw new InvalidOperationException(
-                $"target verification failed: wrote {ids.Count} rows but found {stored}");
-    }
 }
 
-/// <summary>MySQL target. Write mode and business key follow the same contract
-/// as SQL Server and PostgreSQL.</summary>
+/// <summary>MySQL target with the Go collector backbone:
+/// source_id / collection_date / file_id / row_number plus mapped columns.</summary>
 public sealed class MySqlRecordSink : IRecordSink
 {
     private readonly string _connectionString;
@@ -259,10 +254,11 @@ public sealed class MySqlRecordSink : IRecordSink
         SinkWriteOptions? options = null, string? table = null)
     {
         _connectionString = connectionString;
-        _rawTable = SqlIdentifier.Validate(table ?? "industrial_records");
+        _options = options ?? SinkWriteOptions.From(null);
+        _rawTable = SqlIdentifier.Validate(
+            string.IsNullOrWhiteSpace(_options.Table) ? table ?? "records" : _options.Table);
         _table = $"`{_rawTable}`";
         TargetId = targetId ?? "mysql";
-        _options = options ?? SinkWriteOptions.From(null);
     }
 
     public string TargetId { get; }
@@ -282,25 +278,13 @@ public sealed class MySqlRecordSink : IRecordSink
             setup.Transaction = transaction;
             setup.CommandText = $"""
                 CREATE TABLE IF NOT EXISTS {_table} (
-                    record_id VARCHAR(256) PRIMARY KEY, source_identity VARCHAR(512) NOT NULL,
-                    record_time DATETIME(6) NOT NULL);
+                    source_id VARCHAR(100) NOT NULL,
+                    collection_date DATE NOT NULL,
+                    file_id VARCHAR(400) NOT NULL,
+                    row_number BIGINT NOT NULL,
+                    PRIMARY KEY (source_id, collection_date, file_id, row_number));
                 """;
             await setup.ExecuteNonQueryAsync(ct);
-        }
-        await using (var payload = connection.CreateCommand())
-        {
-            payload.Transaction = transaction;
-            payload.CommandText = "SELECT 1 FROM information_schema.COLUMNS "
-                                  + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @table "
-                                  + "AND COLUMN_NAME = 'payload'";
-            payload.Parameters.AddWithValue("@table", _rawTable);
-            if (await payload.ExecuteScalarAsync(ct) is not null)
-            {
-                await using var nullable = connection.CreateCommand();
-                nullable.Transaction = transaction;
-                nullable.CommandText = $"ALTER TABLE {_table} MODIFY COLUMN payload JSON NULL;";
-                await nullable.ExecuteNonQueryAsync(ct);
-            }
         }
         await using (var columns = connection.CreateCommand())
         {
@@ -311,26 +295,47 @@ public sealed class MySqlRecordSink : IRecordSink
             await using var reader = await columns.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct)) known.Add(reader.GetString(0));
         }
+        if (known.Contains("RecordId"))
+            throw new InvalidOperationException(
+                $"target table '{_rawTable}' has the legacy .NET schema; use a new table name or migrate it");
 
         var commands = new Dictionary<string, MySqlCommand>(StringComparer.Ordinal);
         await using var delete = connection.CreateCommand();
         delete.Transaction = transaction;
-        delete.CommandText = $"DELETE FROM {_table} WHERE source_identity = @source;";
-        delete.Parameters.Add("@source", MySqlDbType.VarChar, 512);
-        var replacedSources = new HashSet<string>(StringComparer.Ordinal);
-        var count = 0;
-        var pending = 0;
-        var pendingIds = new HashSet<string>(StringComparer.Ordinal);
-        const int batchSize = 500;
+        delete.CommandText = $"DELETE FROM {_table} WHERE source_id=@source "
+                             + "AND collection_date=@date AND file_id=@file;";
+        delete.Parameters.Add("@source", MySqlDbType.VarChar, 100);
+        delete.Parameters.Add("@date", MySqlDbType.Date);
+        delete.Parameters.Add("@file", MySqlDbType.VarChar, 400);
+        var replacedFile = false;
+        var fileKey = string.Empty;
+        var rowFallback = 0L;
+        var seenRows = new HashSet<long>();
+        var processed = 0;
+        var inserted = 0;
         try
         {
             await foreach (var record in records.WithCancellation(ct))
             {
-                var id = _options.ResolveId(record);
-                if (!pendingIds.Add(id)) continue;
-                if (_options.WriteMode == "replace" && replacedSources.Add(record.Source.Key))
+                var sourceId = SinkColumns.SourceId(record);
+                var date = SinkColumns.CollectionDate(record);
+                var fileId = record.Source.Key;
+                var currentKey = $"{sourceId}\u001f{date}\u001f{fileId}";
+                if (!string.Equals(currentKey, fileKey, StringComparison.Ordinal))
                 {
-                    delete.Parameters["@source"].Value = record.Source.Key;
+                    fileKey = currentKey;
+                    replacedFile = false;
+                    seenRows.Clear();
+                }
+                var rowNumber = SinkColumns.RowNumber(record, ++rowFallback);
+                if (!seenRows.Add(rowNumber)) continue;
+                processed++;
+                if (_options.WriteMode == "replace" && !replacedFile)
+                {
+                    replacedFile = true;
+                    delete.Parameters["@source"].Value = sourceId;
+                    delete.Parameters["@date"].Value = date;
+                    delete.Parameters["@file"].Value = fileId;
                     await delete.ExecuteNonQueryAsync(ct);
                 }
                 var business = SinkColumns.Business(record.Values);
@@ -341,34 +346,43 @@ public sealed class MySqlRecordSink : IRecordSink
                     command = BuildInsert(connection, transaction, business);
                     commands[signature] = command;
                 }
-                command.Parameters["@id"].Value = id;
-                command.Parameters["@source"].Value = record.Source.Key;
-                command.Parameters["@time"].Value = record.RecordTime.UtcDateTime;
+                command.Parameters["@source"].Value = sourceId;
+                command.Parameters["@date"].Value = date;
+                command.Parameters["@file"].Value = fileId;
+                command.Parameters["@row"].Value = rowNumber;
                 for (var index = 0; index < business.Count; index++)
                     command.Parameters[$"@c{index}"].Value = business[index].Value ?? (object)DBNull.Value;
-                count += await command.ExecuteNonQueryAsync(ct);
-                if (++pending >= batchSize)
-                {
-                    await VerifyAsync(connection, transaction, pendingIds, ct);
-                    pendingIds.Clear();
-                    pending = 0;
-                }
+                inserted += await command.ExecuteNonQueryAsync(ct);
             }
-            if (pending > 0) await VerifyAsync(connection, transaction, pendingIds, ct);
+            if (processed > 0)
+            {
+                var parts = fileKey.Split('\u001f');
+                await using var verify = connection.CreateCommand();
+                verify.Transaction = transaction;
+                verify.CommandText = $"SELECT COUNT(*) FROM {_table} WHERE source_id=@source "
+                                     + "AND collection_date=@date AND file_id=@file;";
+                verify.Parameters.Add("@source", MySqlDbType.VarChar, 100).Value = parts[0];
+                verify.Parameters.Add("@date", MySqlDbType.Date).Value = parts[1];
+                verify.Parameters.Add("@file", MySqlDbType.VarChar, 400).Value = parts[2];
+                var stored = Convert.ToInt64(await verify.ExecuteScalarAsync(ct));
+                if (stored < processed)
+                    throw new InvalidOperationException(
+                        $"target verification failed: wrote {processed} rows but found {stored}");
+            }
             if (transaction is not null) await transaction.CommitAsync(ct);
         }
         finally
         {
             foreach (var command in commands.Values) await command.DisposeAsync();
         }
-        return new DeliveryResultRef(idempotencyKey, TargetId, count);
+        return new DeliveryResultRef(idempotencyKey, TargetId, inserted);
     }
 
     private MySqlCommand BuildInsert(MySqlConnection connection, MySqlTransaction? transaction,
         IReadOnlyList<(string Name, string? Value)> business)
     {
-        var columns = new List<string> { "record_id", "source_identity", "record_time" };
-        var values = new List<string> { "@id", "@source", "@time" };
+        var columns = new List<string> { "source_id", "collection_date", "file_id", "row_number" };
+        var values = new List<string> { "@source", "@date", "@file", "@row" };
         for (var index = 0; index < business.Count; index++)
         {
             columns.Add(SinkColumns.MySql(business[index].Name));
@@ -378,12 +392,8 @@ public sealed class MySqlRecordSink : IRecordSink
         {
             "upsert" => $"INSERT INTO {_table}({string.Join(",", columns)}) "
                         + $"VALUES ({string.Join(",", values)}) ON DUPLICATE KEY UPDATE "
-                        + string.Join(",", new[]
-                        {
-                            "source_identity = VALUES(source_identity)",
-                            "record_time = VALUES(record_time)",
-                        }.Concat(business.Select(column =>
-                            $"{SinkColumns.MySql(column.Name)} = VALUES({SinkColumns.MySql(column.Name)})"))) + ";",
+                        + string.Join(",", business.Select(column =>
+                            $"{SinkColumns.MySql(column.Name)} = VALUES({SinkColumns.MySql(column.Name)})").DefaultIfEmpty("source_id = VALUES(source_id)")) + ";",
             "replace" => $"INSERT INTO {_table}({string.Join(",", columns)}) "
                          + $"VALUES ({string.Join(",", values)});",
             _ => $"INSERT IGNORE INTO {_table}({string.Join(",", columns)}) "
@@ -392,9 +402,10 @@ public sealed class MySqlRecordSink : IRecordSink
         var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = sql;
-        command.Parameters.Add("@id", MySqlDbType.VarChar, 256);
-        command.Parameters.Add("@source", MySqlDbType.VarChar, 512);
-        command.Parameters.Add("@time", MySqlDbType.DateTime);
+        command.Parameters.Add("@source", MySqlDbType.VarChar, 100);
+        command.Parameters.Add("@date", MySqlDbType.Date);
+        command.Parameters.Add("@file", MySqlDbType.VarChar, 400);
+        command.Parameters.Add("@row", MySqlDbType.Int64);
         for (var index = 0; index < business.Count; index++)
             command.Parameters.Add($"@c{index}", MySqlDbType.LongText);
         return command;
@@ -414,31 +425,8 @@ public sealed class MySqlRecordSink : IRecordSink
             try { await alter.ExecuteNonQueryAsync(ct); }
             catch (MySqlException exception) when (exception.Number == 1060)
             {
-                // Another writer added this column between our scan and ALTER.
             }
         }
-    }
-
-    private async ValueTask VerifyAsync(MySqlConnection connection, MySqlTransaction? transaction,
-        HashSet<string> ids, CancellationToken ct)
-    {
-        if (ids.Count == 0) return;
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        var parameters = new List<string>();
-        var index = 0;
-        foreach (var id in ids)
-        {
-            parameters.Add($"@v{index}");
-            command.Parameters.Add($"@v{index}", MySqlDbType.VarChar, 256).Value = id;
-            index++;
-        }
-        command.CommandText = $"SELECT COUNT(*) FROM {_table} "
-                              + $"WHERE record_id IN ({string.Join(",", parameters)})";
-        var stored = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
-        if (stored != ids.Count)
-            throw new InvalidOperationException(
-                $"target verification failed: wrote {ids.Count} rows but found {stored}");
     }
 }
 

@@ -120,10 +120,9 @@ internal static class Program
             var broker = context.Require(IndustrialKeys.RecordSinkFactories);
             var handles = new List<IRecordSinkFactory>
             {
-                new TargetFactory("target-a", () => new SqliteRecordSink(
-                    () => IndustrialStore.CreateTarget(targetA), "target-a")),
+                new TargetFactory("target-a", () => new SqliteRecordSink(targetA, "target-a")),
                 new TargetFactory("target-b", () => new PartialThenWaitSink(
-                    () => IndustrialStore.CreateTarget(targetB), "target-b", marker)),
+                    new SqliteRecordSink(targetB, "target-b"), marker)),
             }.Select(factory => broker.Register(factory)).ToArray();
             await context.EffectAsync(
                 () => ValueTask.CompletedTask,
@@ -145,38 +144,30 @@ internal static class Program
             CancellationToken ct = default) => ValueTask.FromResult(create());
     }
 
-    private sealed class PartialThenWaitSink(
-        Func<IndustrialTargetDbContext> db, string targetId, string marker) : IRecordSink
+    private sealed class PartialThenWaitSink(IRecordSink inner, string marker) : IRecordSink
     {
-        public string TargetId => targetId;
+        public string TargetId => inner.TargetId;
 
         public async ValueTask<DeliveryResultRef> WriteAsync(
             string collectionFileId, IAsyncEnumerable<RecordEnvelope> records,
             string idempotencyKey, CancellationToken ct = default)
         {
-            await using var context = db();
-            var written = 0;
-            await foreach (var record in records.WithCancellation(ct))
-            {
-                var recordId = new SinkWriteOptions("append", null).ResolveId(record);
-                if (!await context.Records.AnyAsync(row => row.RecordId == recordId, ct))
-                {
-                    context.Records.Add(new TargetRecordEntity
-                    {
-                        RecordId = recordId,
-                        SourceIdentityKey = record.Source.Key,
-                        RecordTime = record.RecordTime,
-                    });
-                    written++;
-                }
-                await context.SaveChangesAsync(ct);
-                if (written == 1)
-                {
-                    await File.WriteAllTextAsync(marker, "ready", ct);
-                    await Task.Delay(Timeout.Infinite, ct);
-                }
-            }
-            return new DeliveryResultRef(idempotencyKey, targetId, written);
+            await inner.WriteAsync(collectionFileId, Take(records, 1, ct), idempotencyKey, ct);
+            await File.WriteAllTextAsync(marker, "ready", ct);
+            await Task.Delay(Timeout.Infinite, ct);
+            return new DeliveryResultRef(idempotencyKey, TargetId, 0);
+        }
+    }
+
+    private static async IAsyncEnumerable<RecordEnvelope> Take(
+        IAsyncEnumerable<RecordEnvelope> records, int count,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        var taken = 0;
+        await foreach (var record in records.WithCancellation(ct))
+        {
+            yield return record;
+            if (++taken >= count) yield break;
         }
     }
 }

@@ -226,7 +226,8 @@ public sealed record FileProfileDefinition(
     bool Enabled, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     string DirectoryPattern = "", string DatePattern = "", bool Flat = false,
     IReadOnlyList<MetadataRule>? MetadataRules = null,
-    FileReaderOptions? ReaderOptions = null);
+    FileReaderOptions? ReaderOptions = null,
+    string TargetTable = "records");
 
 /// <summary>Binds a machine + file profile + workflow template version to the
 /// concrete resources used at runtime. A binding never stores a copied workflow
@@ -468,7 +469,9 @@ public sealed record SourceDateRange(DateTimeOffset FromInclusive, DateTimeOffse
 public sealed record RecordEnvelope(
     IReadOnlyDictionary<string, object?> Values,
     FileIdentity Source,
-    DateTimeOffset RecordTime);
+    DateTimeOffset RecordTime,
+    IReadOnlyList<string>? Header = null,
+    DateTimeOffset? SourceDate = null);
 
 public sealed record BatchFileRef(
     string CollectionFileId, string ResourceId, string IdentityKey,

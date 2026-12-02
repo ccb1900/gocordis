@@ -1769,7 +1769,8 @@ public sealed class IndustrialUiComponent : Component
                 true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
                 Field("directoryPattern", string.Empty), Field("datePattern", string.Empty),
                 bool.TryParse(Field("flat", "false"), out var flat) && flat,
-                ParseMetadataRules(Field("metadataRules", string.Empty), where)));
+                ParseMetadataRules(Field("metadataRules", string.Empty), where),
+                TargetTable: Field("table", "records")));
         }
     }
 
@@ -2031,7 +2032,10 @@ public sealed class IndustrialUiComponent : Component
                         requiredFlag.TryGetValue<bool>(out var isRequired) ? isRequired : true))
                     .Where(rule => rule.Pattern.Length > 0 && rule.Key.Length > 0).ToArray()
                 : existing?.MetadataRules ?? [],
-            ReaderOptions: ParseReaderOptions(body, existing?.ReaderOptions));
+            ReaderOptions: ParseReaderOptions(body, existing?.ReaderOptions),
+            TargetTable: Text(body, "table") is { Length: > 0 } table
+                ? SqlIdentifier.Validate(table.Trim())
+                : existing?.TargetTable ?? "records");
         var rules = profile.MetadataRules ?? [];
         for (var index = 0; index < rules.Count; index++)
             ValidateMetadataPattern(rules[index].Pattern,

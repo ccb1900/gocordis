@@ -22,6 +22,7 @@ interface Draft {
   database: string;
   port: string;
   table: string;
+  fileTable: string;
   credentialId: string;
   enabled: boolean;
   config: Record<string, unknown>;
@@ -29,7 +30,8 @@ interface Draft {
 
 const emptyDraft: Draft = {
   id: "", name: "", type: "filesystem.local", provider: "local",
-  root: "", host: "", database: "", port: "", table: "", credentialId: "", enabled: true,
+  root: "", host: "", database: "", port: "", table: "", fileTable: "",
+  credentialId: "", enabled: true,
   config: {},
 };
 
@@ -58,7 +60,7 @@ const PROVIDER: Record<string, string> = {
 // Suggested values are visible in the form (as real input values for a new
 // resource), not injected silently into the stored configuration.
 const DEFAULTS: Record<string, Partial<Draft>> = {
-  sqlserver: { table: "IndustrialRecords" },
+  sqlserver: { table: "records" },
   ftp: { port: "21", root: "/" },
   postgresql: { port: "5432" },
   mysql: { port: "3306" },
@@ -79,13 +81,16 @@ function configOf(draft: Draft): Record<string, unknown> {
       put("server", draft.host);
       put("host", draft.host);
       put("database", draft.database);
-      put("table", draft.table);
+      put("table", draft.table || "records");
+      put("fileTable", draft.fileTable);
       break;
     case "postgresql":
     case "mysql":
       put("host", draft.host);
       put("database", draft.database);
       put("port", draft.port);
+      put("table", draft.table || "records");
+      put("fileTable", draft.fileTable);
       break;
     case "ftp":
       put("host", draft.host);
@@ -96,6 +101,8 @@ function configOf(draft: Draft): Record<string, unknown> {
       break;
     case "sqlite":
       put("database", draft.database);
+      put("table", draft.table || "records");
+      put("fileTable", draft.fileTable);
       break;
   }
   return config;
@@ -145,6 +152,7 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
       database: value("database", "initialCatalog", "initial_catalog", "path"),
       port: value("port"),
       table: value("table"),
+      fileTable: value("fileTable"),
       credentialId: row.credentialId ?? "",
       enabled: row.enabled,
       config: row.config,
@@ -322,11 +330,21 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
                 onChange={(e: any) => setDraft({ ...draft, database: e.target.value })} />
               <Input aria-label="端口" placeholder={draft.type === "mysql" ? "默认 3306" : "默认 5432"}
                 value={draft.port} onChange={(e: any) => setDraft({ ...draft, port: e.target.value })} />
+              <Input aria-label="数据表" placeholder="records" value={draft.table}
+                onChange={(e: any) => setDraft({ ...draft, table: e.target.value })} />
+              <Input aria-label="文件登记表" placeholder="laser_files（可选）" value={draft.fileTable}
+                onChange={(e: any) => setDraft({ ...draft, fileTable: e.target.value })} />
             </Space>
           )}
           {draft.type === "sqlite" && (
-            <Input aria-label="数据库文件" placeholder="数据库文件路径" value={draft.database}
-              onChange={(e: any) => setDraft({ ...draft, database: e.target.value })} />
+            <Space>
+              <Input aria-label="数据库文件" placeholder="数据库文件路径" value={draft.database}
+                onChange={(e: any) => setDraft({ ...draft, database: e.target.value })} />
+              <Input aria-label="数据表" placeholder="records" value={draft.table}
+                onChange={(e: any) => setDraft({ ...draft, table: e.target.value })} />
+              <Input aria-label="文件登记表" placeholder="laser_files（可选）" value={draft.fileTable}
+                onChange={(e: any) => setDraft({ ...draft, fileTable: e.target.value })} />
+            </Space>
           )}
           <Select
             aria-label="凭证"

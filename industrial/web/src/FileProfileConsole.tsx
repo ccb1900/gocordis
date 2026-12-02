@@ -18,6 +18,7 @@ interface ProfileRow {
   hasHeader: boolean; encoding: string; enabled: boolean;
   mapping: Record<string, string>; requiredFields: string[];
   directoryPattern: string; datePattern: string; flat: boolean;
+  targetTable: string;
   metadataRules: Array<{ from: string; pattern: string; key: string; required: boolean }>;
   readerOptions?: {
     extensions?: string[]; skipLines?: number; commentPrefix?: string;
@@ -69,9 +70,9 @@ function SwitchField({ label, hint, checked, onChange }: {
 }
 
 const templateHeader = "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required,"
-  + "directoryPattern,datePattern,flat,metadataRules";
+  + "directoryPattern,datePattern,flat,metadataRules,table";
 const templateRow = "daily-csv,示例：每日 CSV,*.csv,csv,,true,utf-8,reading=record_value,reading,"
-  + ",,false,filename|(?<value>\\d{8})|date|false";
+  + ",,false,filename|(?<value>\\d{8})|date|false,records";
 
 const fileBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
@@ -85,7 +86,8 @@ const empty = (): ProfileRow => ({
     ? crypto.randomUUID().replace(/-/g, "").slice(0, 10) : Date.now().toString(36)}`,
   name: "", version: 0, fileNamePattern: "*.csv", format: "csv", delimiter: ",",
   hasHeader: true, encoding: "utf-8", enabled: true, mapping: {}, requiredFields: [],
-  directoryPattern: "", datePattern: "", flat: false, metadataRules: [],
+  directoryPattern: "", datePattern: "", flat: false, targetTable: "records",
+  metadataRules: [],
 });
 
 export function FileProfileConsole({ block, ctx }: { block?: { query?: string }; ctx: Context }) {
@@ -142,7 +144,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
   }, [ctx, load]);
 
   const open = useCallback((row?: ProfileRow) => {
-    const value = row ? { ...row } : empty();
+    const value = row ? { ...row, targetTable: row.targetTable || "records" } : empty();
     setDraft(value);
     setTrialReport(null);
     setMapping({ ...(value.mapping ?? {}) });
@@ -168,6 +170,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
       encoding: "utf-8",
       mapping: { reading: "record_value" },
       requiredFields: ["reading"],
+      targetTable: "records",
       metadataRules: [
         { from: "filename", pattern: "(?<value>\\d{8})", key: "date", required: false },
       ],
@@ -211,6 +214,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
       });
       await ctx.hubCommand("industrial/save-file-profile", {
         id: draft.id, name: draft.name.trim(), fileNamePattern: draft.fileNamePattern,
+        table: draft.targetTable || "records",
         format: draft.format, delimiter: draft.delimiter, hasHeader: draft.hasHeader,
         encoding: draft.encoding, enabled: draft.enabled, mapping: map,
         required: required.split(/[,;]/).map((part) => part.trim()).filter(Boolean),
@@ -329,6 +333,10 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
               <Field label="编码" hint="一般保持 utf-8">
                 <Input aria-label="编码" placeholder="utf-8" value={draft.encoding}
                   onChange={(e: any) => setDraft({ ...draft, encoding: e.target.value })} />
+              </Field>
+              <Field label="目标表名" hint="每种格式一张表，例如 laser_aaa、laser_sinsyuku">
+                <Input aria-label="目标表名" placeholder="records" value={draft.targetTable}
+                  onChange={(e: any) => setDraft({ ...draft, targetTable: e.target.value })} />
               </Field>
             </div>
             <div style={{ display: "flex", gap: 28, flexWrap: "wrap", marginTop: 12 }}>

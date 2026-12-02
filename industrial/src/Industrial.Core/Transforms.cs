@@ -59,6 +59,7 @@ public sealed class MappingTransform
 
         mapped["record_id"] = record.Values.GetValueOrDefault("record_id");
         mapped["record_time"] = record.Values.GetValueOrDefault("record_time");
+        mapped["row_number"] = record.Values.GetValueOrDefault("row_number");
         if (!_dropUnmapped)
         {
             foreach (var (key, value) in record.Values)

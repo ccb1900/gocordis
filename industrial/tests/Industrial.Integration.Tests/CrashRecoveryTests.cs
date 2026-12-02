@@ -392,7 +392,9 @@ public sealed class CrashRecoveryTests
             await Compose(temp.Root, factories, async (_, _, _, _, _, _) => { });
         }
         catch (OperationCanceledException) { }
-        Assert.Equal(2, await CountRowsAsync(targetB));
+        // The partial sink replays row 1, which the primary key ignores; the
+        // run is still incomplete and must remain recoverable.
+        Assert.Equal(1, await CountRowsAsync(targetB));
 
         factories.CrashTargetB = false;
         await Compose(temp.Root, factories, async (_, _, _, ledger, _, api) =>
@@ -741,7 +743,7 @@ public sealed class CrashRecoveryTests
     private static async Task<int> DistinctRowCountAsync(string path)
     {
         await using var db = IndustrialStore.CreateTarget(path);
-        return await db.Records.AsNoTracking().Select(row => row.RecordId).Distinct().CountAsync();
+        return await db.Records.AsNoTracking().CountAsync();
     }
 
     private static async Task RegisterTargetAsync(
@@ -1334,31 +1336,26 @@ public sealed class CrashRecoveryTests
 
         public IReadOnlyList<IRecordSinkFactory> Factories =>
         [
-            new TargetFactory("target-a", () => new SqliteRecordSink(
-                () => IndustrialStore.CreateTarget(targetA), "target-a")),
+            new TargetFactory("target-a", () => new SqliteRecordSink(targetA, "target-a")),
             new TargetFactory("target-b", () =>
             {
                 if (CrashTargetB)
                 {
-                    return new PartialThenExitSink(() => IndustrialStore.CreateTarget(targetB), "target-b", 1);
+                    return new PartialThenExitSink(new SqliteRecordSink(targetB, "target-b"), 1);
                 }
                 if (FailTargetBOnce)
                 {
                     FailTargetBOnce = false;
-                    return new FailOnceSink(() => IndustrialStore.CreateTarget(targetB), "target-b");
+                    return new FailOnceSink("target-b");
                 }
-                return new SqliteRecordSink(() => IndustrialStore.CreateTarget(targetB), "target-b");
+                return new SqliteRecordSink(targetB, "target-b");
             }),
         ];
     }
 
-    private sealed class FailOnceSink : IRecordSink
+    private sealed class FailOnceSink(string targetId) : IRecordSink
     {
-        private readonly string _targetId;
-
-        public FailOnceSink(Func<IndustrialTargetDbContext> _, string targetId) => _targetId = targetId;
-
-        public string TargetId => _targetId;
+        public string TargetId => targetId;
 
         public ValueTask<DeliveryResultRef> WriteAsync(
             string collectionFileId, IAsyncEnumerable<RecordEnvelope> records,
@@ -1378,37 +1375,28 @@ public sealed class CrashRecoveryTests
 
     /// <summary>Commits one real row, then dies like a killed process: the
     /// ledger claim stays held and the Elsa activity never completes.</summary>
-    private sealed class PartialThenExitSink(
-        Func<IndustrialTargetDbContext> db, string targetId, int rowsBeforeExit) : IRecordSink
+    private sealed class PartialThenExitSink(IRecordSink inner, int rowsBeforeExit) : IRecordSink
     {
-        public string TargetId => targetId;
+        public string TargetId => inner.TargetId;
 
         public async ValueTask<DeliveryResultRef> WriteAsync(
             string collectionFileId, IAsyncEnumerable<RecordEnvelope> records,
             string idempotencyKey, CancellationToken ct = default)
         {
-            await using var context = db();
-            var written = 0;
-            await foreach (var record in records.WithCancellation(ct))
-            {
-                var recordId = new SinkWriteOptions("append", null).ResolveId(record);
-                if (!await context.Records.AnyAsync(row => row.RecordId == recordId, ct))
-                {
-                    context.Records.Add(new TargetRecordEntity
-                    {
-                        RecordId = recordId,
-                        SourceIdentityKey = record.Source.Key,
-                        RecordTime = record.RecordTime,
-                    });
-                    written++;
-                }
-                await context.SaveChangesAsync(ct);
-                if (written == rowsBeforeExit)
-                {
-                    throw new OperationCanceledException("simulated process termination");
-                }
-            }
-            return new DeliveryResultRef(idempotencyKey, targetId, written);
+            await inner.WriteAsync(collectionFileId, Take(records, rowsBeforeExit, ct), idempotencyKey, ct);
+            throw new OperationCanceledException("simulated process termination");
+        }
+    }
+
+    private static async IAsyncEnumerable<RecordEnvelope> Take(
+        IAsyncEnumerable<RecordEnvelope> records, int count,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        var taken = 0;
+        await foreach (var record in records.WithCancellation(ct))
+        {
+            yield return record;
+            if (++taken >= count) yield break;
         }
     }
 

@@ -19,6 +19,8 @@ public sealed class JsonRecordReader : IRecordReader
             throw new InvalidOperationException("JSON reader expects an array of objects");
         }
 
+        var row = 0;
+        var header = new List<string>();
         foreach (var item in document.RootElement.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.Object)
@@ -39,7 +41,10 @@ public sealed class JsonRecordReader : IRecordReader
                     _ => property.Value.GetRawText(),
                 };
             }
-            yield return new RecordEnvelope(values, file.Identity, DateTimeOffset.UtcNow);
+            row++;
+            values["row_number"] = row;
+            if (header.Count == 0) header.AddRange(values.Keys);
+            yield return new RecordEnvelope(values, file.Identity, DateTimeOffset.UtcNow, header, file.SourceDate);
         }
     }
 }

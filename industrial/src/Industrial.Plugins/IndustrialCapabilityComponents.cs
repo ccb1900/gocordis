@@ -49,8 +49,7 @@ public abstract class IndustrialCapabilityComponent : Component
     protected Func<IndustrialDbContext> LedgerDb =>
         () => IndustrialStore.Create(Path.Combine(Root, "industrial-ledger.db"));
 
-    protected Func<IndustrialTargetDbContext> TargetDb =>
-        () => IndustrialStore.CreateTarget(Path.Combine(Root, "industrial-target.db"));
+    protected string TargetPath => Path.Combine(Root, "industrial-target.db");
 
     protected bool AllowDevelopmentKey => string.Equals(
         Setting("allowDevelopmentKey", "false"), "true", StringComparison.OrdinalIgnoreCase);
@@ -208,7 +207,7 @@ public sealed class IndustrialCollectionComponent : IndustrialCapabilityComponen
             "sqlserver" => new SqlServerRecordSink(Setting("connectionString", string.Empty)),
             "postgresql" => new PostgreSqlRecordSink(Setting("connectionString", string.Empty)),
             "mysql" => new MySqlRecordSink(Setting("connectionString", string.Empty)),
-            _ => new SqliteRecordSink(TargetDb),
+            _ => new SqliteRecordSink(TargetPath),
         };
         var archive = new FileArchiveSink(Path.Combine(Root, "archive"));
         await context.EffectAsync(
@@ -240,7 +239,7 @@ public sealed class IndustrialCollectionComponent : IndustrialCapabilityComponen
                 sinkRoutes.Add(sinkFactories.Register("sqlserver", new SqlServerSinkFactory()));
                 sinkRoutes.Add(sinkFactories.Register("postgresql", new PostgreSqlSinkFactory()));
                 sinkRoutes.Add(sinkFactories.Register("mysql", new MySqlSinkFactory()));
-                sinkRoutes.Add(sinkFactories.Register("sqlite", new SqliteSinkFactory(TargetDb)));
+                sinkRoutes.Add(sinkFactories.Register("sqlite", new SqliteSinkFactory(() => TargetPath)));
                 return ValueTask.CompletedTask;
             },
             () =>

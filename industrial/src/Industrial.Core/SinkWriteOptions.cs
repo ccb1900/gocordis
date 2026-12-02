@@ -4,7 +4,9 @@ namespace Industrial.Core;
 
 /// <summary>One configuration contract shared by every SQL sink. The designer
 /// exposes these fields for all database targets; every sink must honour them.</summary>
-public sealed record SinkWriteOptions(string WriteMode, string? BusinessKey, string KeyScope = "source")
+public sealed record SinkWriteOptions(
+    string WriteMode, string? BusinessKey, string KeyScope = "source",
+    string Table = "", string FileTable = "")
 {
     public const string GlobalScope = "global";
     public const string SourceScope = "source";
@@ -14,10 +16,14 @@ public sealed record SinkWriteOptions(string WriteMode, string? BusinessKey, str
         var reader = new NodeConfigReader(config);
         var mode = reader.GetString("writeMode", "append").Trim().ToLowerInvariant();
         var scope = reader.GetString("keyScope", SourceScope).Trim().ToLowerInvariant();
+        var table = reader.GetString("table", string.Empty).Trim();
+        var fileTable = reader.GetString("fileTable", string.Empty).Trim();
         return new SinkWriteOptions(
             mode is "append" or "upsert" or "replace" ? mode : "append",
             reader.GetString("businessKey"),
-            scope is GlobalScope or SourceScope ? scope : SourceScope);
+            scope is GlobalScope or SourceScope ? scope : SourceScope,
+            table,
+            fileTable);
     }
 
     public string ResolveId(RecordEnvelope record)

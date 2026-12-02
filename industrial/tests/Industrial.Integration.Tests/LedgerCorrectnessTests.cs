@@ -368,13 +368,13 @@ public sealed class LedgerCorrectnessTests
                     ? GatedSink
                     : FailTargetA
                         ? new OfflineSink("target-a")
-                        : new SqliteRecordSink(() => IndustrialStore.CreateTarget(targetDb), "target-a"),
+                        : new SqliteRecordSink(targetDb, "target-a"),
                 () => Interlocked.Increment(ref TargetAInvocations))),
             new TargetFactory("target-b", () => Counting(
                 "target-b",
                 FailTargetB
                     ? new OfflineSink("target-b")
-                    : new SqliteRecordSink(() => IndustrialStore.CreateTarget(targetDb), "target-b"),
+                    : new SqliteRecordSink(targetDb, "target-b"),
                 () => Interlocked.Increment(ref TargetBInvocations))),
         ];
 

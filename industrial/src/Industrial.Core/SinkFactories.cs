@@ -52,6 +52,27 @@ internal static class ResourceConnection
     public static string Require(ResourceDefinition resource, params string[] keys) =>
         Value(resource, keys) ?? throw new InvalidOperationException(
             $"resource '{resource.Id}' is missing required configuration '{string.Join("/", keys)}'");
+
+    /// <summary>Node configuration can override the per-format table chosen by
+    /// the file profile; the resource remains the fallback for direct runs.</summary>
+    public static SinkWriteOptions SinkOptions(ResourceDefinition resource,
+        IReadOnlyDictionary<string, object?>? nodeConfig)
+    {
+        var options = SinkWriteOptions.From(nodeConfig);
+        var table = Option(nodeConfig, "table") ?? Value(resource, "table") ?? options.Table;
+        var fileTable = Option(nodeConfig, "fileTable") ?? Value(resource, "fileTable") ?? options.FileTable;
+        return options with { Table = table, FileTable = fileTable };
+    }
+
+    private static string? Option(IReadOnlyDictionary<string, object?>? config, string key)
+    {
+        if (config is null) return null;
+        foreach (var pair in config)
+            if (string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(pair.Value?.ToString()))
+                return pair.Value!.ToString();
+        return null;
+    }
 }
 
 public sealed class SqlServerSinkFactory : IRecordSinkFactory
@@ -81,12 +102,11 @@ public sealed class SqlServerSinkFactory : IRecordSinkFactory
         ResourceDefinition resource, ICredentialVault vault,
         IReadOnlyDictionary<string, object?>? nodeConfig = null, CancellationToken ct = default)
     {
-        var table = ResourceConnection.Value(resource, "table") ?? "IndustrialRecords";
-        var config = new NodeConfigReader(nodeConfig);
+        var options = ResourceConnection.SinkOptions(resource, nodeConfig);
+        var table = string.IsNullOrWhiteSpace(options.Table) ? "records" : options.Table;
         var connectionString = await BuildConnectionStringAsync(resource, vault, ct);
         return new SqlServerRecordSink(connectionString, table, resource.Id,
-            config.GetString("writeMode", "append"), config.GetString("businessKey"),
-            SinkWriteOptions.From(nodeConfig));
+            options.WriteMode, options.BusinessKey, options);
     }
 }
 
@@ -113,10 +133,10 @@ public sealed class PostgreSqlSinkFactory : IRecordSinkFactory
         ResourceDefinition resource, ICredentialVault vault,
         IReadOnlyDictionary<string, object?>? nodeConfig = null, CancellationToken ct = default)
     {
-        var table = ResourceConnection.Value(resource, "table") ?? "industrial_records";
+        var options = ResourceConnection.SinkOptions(resource, nodeConfig);
         return new PostgreSqlRecordSink(
             await BuildConnectionStringAsync(resource, vault, ct), resource.Id,
-            SinkWriteOptions.From(nodeConfig), table);
+            options, string.IsNullOrWhiteSpace(options.Table) ? "records" : options.Table);
     }
 }
 
@@ -143,14 +163,14 @@ public sealed class MySqlSinkFactory : IRecordSinkFactory
         ResourceDefinition resource, ICredentialVault vault,
         IReadOnlyDictionary<string, object?>? nodeConfig = null, CancellationToken ct = default)
     {
-        var table = ResourceConnection.Value(resource, "table") ?? "industrial_records";
+        var options = ResourceConnection.SinkOptions(resource, nodeConfig);
         return new MySqlRecordSink(
             await BuildConnectionStringAsync(resource, vault, ct), resource.Id,
-            SinkWriteOptions.From(nodeConfig), table);
+            options, string.IsNullOrWhiteSpace(options.Table) ? "records" : options.Table);
     }
 }
 
-public sealed class SqliteSinkFactory(Func<IndustrialTargetDbContext> fallback) : IRecordSinkFactory
+public sealed class SqliteSinkFactory(Func<string> fallback) : IRecordSinkFactory
 {
     public string ResourceType => "sqlite";
 
@@ -159,10 +179,9 @@ public sealed class SqliteSinkFactory(Func<IndustrialTargetDbContext> fallback) 
         IReadOnlyDictionary<string, object?>? nodeConfig = null, CancellationToken ct = default)
     {
         var database = ResourceConnection.Value(resource, "database", "path");
-        var db = string.IsNullOrWhiteSpace(database)
-            ? fallback
-            : () => IndustrialStore.CreateTarget(database!);
-        return ValueTask.FromResult<IRecordSink>(new SqliteRecordSink(db, resource.Id));
+        var path = string.IsNullOrWhiteSpace(database) ? fallback() : database;
+        return ValueTask.FromResult<IRecordSink>(new SqliteRecordSink(
+            path, resource.Id, ResourceConnection.SinkOptions(resource, nodeConfig)));
     }
 }
 

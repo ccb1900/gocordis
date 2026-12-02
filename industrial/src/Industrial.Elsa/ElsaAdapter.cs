@@ -3108,6 +3108,11 @@ public static class WorkflowBinding
         {
             config["required"] = profile.RequiredFields.ToArray();
         }
+        if (type.Contains("sink") && !type.Contains("archive"))
+        {
+            // Go parity: each file format writes to its own table.
+            config["table"] = profile.TargetTable;
+        }
         return node with { Config = config };
     }
 

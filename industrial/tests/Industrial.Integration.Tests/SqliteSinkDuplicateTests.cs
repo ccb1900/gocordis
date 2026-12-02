@@ -8,12 +8,12 @@ namespace Industrial.Tests;
 public sealed class SqliteSinkDuplicateTests
 {
     [Fact]
-    public async Task DuplicateRecordIdsInOneBatchAreInsertedOnce()
+    public async Task DuplicateRowNumbersInOneBatchAreInsertedOnce()
     {
         using var temp = new TempRoot();
         var identity = new FileIdentity("source-1|data.csv|1|hash", "data.csv", 1,
             DateTimeOffset.UnixEpoch, "hash", "source-1");
-        var sink = new SqliteRecordSink(() => IndustrialStore.CreateTarget(temp.TargetPath));
+        var sink = new SqliteRecordSink(temp.TargetPath);
 
         var result = await sink.WriteAsync("file-1", Duplicates(identity), "key-1");
 
@@ -28,7 +28,10 @@ public sealed class SqliteSinkDuplicateTests
         for (var index = 0; index < 3; index++)
         {
             yield return new RecordEnvelope(
-                new Dictionary<string, object?> { ["record_id"] = "duplicate", ["reading"] = index },
+                new Dictionary<string, object?>
+                {
+                    ["record_id"] = "duplicate", ["reading"] = index, ["row_number"] = 1,
+                },
                 identity, DateTimeOffset.UnixEpoch);
         }
     }

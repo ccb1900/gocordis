@@ -55,7 +55,8 @@ public sealed class RecoveryTests
         await using var target = IndustrialStore.CreateTarget(temp.TargetDb);
         Assert.Equal(2, await target.Records.AsNoTracking().CountAsync());
         Assert.Equal(2, await target.Records.AsNoTracking()
-            .Select(row => row.RecordId).Distinct().CountAsync());
+            .Select(row => new { row.SourceId, row.CollectionDate, row.FileId, row.RowNumber })
+            .Distinct().CountAsync());
     }
 
     [Fact]
@@ -86,7 +87,8 @@ public sealed class RecoveryTests
         await using var target = IndustrialStore.CreateTarget(temp.TargetDb);
         Assert.Equal(20_002, await target.Records.AsNoTracking().CountAsync());
         Assert.Equal(20_002, await target.Records.AsNoTracking()
-            .Select(row => row.RecordId).Distinct().CountAsync());
+            .Select(row => new { row.SourceId, row.CollectionDate, row.FileId, row.RowNumber })
+            .Distinct().CountAsync());
     }
 
     [Fact]
@@ -195,7 +197,7 @@ public sealed class RecoveryTests
         [
             new TargetFactory("target-a", () => FailMidStream
                 ? new MidStreamFailureSink()
-                : new SqliteRecordSink(() => IndustrialStore.CreateTarget(targetDb), "target-a")),
+                : new SqliteRecordSink(targetDb, "target-a")),
         ];
     }
 

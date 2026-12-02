@@ -240,18 +240,24 @@ public sealed class IndustrialTargetDbContext : DbContext
     {
         model.Entity<TargetRecordEntity>(entity =>
         {
-            entity.HasKey(x => x.RecordId);
-            entity.HasIndex(x => x.SourceIdentityKey);
-            entity.HasIndex(x => x.RecordTime);
+            entity.ToTable("records");
+            entity.HasKey(x => new { x.SourceId, x.CollectionDate, x.FileId, x.RowNumber });
+            entity.Property(x => x.SourceId).HasColumnName("source_id");
+            entity.Property(x => x.CollectionDate).HasColumnName("collection_date");
+            entity.Property(x => x.FileId).HasColumnName("file_id");
+            entity.Property(x => x.RowNumber).HasColumnName("row_number");
+            entity.HasIndex(x => x.CollectionDate);
+            entity.HasIndex(x => x.FileId);
         });
     }
 }
 
 public sealed class TargetRecordEntity
 {
-    public string RecordId { get; set; } = string.Empty;
-    public string SourceIdentityKey { get; set; } = string.Empty;
-    public DateTimeOffset RecordTime { get; set; }
+    public string SourceId { get; set; } = string.Empty;
+    public DateOnly CollectionDate { get; set; }
+    public string FileId { get; set; } = string.Empty;
+    public long RowNumber { get; set; }
 }
 
 public static class IndustrialStore
@@ -367,6 +373,7 @@ public static class IndustrialStore
                 Flat INTEGER NOT NULL DEFAULT 0,
                 MetadataJson TEXT NOT NULL DEFAULT '[]',
                 ReaderJson TEXT NOT NULL DEFAULT '{{}}',
+                TargetTable TEXT NOT NULL DEFAULT 'records',
                 CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL);
             """);
         Execute(context, """
@@ -428,6 +435,7 @@ public static class IndustrialStore
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN Flat INTEGER NOT NULL DEFAULT 0;");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN MetadataJson TEXT NOT NULL DEFAULT '[]';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN ReaderJson TEXT NOT NULL DEFAULT '{{}}';");
+        Execute(context, "ALTER TABLE FileProfiles ADD COLUMN TargetTable TEXT NOT NULL DEFAULT 'records';");
         Execute(context, "CREATE INDEX IF NOT EXISTS IX_CollectionRuns_InstanceId ON CollectionRuns(InstanceId);");
         Execute(context, """
             CREATE TABLE IF NOT EXISTS CollectionRunDeliveries (
@@ -445,6 +453,28 @@ public static class IndustrialStore
             "CREATE INDEX IF NOT EXISTS IX_FileDeliveries_Status_Lease ON FileDeliveries(Status, LeaseExpiresAtUnixMs);");
         Execute(context,
             "CREATE INDEX IF NOT EXISTS IX_CollectionRunDeliveries_DeliveryId ON CollectionRunDeliveries(DeliveryId);");
+    }
+
+    private static bool TableExists(DbContext context, string table)
+    {
+        var connection = context.Database.GetDbConnection();
+        var opened = connection.State != System.Data.ConnectionState.Open;
+        if (opened) connection.Open();
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM sqlite_master "
+                                  + "WHERE type='table' AND name=$name;";
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "$name";
+            parameter.Value = table;
+            command.Parameters.Add(parameter);
+            return Convert.ToInt64(command.ExecuteScalar()) > 0;
+        }
+        finally
+        {
+            if (opened) connection.Close();
+        }
     }
 
     private static void Execute(IndustrialDbContext context, string sql)
@@ -485,9 +515,13 @@ public static class IndustrialStore
 
         var options = new DbContextOptionsBuilder<IndustrialTargetDbContext>()
             .UseSqlite($"Data Source={path}", sql => sql.MigrationsAssembly("Industrial.Persistence"))
+            .ConfigureWarnings(warnings => warnings.Ignore(
+                Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning))
             .Options;
         var context = new IndustrialTargetDbContext(options);
-        context.Database.Migrate();
+        // The collector sink creates the same physical table without EF's
+        // migration history. Migrating afterwards would try to CREATE it again.
+        if (!TableExists(context, "records")) context.Database.Migrate();
         return context;
     }
 }

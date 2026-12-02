@@ -239,7 +239,10 @@ public sealed class FileProfileRuntimeTests
             {
                 ["id"] = "monthly-target", ["name"] = "Monthly target", ["type"] = "sqlite",
                 ["provider"] = "local",
-                ["config"] = new JsonObject { ["database"] = targetDb }, ["enabled"] = true,
+                ["config"] = new JsonObject
+                {
+                    ["database"] = targetDb, ["fileTable"] = "laser_files",
+                }, ["enabled"] = true,
             }));
             Assert.True(await api.ExecuteAsync("industrial/save-file-profile", new JsonObject
             {
@@ -248,6 +251,7 @@ public sealed class FileProfileRuntimeTests
                 ["encoding"] = "utf-8", ["mapping"] = new JsonObject { ["value"] = "temperature" },
                 ["required"] = new JsonArray("value"), ["enabled"] = true,
                 ["directoryPattern"] = "yyyyMM", ["datePattern"] = "aaa_yyyyMMdd.log",
+                ["table"] = "laser_aaa",
             }));
             Assert.True(await api.ExecuteAsync("industrial/save-file-profile", new JsonObject
             {
@@ -257,6 +261,7 @@ public sealed class FileProfileRuntimeTests
                 ["mapping"] = new JsonObject { ["reading"] = "humidity" },
                 ["required"] = new JsonArray("reading"), ["enabled"] = true,
                 ["directoryPattern"] = "yyyyMM", ["datePattern"] = "sinsyu_yyyyMMdd.log",
+                ["table"] = "laser_sinsyu",
             }));
 
             var definition = new WorkflowDefinition(
@@ -335,34 +340,45 @@ public sealed class FileProfileRuntimeTests
 
             await using var connection = new SqliteConnection($"Data Source={targetDb}");
             await connection.OpenAsync();
-            await using var read = connection.CreateCommand();
-            read.CommandText = "SELECT \"value\", \"reading\" FROM \"Records\";";
-            var values = new List<string?>();
-            var readings = new List<string?>();
-            await using (var reader = await read.ExecuteReaderAsync())
-            {
-                while (await reader.ReadAsync())
-                {
-                    values.Add(reader.IsDBNull(0) ? null : reader.GetString(0));
-                    readings.Add(reader.IsDBNull(1) ? null : reader.GetString(1));
-                }
-            }
-            Assert.Equal(2, values.Count(value => value is not null));
-            Assert.Equal(2, readings.Count(value => value is not null));
-            Assert.Contains("41", values);
-            Assert.Contains("43", values);
-            Assert.Contains("42", readings);
-            Assert.Contains("44", readings);
+            await using var aaa = connection.CreateCommand();
+            aaa.CommandText = "SELECT \"value\" FROM \"laser_aaa\" ORDER BY \"value\";";
+            var values = new List<string>();
+            await using (var reader = await aaa.ExecuteReaderAsync())
+                while (await reader.ReadAsync()) values.Add(reader.GetString(0));
+            Assert.Equal(new[] { "41", "43" }, values);
 
-            // The business fields are physical columns; the old JSON payload
-            // column is not part of a newly created target.
-            read.CommandText = "PRAGMA table_info(\"Records\");";
-            var columns = new List<string>();
-            await using (var reader = await read.ExecuteReaderAsync())
-                while (await reader.ReadAsync()) columns.Add(reader.GetString(1));
-            Assert.Contains("value", columns);
-            Assert.Contains("reading", columns);
-            Assert.DoesNotContain("PayloadJson", columns);
+            await using var sinsyu = connection.CreateCommand();
+            sinsyu.CommandText = "SELECT \"reading\" FROM \"laser_sinsyu\" ORDER BY \"reading\";";
+            var readings = new List<string>();
+            await using (var reader = await sinsyu.ExecuteReaderAsync())
+                while (await reader.ReadAsync()) readings.Add(reader.GetString(0));
+            Assert.Equal(new[] { "42", "44" }, readings);
+
+            // Go skeleton: four identity columns plus the mapped field only.
+            await using var columns = connection.CreateCommand();
+            columns.CommandText = "PRAGMA table_info(\"laser_aaa\");";
+            var names = new List<string>();
+            await using (var reader = await columns.ExecuteReaderAsync())
+                while (await reader.ReadAsync()) names.Add(reader.GetString(1));
+            Assert.Equal(new[] { "source_id", "collection_date", "file_id", "row_number", "value" },
+                names);
+            Assert.DoesNotContain("PayloadJson", names);
+            Assert.DoesNotContain("reading", names);
+
+            await using var files = connection.CreateCommand();
+            files.CommandText = "SELECT records, header, name, path FROM \"laser_files\" "
+                                + "ORDER BY name, path;";
+            var fileRows = new List<(long Records, string Header, string Name, string Path)>();
+            await using (var reader = await files.ExecuteReaderAsync())
+                while (await reader.ReadAsync())
+                    fileRows.Add((reader.GetInt64(0), reader.GetString(1),
+                        reader.GetString(2), reader.GetString(3)));
+            Assert.Equal(4, fileRows.Count);
+            Assert.All(fileRows, row => Assert.Equal(1, row.Records));
+            Assert.Contains(fileRows, row => row.Name == $"aaa_{stamp}.log"
+                && row.Header == "record_id,temperature");
+            Assert.Contains(fileRows, row => row.Name == $"sinsyu_{stamp}.log"
+                && row.Header == "record_id,humidity");
         }
         finally
         {

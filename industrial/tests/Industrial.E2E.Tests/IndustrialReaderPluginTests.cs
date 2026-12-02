@@ -97,13 +97,11 @@ public sealed class IndustrialReaderPluginTests
                 new JsonObject { ["workflowId"] = definition.WorkflowId, ["resourceId"] = "source-1" }));
 
             await using var target = IndustrialStore.CreateTarget(Path.Combine(root, "industrial-target.db"));
-            var rows = await target.Records.Select(record => record.RecordId).ToListAsync();
-            var recordId = Assert.Single(rows, id => id.EndsWith("|json-1", StringComparison.Ordinal));
+            Assert.Single(await target.Records.ToListAsync());
             await using var connection = new SqliteConnection(target.Database.GetConnectionString());
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT \"value\" FROM \"Records\" WHERE \"RecordId\" = @id;";
-            command.Parameters.AddWithValue("@id", recordId);
+            command.CommandText = "SELECT \"value\" FROM \"records\" LIMIT 1;";
             Assert.Equal("7", Convert.ToString(await command.ExecuteScalarAsync()));
 
             await registry.ApplyAsync(declarations.Select(declaration =>

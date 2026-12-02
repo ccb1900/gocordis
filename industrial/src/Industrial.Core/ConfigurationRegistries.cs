@@ -37,8 +37,8 @@ public sealed class FileProfileRegistry(Func<IndustrialDbContext> db) : IFilePro
             INSERT OR REPLACE INTO FileProfiles
               (Id, Name, Version, FileNamePattern, Format, Delimiter, HasHeader, Encoding,
                MappingJson, RequiredJson, Enabled, DirectoryPattern, DatePattern, Flat,
-               MetadataJson, ReaderJson, CreatedAt, UpdatedAt)
-            VALUES ({0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},{16},{17});
+               MetadataJson, ReaderJson, TargetTable, CreatedAt, UpdatedAt)
+            VALUES ({0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},{16},{17},{18});
             """,
             [next.Id, next.Name, next.Version, next.FileNamePattern, next.Format, next.Delimiter,
              next.HasHeader ? 1 : 0, next.Encoding, JsonSerializer.Serialize(next.Mapping, Json),
@@ -46,7 +46,7 @@ public sealed class FileProfileRegistry(Func<IndustrialDbContext> db) : IFilePro
              next.DirectoryPattern, next.DatePattern, next.Flat ? 1 : 0,
              JsonSerializer.Serialize(next.MetadataRules ?? [], Json),
              JsonSerializer.Serialize(next.ReaderOptions ?? new FileReaderOptions(), Json),
-             created.ToString("O"), next.UpdatedAt.ToString("O")], ct);
+             next.TargetTable, created.ToString("O"), next.UpdatedAt.ToString("O")], ct);
         return next with { CreatedAt = created };
     }
 
@@ -107,7 +107,8 @@ public sealed class FileProfileRegistry(Func<IndustrialDbContext> db) : IFilePro
         DateTimeOffset.Parse(row.UpdatedAt, CultureInfo.InvariantCulture),
         row.DirectoryPattern, row.DatePattern, row.Flat != 0,
         JsonSerializer.Deserialize<List<MetadataRule>>(row.MetadataJson, Json) ?? [],
-        JsonSerializer.Deserialize<FileReaderOptions>(row.ReaderJson, Json));
+        JsonSerializer.Deserialize<FileReaderOptions>(row.ReaderJson, Json),
+        string.IsNullOrWhiteSpace(row.TargetTable) ? "records" : row.TargetTable);
 
     private sealed class CountRow { public int Value { get; set; } }
 
@@ -128,6 +129,7 @@ public sealed class FileProfileRegistry(Func<IndustrialDbContext> db) : IFilePro
         public int Flat { get; set; }
         public string MetadataJson { get; set; } = "[]";
         public string ReaderJson { get; set; } = "{}";
+        public string TargetTable { get; set; } = "records";
         public int Enabled { get; set; } public string CreatedAt { get; set; } = "";
         public string UpdatedAt { get; set; } = "";
     }

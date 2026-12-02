@@ -393,7 +393,7 @@ public sealed class ElsaPocTests
             Path.Combine(temp.Root, "industrial-target.db"));
         var rows = target.Records.AsNoTracking().ToList();
         Assert.Single(rows);
-        Assert.EndsWith("|1", rows[0].RecordId, StringComparison.Ordinal);
+        Assert.Equal(1, rows[0].RowNumber);
         await using var connection = new SqliteConnection(target.Database.GetConnectionString());
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();

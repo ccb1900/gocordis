@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Industrial.Contracts;
 
 namespace Industrial.Core;
 
@@ -11,8 +12,24 @@ internal static class SinkColumns
 {
     private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
     {
-        "record_id", "record_time", "source_identity", "payload", "payloadjson",
+        "record_id", "record_time", "row_number", "collection_date",
+        "source_id", "file_id", "source_identity", "payload", "payloadjson",
     };
+
+    public static string SourceId(RecordEnvelope record) =>
+        string.IsNullOrWhiteSpace(record.Source.SourceResourceId)
+            ? record.Source.Key.Split('|', 2)[0]
+            : record.Source.SourceResourceId;
+
+    public static string CollectionDate(RecordEnvelope record) =>
+        (record.SourceDate ?? record.RecordTime).UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    public static long RowNumber(RecordEnvelope record, long fallback) =>
+        long.TryParse(record.Values.GetValueOrDefault("row_number")?.ToString(), out var parsed)
+            ? parsed : fallback;
+
+    public static string FileHeader(RecordEnvelope record) =>
+        string.Join(",", record.Header ?? []);
 
     public static IReadOnlyList<(string Name, string? Value)> Business(
         IReadOnlyDictionary<string, object?> values)

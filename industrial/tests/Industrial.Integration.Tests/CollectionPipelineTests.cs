@@ -285,7 +285,7 @@ public sealed class CollectionPipelineTests
     }
 
     [Fact]
-    public async Task RecordTimeFromCsvReachesTheTarget()
+    public async Task CsvValuesReachTheGoTargetSchema()
     {
         using var temp = new TempDir();
         await WriteSourceAsync(temp.SourceRoot, "record-time.csv",
@@ -302,9 +302,16 @@ public sealed class CollectionPipelineTests
         });
 
         await using var target = IndustrialStore.CreateTarget(temp.TargetDb);
-        var row = Assert.Single(target.Records.AsNoTracking()
-            .Where(record => record.RecordId.Contains("|3")).ToList());
-        Assert.Equal(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), row.RecordTime);
+        var row = Assert.Single(target.Records.AsNoTracking().ToList());
+        Assert.Equal(1, row.RowNumber);
+        Assert.False(string.IsNullOrWhiteSpace(row.FileId));
+        Assert.NotEqual(default, row.CollectionDate);
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            target.Database.GetConnectionString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT reading FROM records LIMIT 1;";
+        Assert.Equal("44", Convert.ToString(await command.ExecuteScalarAsync()));
     }
 
     [Fact]
@@ -518,7 +525,7 @@ public sealed class CollectionPipelineTests
         [
             new TargetFactory("target-a", () => FailSink
                 ? new OfflineSink("target-a", FailedSinkErrors)
-                : new SqliteRecordSink(() => IndustrialStore.CreateTarget(targetDb), "target-a")),
+                : new SqliteRecordSink(targetDb, "target-a")),
         ];
     }
 

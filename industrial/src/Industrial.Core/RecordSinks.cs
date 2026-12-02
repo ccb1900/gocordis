@@ -46,36 +46,45 @@ public sealed class SqliteRecordSink : IRecordSink
     {
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        await EnsureSchemaAsync(connection, transaction, known, ct);
+        await EnsureSchemaAsync(connection, null, known, ct);
         var fileKeyMode = _fileTable.Length > 0;
         if (fileKeyMode) _snowflake ??= FileKeyGenerators.Get(
             $"{_connectionString}|{_fileTable}",
             () =>
             {
                 using var command = connection.CreateCommand();
-                command.Transaction = (SqliteTransaction)transaction;
                 command.CommandText = $"SELECT COALESCE(MAX(file_key), 0) FROM {Quote(_fileTable)};";
                 return Convert.ToInt64(command.ExecuteScalar());
             },
             _options.FileKeyNode);
 
+        await using var enumerator = records.GetAsyncEnumerator(ct);
+        if (!await enumerator.MoveNextAsync())
+            return new DeliveryResultRef(idempotencyKey, TargetId, 0);
+        var firstRecord = enumerator.Current;
+        var firstSource = SinkColumns.SourceId(firstRecord);
+        var firstDate = SinkColumns.CollectionDate(firstRecord);
+        var firstTuple = $"{firstSource}\u001f{firstDate}\u001f{firstRecord.Source.Key}";
+        var fileKey = fileKeyMode
+            ? await ResolveFileKeyAsync(connection, null, firstRecord, ct)
+            : 0L;
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+
         var commands = new Dictionary<string, SqliteCommand>(StringComparer.Ordinal);
         await using var delete = connection.CreateCommand();
         delete.Transaction = (SqliteTransaction)transaction;
         var replacedFile = false;
-        var fileTuple = string.Empty;
-        var fileKey = 0L;
+        var fileTuple = fileKeyMode ? firstTuple : string.Empty;
         var rowFallback = 0L;
         var seenRows = new HashSet<long>();
         var processed = 0;
         var inserted = 0;
-        RecordEnvelope? first = null;
+        RecordEnvelope? first = firstRecord;
 
         try
         {
-            await foreach (var record in records.WithCancellation(ct))
+            await foreach (var record in RecordStream.WithFirst(firstRecord, enumerator, ct))
             {
                 var sourceId = SinkColumns.SourceId(record);
                 var date = SinkColumns.CollectionDate(record);
@@ -83,11 +92,12 @@ public sealed class SqliteRecordSink : IRecordSink
                 var tuple = $"{sourceId}\u001f{date}\u001f{fileId}";
                 if (!string.Equals(tuple, fileTuple, StringComparison.Ordinal))
                 {
+                    if (fileKeyMode)
+                        throw new InvalidOperationException(
+                            "a single delivery must contain exactly one file in file_key mode");
                     fileTuple = tuple;
                     replacedFile = false;
                     seenRows.Clear();
-                    if (fileKeyMode)
-                        fileKey = await ResolveFileKeyAsync(connection, transaction, record, ct);
                 }
                 var rowNumber = SinkColumns.RowNumber(record, ++rowFallback);
                 if (!seenRows.Add(rowNumber)) continue;
@@ -181,11 +191,11 @@ public sealed class SqliteRecordSink : IRecordSink
     }
 
     private async ValueTask EnsureSchemaAsync(SqliteConnection connection,
-        System.Data.Common.DbTransaction transaction, HashSet<string> known, CancellationToken ct)
+        System.Data.Common.DbTransaction? transaction, HashSet<string> known, CancellationToken ct)
     {
         var fileKeyMode = _fileTable.Length > 0;
         await using var create = connection.CreateCommand();
-        create.Transaction = (SqliteTransaction)transaction;
+        create.Transaction = (SqliteTransaction?)transaction;
         create.CommandText = fileKeyMode
             ? $"""
                 CREATE TABLE IF NOT EXISTS {Quote(_table)} (
@@ -205,7 +215,7 @@ public sealed class SqliteRecordSink : IRecordSink
                 """;
         await create.ExecuteNonQueryAsync(ct);
         await using var info = connection.CreateCommand();
-        info.Transaction = (SqliteTransaction)transaction;
+        info.Transaction = (SqliteTransaction?)transaction;
         info.CommandText = $"PRAGMA table_info({Quote(_table)});";
         await using (var reader = await info.ExecuteReaderAsync(ct))
             while (await reader.ReadAsync(ct)) known.Add(reader.GetString(1));
@@ -221,7 +231,7 @@ public sealed class SqliteRecordSink : IRecordSink
         if (fileKeyMode)
         {
             await using var fk = connection.CreateCommand();
-            fk.Transaction = (SqliteTransaction)transaction;
+            fk.Transaction = (SqliteTransaction?)transaction;
             fk.CommandText = $"CREATE INDEX IF NOT EXISTS {SinkColumns.Sqlite("IX_" + _table + "_fk")} "
                              + $"ON {Quote(_table)}(file_key);";
             await fk.ExecuteNonQueryAsync(ct);
@@ -229,7 +239,7 @@ public sealed class SqliteRecordSink : IRecordSink
         if (_fileTable.Length > 0)
         {
             await using var files = connection.CreateCommand();
-            files.Transaction = (SqliteTransaction)transaction;
+            files.Transaction = (SqliteTransaction?)transaction;
             files.CommandText = $"""
                 CREATE TABLE IF NOT EXISTS {Quote(_fileTable)} (
                     source_id TEXT NOT NULL,
@@ -249,7 +259,7 @@ public sealed class SqliteRecordSink : IRecordSink
             var fileColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             await using (var fileInfo = connection.CreateCommand())
             {
-                fileInfo.Transaction = (SqliteTransaction)transaction;
+                fileInfo.Transaction = (SqliteTransaction?)transaction;
                 fileInfo.CommandText = $"PRAGMA table_info({Quote(_fileTable)});";
                 await using var reader = await fileInfo.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct)) fileColumns.Add(reader.GetString(1));
@@ -259,13 +269,13 @@ public sealed class SqliteRecordSink : IRecordSink
             {
                 if (fileColumns.Contains(column)) continue;
                 await using var alter = connection.CreateCommand();
-                alter.Transaction = (SqliteTransaction)transaction;
+                alter.Transaction = (SqliteTransaction?)transaction;
                 alter.CommandText = $"ALTER TABLE {Quote(_fileTable)} ADD COLUMN "
                                     + $"{SinkColumns.Sqlite(column)} {type};";
                 await alter.ExecuteNonQueryAsync(ct);
             }
             await using var indexes = connection.CreateCommand();
-            indexes.Transaction = (SqliteTransaction)transaction;
+            indexes.Transaction = (SqliteTransaction?)transaction;
             indexes.CommandText = $"""
                 CREATE UNIQUE INDEX IF NOT EXISTS {SinkColumns.Sqlite(_fileTable + "_file_key_uq")}
                     ON {Quote(_fileTable)}(file_key);
@@ -279,7 +289,7 @@ public sealed class SqliteRecordSink : IRecordSink
     }
 
     private async ValueTask<long> ResolveFileKeyAsync(SqliteConnection connection,
-        System.Data.Common.DbTransaction transaction, RecordEnvelope record, CancellationToken ct)
+        System.Data.Common.DbTransaction? transaction, RecordEnvelope record, CancellationToken ct)
     {
         var sourceId = SinkColumns.SourceId(record);
         var date = SinkColumns.CollectionDate(record);
@@ -287,7 +297,7 @@ public sealed class SqliteRecordSink : IRecordSink
         async ValueTask<long?> LookupAsync(CancellationToken token)
         {
             await using var command = connection.CreateCommand();
-            command.Transaction = (SqliteTransaction)transaction;
+            command.Transaction = (SqliteTransaction?)transaction;
             command.CommandText = $"SELECT file_key FROM {Quote(_fileTable)} WHERE source_id=@source "
                                   + "AND collection_date=@date AND file_id=@file;";
             command.Parameters.Add("@source", SqliteType.Text).Value = sourceId;
@@ -300,7 +310,7 @@ public sealed class SqliteRecordSink : IRecordSink
         var next = _snowflake!.Next();
         await using (var insert = connection.CreateCommand())
         {
-            insert.Transaction = (SqliteTransaction)transaction;
+            insert.Transaction = (SqliteTransaction?)transaction;
             insert.CommandText = $"""
                 INSERT INTO {Quote(_fileTable)}
                     (source_id, collection_date, file_id, file_key, path, name, records,
@@ -323,7 +333,7 @@ public sealed class SqliteRecordSink : IRecordSink
         // Existing registry rows created before file_key mode keep a NULL key.
         await using (var backfill = connection.CreateCommand())
         {
-            backfill.Transaction = (SqliteTransaction)transaction;
+            backfill.Transaction = (SqliteTransaction?)transaction;
             backfill.CommandText = $"UPDATE {Quote(_fileTable)} SET file_key=@key "
                                    + "WHERE source_id=@source AND collection_date=@date "
                                    + "AND file_id=@file AND file_key IS NULL;";
@@ -465,37 +475,46 @@ public sealed class SqlServerRecordSink : IRecordSink
     {
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync(ct);
-        await using System.Data.Common.DbTransaction? transaction = _writeMode == "replace"
-            ? await connection.BeginTransactionAsync(ct)
-            : null;
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var fileKeyMode = _fileTable.Length > 0;
-        await EnsureSchemaAsync(connection, transaction, known, fileKeyMode, ct);
+        await EnsureSchemaAsync(connection, null, known, fileKeyMode, ct);
         if (fileKeyMode) _snowflake ??= FileKeyGenerators.Get(
             $"{_connectionString}|{_fileTable}",
             () =>
             {
                 using var command = connection.CreateCommand();
-                command.Transaction = (SqlTransaction?)transaction;
                 command.CommandText = $"SELECT ISNULL(MAX(file_key), 0) FROM dbo.[{_fileTable}];";
                 return Convert.ToInt64(command.ExecuteScalar());
             },
             _options.FileKeyNode);
 
+        await using var enumerator = records.GetAsyncEnumerator(ct);
+        if (!await enumerator.MoveNextAsync())
+            return new DeliveryResultRef(idempotencyKey, TargetId, 0);
+        var firstRecord = enumerator.Current;
+        var firstSource = SinkColumns.SourceId(firstRecord);
+        var firstDate = SinkColumns.CollectionDate(firstRecord);
+        var firstTuple = $"{firstSource}\u001f{firstDate}\u001f{firstRecord.Source.Key}";
+        var fileKey = fileKeyMode
+            ? await ResolveFileKeyAsync(connection, null, firstRecord, ct)
+            : 0L;
+        await using System.Data.Common.DbTransaction? transaction = _writeMode == "replace"
+            ? await connection.BeginTransactionAsync(ct)
+            : null;
+
         var commands = new Dictionary<string, SqlCommand>(StringComparer.Ordinal);
         await using var delete = connection.CreateCommand();
         delete.Transaction = (SqlTransaction?)transaction;
         var replacedFile = false;
-        var fileTuple = string.Empty;
-        var fileKey = 0L;
+        var fileTuple = fileKeyMode ? firstTuple : string.Empty;
         var rowFallback = 0L;
         var seenRows = new HashSet<long>();
         var processed = 0;
         var inserted = 0;
-        RecordEnvelope? first = null;
+        RecordEnvelope? first = firstRecord;
         try
         {
-            await foreach (var record in records.WithCancellation(ct))
+            await foreach (var record in RecordStream.WithFirst(firstRecord, enumerator, ct))
             {
                 var sourceId = SinkColumns.SourceId(record);
                 var date = SinkColumns.CollectionDate(record);
@@ -503,11 +522,12 @@ public sealed class SqlServerRecordSink : IRecordSink
                 var tuple = $"{sourceId}\u001f{date}\u001f{fileId}";
                 if (!string.Equals(tuple, fileTuple, StringComparison.Ordinal))
                 {
+                    if (fileKeyMode)
+                        throw new InvalidOperationException(
+                            "a single delivery must contain exactly one file in file_key mode");
                     fileTuple = tuple;
                     replacedFile = false;
                     seenRows.Clear();
-                    if (fileKeyMode)
-                        fileKey = await ResolveFileKeyAsync(connection, transaction, record, ct);
                 }
                 var rowNumber = SinkColumns.RowNumber(record, ++rowFallback);
                 if (!seenRows.Add(rowNumber)) continue;
@@ -857,6 +877,17 @@ public sealed class SqlServerRecordSink : IRecordSink
     }
 
     private static string Literal(string value) => value.Replace("'", "''");
+}
+
+internal static class RecordStream
+{
+    public static async IAsyncEnumerable<RecordEnvelope> WithFirst(
+        RecordEnvelope first, IAsyncEnumerator<RecordEnvelope> rest,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        yield return first;
+        while (await rest.MoveNextAsync()) yield return rest.Current;
+    }
 }
 
 /// <summary>Archive via temp file + checksum + atomic rename. Retries of the

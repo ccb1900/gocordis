@@ -399,6 +399,11 @@ public sealed class FileProfileRuntimeTests
             Assert.Contains("laser_files_file_key_uq", fileIndexNames);
             Assert.Contains("IX_laser_files_date", fileIndexNames);
             Assert.Contains("IX_laser_files_source", fileIndexNames);
+
+            await using var sequence = connection.CreateCommand();
+            sequence.CommandText = "SELECT next FROM \"laser_files_file_key_seq\" "
+                                   + "WHERE name = 'laser_files';";
+            Assert.Equal(4L, Convert.ToInt64(await sequence.ExecuteScalarAsync()));
         }
         finally
         {

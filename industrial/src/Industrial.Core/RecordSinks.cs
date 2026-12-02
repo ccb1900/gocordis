@@ -16,6 +16,7 @@ public sealed class SqliteRecordSink : IRecordSink
     private readonly string _connectionString;
     private readonly string _table;
     private readonly string _fileTable;
+    private readonly string _sequenceTable;
     private readonly string _businessGroup;
     private readonly SinkWriteOptions _options;
 
@@ -31,6 +32,8 @@ public sealed class SqliteRecordSink : IRecordSink
             string.IsNullOrWhiteSpace(_options.Table) ? "records" : _options.Table);
         _fileTable = string.IsNullOrWhiteSpace(_options.FileTable)
             ? string.Empty : SqlIdentifier.Validate(_options.FileTable);
+        _sequenceTable = _fileTable.Length == 0
+            ? string.Empty : SqlIdentifier.Validate(_fileTable + "_file_key_seq");
         _businessGroup = _options.BusinessGroup;
         TargetId = targetId ?? "sqlite";
     }
@@ -235,6 +238,17 @@ public sealed class SqliteRecordSink : IRecordSink
                 );
                 """;
             await files.ExecuteNonQueryAsync(ct);
+            await using (var sequence = connection.CreateCommand())
+            {
+                sequence.Transaction = (SqliteTransaction)transaction;
+                sequence.CommandText = $"""
+                    CREATE TABLE IF NOT EXISTS {Quote(_sequenceTable)} (
+                        name TEXT NOT NULL PRIMARY KEY,
+                        next INTEGER NOT NULL
+                    );
+                    """;
+                await sequence.ExecuteNonQueryAsync(ct);
+            }
             var fileColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             await using (var fileInfo = connection.CreateCommand())
             {
@@ -267,6 +281,42 @@ public sealed class SqliteRecordSink : IRecordSink
         }
     }
 
+    private async ValueTask<long> NextFileKeyAsync(SqliteConnection connection,
+        System.Data.Common.DbTransaction transaction, CancellationToken ct)
+    {
+        await using (var advance = connection.CreateCommand())
+        {
+            advance.Transaction = (SqliteTransaction)transaction;
+            advance.CommandText = $"UPDATE {Quote(_sequenceTable)} SET next = next + 1 WHERE name = @name;";
+            advance.Parameters.Add("@name", SqliteType.Text).Value = _fileTable;
+            await advance.ExecuteNonQueryAsync(ct);
+        }
+        await using (var read = connection.CreateCommand())
+        {
+            read.Transaction = (SqliteTransaction)transaction;
+            read.CommandText = $"SELECT next FROM {Quote(_sequenceTable)} WHERE name = @name;";
+            read.Parameters.Add("@name", SqliteType.Text).Value = _fileTable;
+            if (await read.ExecuteScalarAsync(ct) is { } value && value is not DBNull)
+                return Convert.ToInt64(value);
+        }
+        long baseline;
+        await using (var max = connection.CreateCommand())
+        {
+            max.Transaction = (SqliteTransaction)transaction;
+            max.CommandText = $"SELECT COALESCE(MAX(file_key), 0) + 1 FROM {Quote(_fileTable)};";
+            baseline = Convert.ToInt64(await max.ExecuteScalarAsync(ct));
+        }
+        await using (var insert = connection.CreateCommand())
+        {
+            insert.Transaction = (SqliteTransaction)transaction;
+            insert.CommandText = $"INSERT INTO {Quote(_sequenceTable)} (name, next) VALUES (@name, @next);";
+            insert.Parameters.Add("@name", SqliteType.Text).Value = _fileTable;
+            insert.Parameters.Add("@next", SqliteType.Integer).Value = baseline;
+            await insert.ExecuteNonQueryAsync(ct);
+        }
+        return baseline;
+    }
+
     private async ValueTask<long> ResolveFileKeyAsync(SqliteConnection connection,
         System.Data.Common.DbTransaction transaction, RecordEnvelope record, CancellationToken ct)
     {
@@ -286,13 +336,7 @@ public sealed class SqliteRecordSink : IRecordSink
             return value is null or DBNull ? null : Convert.ToInt64(value);
         }
         if (await LookupAsync(ct) is { } existing) return existing;
-        long next;
-        await using (var max = connection.CreateCommand())
-        {
-            max.Transaction = (SqliteTransaction)transaction;
-            max.CommandText = $"SELECT COALESCE(MAX(file_key), 0) + 1 FROM {Quote(_fileTable)};";
-            next = Convert.ToInt64(await max.ExecuteScalarAsync(ct));
-        }
+        var next = await NextFileKeyAsync(connection, transaction, ct);
         await using (var insert = connection.CreateCommand())
         {
             insert.Transaction = (SqliteTransaction)transaction;
@@ -426,6 +470,8 @@ public sealed class SqlServerRecordSink : IRecordSink
     private readonly string _schemaTable;
     private readonly string _fileTable;
     private readonly string _fileSchemaTable;
+    private readonly string _sequenceTable;
+    private readonly string _sequenceSchemaTable;
     private readonly string _businessGroup;
     private readonly string _writeMode;
     private readonly SinkWriteOptions _options;
@@ -446,6 +492,9 @@ public sealed class SqlServerRecordSink : IRecordSink
         _fileTable = string.IsNullOrWhiteSpace(_options.FileTable)
             ? string.Empty : SqlIdentifier.Validate(_options.FileTable);
         _fileSchemaTable = _fileTable.Length == 0 ? string.Empty : $"dbo.{_fileTable}";
+        _sequenceTable = _fileTable.Length == 0
+            ? string.Empty : SqlIdentifier.Validate(_fileTable + "_file_key_seq");
+        _sequenceSchemaTable = _sequenceTable.Length == 0 ? string.Empty : $"dbo.{_sequenceTable}";
         _businessGroup = _options.BusinessGroup;
         _writeMode = _options.WriteMode;
         TargetId = targetId ?? "sqlserver";
@@ -655,6 +704,18 @@ public sealed class SqlServerRecordSink : IRecordSink
             );
             """;
         await create.ExecuteNonQueryAsync(ct);
+        await using (var sequence = connection.CreateCommand())
+        {
+            sequence.Transaction = (SqlTransaction?)transaction;
+            sequence.CommandText = $"""
+                IF OBJECT_ID(N'{Literal(_sequenceSchemaTable)}', N'U') IS NULL
+                CREATE TABLE dbo.[{_sequenceTable}] (
+                    name NVARCHAR(255) NOT NULL PRIMARY KEY,
+                    next BIGINT NOT NULL
+                );
+                """;
+            await sequence.ExecuteNonQueryAsync(ct);
+        }
         await using (var alter = connection.CreateCommand())
         {
             alter.Transaction = (SqlTransaction?)transaction;
@@ -680,6 +741,43 @@ public sealed class SqlServerRecordSink : IRecordSink
         await indexes.ExecuteNonQueryAsync(ct);
     }
 
+    private async ValueTask<long> NextFileKeyAsync(SqlConnection connection,
+        System.Data.Common.DbTransaction? transaction, CancellationToken ct)
+    {
+        var seq = $"dbo.[{_sequenceTable}]";
+        await using (var advance = connection.CreateCommand())
+        {
+            advance.Transaction = (SqlTransaction?)transaction;
+            advance.CommandText = $"UPDATE {seq} SET next = next + 1 WHERE name = @name;";
+            advance.Parameters.Add("@name", System.Data.SqlDbType.NVarChar, 255).Value = _fileTable;
+            await advance.ExecuteNonQueryAsync(ct);
+        }
+        await using (var read = connection.CreateCommand())
+        {
+            read.Transaction = (SqlTransaction?)transaction;
+            read.CommandText = $"SELECT next FROM {seq} WHERE name = @name;";
+            read.Parameters.Add("@name", System.Data.SqlDbType.NVarChar, 255).Value = _fileTable;
+            if (await read.ExecuteScalarAsync(ct) is { } value && value is not DBNull)
+                return Convert.ToInt64(value);
+        }
+        long baseline;
+        await using (var max = connection.CreateCommand())
+        {
+            max.Transaction = (SqlTransaction?)transaction;
+            max.CommandText = $"SELECT ISNULL(MAX(file_key), 0) + 1 FROM dbo.[{_fileTable}];";
+            baseline = Convert.ToInt64(await max.ExecuteScalarAsync(ct));
+        }
+        await using (var insert = connection.CreateCommand())
+        {
+            insert.Transaction = (SqlTransaction?)transaction;
+            insert.CommandText = $"INSERT INTO {seq} (name, next) VALUES (@name, @next);";
+            insert.Parameters.Add("@name", System.Data.SqlDbType.NVarChar, 255).Value = _fileTable;
+            insert.Parameters.Add("@next", System.Data.SqlDbType.BigInt).Value = baseline;
+            await insert.ExecuteNonQueryAsync(ct);
+        }
+        return baseline;
+    }
+
     private async ValueTask<long> ResolveFileKeyAsync(SqlConnection connection,
         System.Data.Common.DbTransaction? transaction, RecordEnvelope record, CancellationToken ct)
     {
@@ -700,13 +798,7 @@ public sealed class SqlServerRecordSink : IRecordSink
             return value is null or DBNull ? null : Convert.ToInt64(value);
         }
         if (await LookupAsync(ct) is { } existing) return existing;
-        long next;
-        await using (var max = connection.CreateCommand())
-        {
-            max.Transaction = (SqlTransaction?)transaction;
-            max.CommandText = $"SELECT ISNULL(MAX(file_key), 0) + 1 FROM {ft};";
-            next = Convert.ToInt64(await max.ExecuteScalarAsync(ct));
-        }
+        var next = await NextFileKeyAsync(connection, transaction, ct);
         await using (var insert = connection.CreateCommand())
         {
             insert.Transaction = (SqlTransaction?)transaction;

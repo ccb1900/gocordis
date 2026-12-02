@@ -235,6 +235,24 @@ public sealed class SqliteRecordSink : IRecordSink
                 );
                 """;
             await files.ExecuteNonQueryAsync(ct);
+            var fileColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await using (var fileInfo = connection.CreateCommand())
+            {
+                fileInfo.Transaction = (SqliteTransaction)transaction;
+                fileInfo.CommandText = $"PRAGMA table_info({Quote(_fileTable)});";
+                await using var reader = await fileInfo.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct)) fileColumns.Add(reader.GetString(1));
+            }
+            foreach (var (column, type) in new[]
+                     { ("file_key", "INTEGER"), ("business_group", "TEXT") })
+            {
+                if (fileColumns.Contains(column)) continue;
+                await using var alter = connection.CreateCommand();
+                alter.Transaction = (SqliteTransaction)transaction;
+                alter.CommandText = $"ALTER TABLE {Quote(_fileTable)} ADD COLUMN "
+                                    + $"{SinkColumns.Sqlite(column)} {type};";
+                await alter.ExecuteNonQueryAsync(ct);
+            }
             await using var indexes = connection.CreateCommand();
             indexes.Transaction = (SqliteTransaction)transaction;
             indexes.CommandText = $"""
@@ -295,6 +313,20 @@ public sealed class SqliteRecordSink : IRecordSink
             insert.Parameters.Add("@collected", SqliteType.Text).Value = DateTimeOffset.UtcNow.ToString("O");
             insert.Parameters.Add("@group", SqliteType.Text).Value = _businessGroup;
             await insert.ExecuteNonQueryAsync(ct);
+        }
+        if (await LookupAsync(ct) is { } inserted) return inserted;
+        // Existing registry rows created before file_key mode keep a NULL key.
+        await using (var backfill = connection.CreateCommand())
+        {
+            backfill.Transaction = (SqliteTransaction)transaction;
+            backfill.CommandText = $"UPDATE {Quote(_fileTable)} SET file_key=@key "
+                                   + "WHERE source_id=@source AND collection_date=@date "
+                                   + "AND file_id=@file AND file_key IS NULL;";
+            backfill.Parameters.Add("@key", SqliteType.Integer).Value = next;
+            backfill.Parameters.Add("@source", SqliteType.Text).Value = sourceId;
+            backfill.Parameters.Add("@date", SqliteType.Text).Value = date;
+            backfill.Parameters.Add("@file", SqliteType.Text).Value = fileId;
+            await backfill.ExecuteNonQueryAsync(ct);
         }
         return await LookupAsync(ct) ?? next;
     }
@@ -623,6 +655,15 @@ public sealed class SqlServerRecordSink : IRecordSink
             );
             """;
         await create.ExecuteNonQueryAsync(ct);
+        await using (var alter = connection.CreateCommand())
+        {
+            alter.Transaction = (SqlTransaction?)transaction;
+            alter.CommandText = $"IF COL_LENGTH(N'{Literal(_fileSchemaTable)}', N'file_key') IS NULL "
+                                + $"ALTER TABLE {ft} ADD file_key BIGINT NULL; "
+                                + $"IF COL_LENGTH(N'{Literal(_fileSchemaTable)}', N'business_group') IS NULL "
+                                + $"ALTER TABLE {ft} ADD business_group NVARCHAR(255) NULL;";
+            await alter.ExecuteNonQueryAsync(ct);
+        }
         await using var indexes = connection.CreateCommand();
         indexes.Transaction = (SqlTransaction?)transaction;
         indexes.CommandText = $"""
@@ -687,6 +728,18 @@ public sealed class SqlServerRecordSink : IRecordSink
             insert.Parameters.Add("@collected", System.Data.SqlDbType.DateTime2).Value = DateTimeOffset.UtcNow.UtcDateTime;
             insert.Parameters.Add("@group", System.Data.SqlDbType.NVarChar, 255).Value = _businessGroup;
             await insert.ExecuteNonQueryAsync(ct);
+        }
+        if (await LookupAsync(ct) is { } inserted) return inserted;
+        await using (var backfill = connection.CreateCommand())
+        {
+            backfill.Transaction = (SqlTransaction?)transaction;
+            backfill.CommandText = $"UPDATE {ft} SET file_key=@key WHERE source_id=@source "
+                                   + "AND collection_date=@date AND file_id=@file AND file_key IS NULL;";
+            backfill.Parameters.Add("@key", System.Data.SqlDbType.BigInt).Value = next;
+            backfill.Parameters.Add("@source", System.Data.SqlDbType.NVarChar, 100).Value = sourceId;
+            backfill.Parameters.Add("@date", System.Data.SqlDbType.Date).Value = date;
+            backfill.Parameters.Add("@file", System.Data.SqlDbType.NVarChar, 255).Value = fileId;
+            await backfill.ExecuteNonQueryAsync(ct);
         }
         return await LookupAsync(ct) ?? next;
     }

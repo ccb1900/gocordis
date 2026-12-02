@@ -14,6 +14,33 @@ test("file profile page downloads a CSV template", async ({ page }) => {
   expect(template).toContain("daily-csv,示例：每日 CSV");
 });
 
+test("file profile and target resource expose Go table fields", async ({ page }) => {
+  await page.goto("/industrial/file-profiles");
+  await page.getByRole("button", { name: "新建文件配置" }).click();
+  await page.getByLabel("配置名称").fill("Go table profile");
+  await page.getByLabel("目标表名").fill("t_collector_laser_aaa");
+  await page.getByLabel("业务分组").fill("laser");
+  await page.getByRole("button", { name: "保存配置" }).click();
+  await expect.poll(async () => {
+    const rows = (await (await page.request.get("/api/query/industrial/file-profiles")).json()).data;
+    return rows.find((row: any) => row.name === "Go table profile");
+  }).toMatchObject({ targetTable: "t_collector_laser_aaa", businessGroup: "laser" });
+
+  await page.goto("/industrial/resources");
+  await page.getByRole("button", { name: "新建资源" }).click();
+  await page.getByLabel("资源 ID").fill("go-target");
+  await page.getByLabel("资源名称").fill("Go target");
+  await page.getByRole("button", { name: "SQLite", exact: true }).click();
+  await page.getByLabel("数据库文件").fill("/tmp/gocordis-go-target.db");
+  await page.getByLabel("数据表").fill("records");
+  await page.getByLabel("文件登记表").fill("t_collector_laser_files");
+  await page.getByRole("button", { name: "保存资源" }).click();
+  await expect.poll(async () => {
+    const rows = (await (await page.request.get("/api/query/industrial/resources")).json()).data;
+    return rows.find((row: any) => row.id === "go-target")?.config;
+  }).toMatchObject({ table: "records", fileTable: "t_collector_laser_files" });
+});
+
 test("file profile page imports a CSV through the browser upload", async ({ page }) => {
   await page.goto("/industrial/file-profiles");
   const csvPath = path.join(e2eRoot, "profile-import-e2e.csv");

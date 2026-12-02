@@ -100,6 +100,8 @@ test("file profile round-trip accepts comma and semicolon lists and locates bad 
   await page.goto("/industrial/file-profiles");
   await page.getByRole("button", { name: "新建文件配置" }).click();
   await page.getByLabel("配置名称").fill("Audit UI profile");
+  await page.getByLabel("目标表名").fill("t_collector_audit");
+  await page.getByLabel("业务分组").fill("audit");
   await fillKeyValueEditor(page, "profile-mapping", [["reading", "value"], ["shift", "night"]]);
   await page.getByLabel("必填字段").fill("reading,shift");
   await fillRuleRows(page, "profile-metadata-rules", "元数据规则",
@@ -127,6 +129,8 @@ test("file profile round-trip accepts comma and semicolon lists and locates bad 
   expect(saved.readerOptions.commentPrefix).toBe("#");
   expect(saved.readerOptions.columnMap.record_id).toBe("Column1");
   expect(saved.readerOptions.contentMetadataRules[0].key).toBe("work_order");
+  expect(saved.targetTable).toBe("t_collector_audit");
+  expect(saved.businessGroup).toBe("audit");
 
   const imported = await page.request.post("/api/command/industrial/import-file-profiles", { data: {
     csv: "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required,metadataRules\n" +

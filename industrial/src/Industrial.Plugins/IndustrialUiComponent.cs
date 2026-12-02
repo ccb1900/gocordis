@@ -301,7 +301,12 @@ public sealed class IndustrialUiComponent : Component
                 Order: 80, Group: "工业采集"),
             Page("industrial.tasks", "采集任务", "/industrial/tasks", "generic", "Schedule",
                 "industrial/workflows", 90, "工业采集",
-                [("workflowId", "工作流"), ("version", "版本"), ("name", "名称")]),
+                [("workflowId", "工作流"), ("version", "版本"), ("name", "名称")],
+                actions:
+                [
+                    new UiPageAction("运行工作流", "industrial/run-workflow"),
+                    new UiPageAction("重试失败项", "industrial/retry-failed"),
+                ]),
         };
         foreach (var page in pages)
         {
@@ -2311,7 +2316,8 @@ public sealed class IndustrialUiComponent : Component
         string id, string title, string route, string renderer, string icon,
         string query, int order, string group,
         IReadOnlyList<(string Key, string Title)> columns,
-        string? linkColumnKey = null, string? linkHref = null, bool home = false)
+        string? linkColumnKey = null, string? linkHref = null, bool home = false,
+        IReadOnlyList<UiPageAction>? actions = null)
     {
         // Views must be an ARRAY of declarative blocks. The shell consumes
         // these blocks directly; no TSX page is hardcoded in the UI host.
@@ -2329,6 +2335,6 @@ public sealed class IndustrialUiComponent : Component
         });
         return new UiPageDefinition(
             id, title, route, renderer, icon, string.Empty, views,
-            Order: order, Group: group, Home: home);
+            Actions: actions, Order: order, Group: group, Home: home);
     }
 }

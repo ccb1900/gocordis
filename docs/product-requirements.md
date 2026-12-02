@@ -26,7 +26,7 @@
 | PR-18 | 执行链唯一 | Elsa 是唯一生产执行链；旧 `CollectionCoordinator` 能力/重试实现已删除，`CollectionCoordinator.cs` 保留且现仅含 `HistoricalRangePlanner` | 保持；不得为新来源/格式新建第二执行引擎 |
 | PR-19 | 交付与恢复不变量 | 目标级 ledger、claim/lease、阶段缓存边界、重试恢复已有真实证据 | 保持；新来源/格式必须走同一 FileIdentity → Stage → Delivery → Ledger 链 |
 | PR-20 | 秘密不落盘到定义 | 工作流与导入包侧已守秘密；日志侧仅样本预览脱敏，缺少通用日志扫描证据 | 保持；新增 FTP 同样适用 |
-| PR-21 | 目标库建表与 Go 版本一致 | 已实现：SQLite 完整对齐 Go 采集建表——数据表 `source_id, collection_date, file_id, row_number` + 映射业务列，四列联合主键；可选文件登记表 `source_id, collection_date, file_id, path, name, records, header, collected_at`；文件配置带目标表名，每种格式独立表。SQL Server/PostgreSQL/MySQL 使用同一数据表骨架 | 保持；SQL Server/MySQL 真实服务器验证；Oracle 不在当前 .NET 目标列表 |
+| PR-21 | 目标库建表与 Go 版本一致 | 已实现：SQLite/SQL Server 配置文件登记表时使用 Go 的 file_key 模式——数据表 `file_key, row_number` + 映射业务列，主键 `(file_key, row_number)`；登记表含 `file_key` 唯一索引、`collection_date`/`source_id` 索引与 `business_group` 分组，每格式独立表；未配置文件登记表时使用四列身份骨架。PostgreSQL/MySQL 支持四列身份骨架，显式拒绝 file_key 模式 | 保持；SQL Server/MySQL 真实服务器验证；Oracle 不在当前 .NET 目标列表 |
 
 ## 业务日期语义分析
 

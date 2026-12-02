@@ -205,6 +205,156 @@ public sealed class FileProfileRuntimeTests
         }
     }
 
+    /// <summary>Two hosts each publish aaa and sinsyu logs under a yyyyMM
+    /// directory. The profiles differ in delimiter and mapping, so routing the
+    /// wrong profile would change or drop the persisted payload.</summary>
+    [Fact]
+    public async Task MonthlyLogDirectoriesRouteTwoDistinctFormatsPerHost()
+    {
+        var root = Path.Combine(Path.GetTempPath(),
+            $"industrial-monthly-logs-{Guid.NewGuid():N}");
+        var host1 = Path.Combine(root, "host1");
+        var host2 = Path.Combine(root, "host2");
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+        var month = day.ToString("yyyyMM");
+        var stamp = day.ToString("yyyyMMdd");
+        foreach (var host in new[] { host1, host2 })
+            Directory.CreateDirectory(Path.Combine(host, month));
+        await File.WriteAllTextAsync(Path.Combine(host1, month, $"aaa_{stamp}.log"),
+            "record_id;temperature\n1;41\n");
+        await File.WriteAllTextAsync(Path.Combine(host1, month, $"sinsyu_{stamp}.log"),
+            "record_id,humidity\n1,42\n");
+        await File.WriteAllTextAsync(Path.Combine(host2, month, $"aaa_{stamp}.log"),
+            "record_id;temperature\n2;43\n");
+        await File.WriteAllTextAsync(Path.Combine(host2, month, $"sinsyu_{stamp}.log"),
+            "record_id,humidity\n2,44\n");
+        var targetDb = Path.Combine(root, "target.db");
+        try
+        {
+            await using var runtime = CreateRuntime(root, host1, out var api);
+            Assert.True(await api.ExecuteAsync("industrial/save-resource", new JsonObject
+            {
+                ["id"] = "source-2", ["name"] = "Host 2", ["type"] = "filesystem.local",
+                ["provider"] = "local", ["config"] = new JsonObject { ["root"] = host2 },
+                ["enabled"] = true,
+            }));
+            Assert.True(await api.ExecuteAsync("industrial/save-resource", new JsonObject
+            {
+                ["id"] = "monthly-target", ["name"] = "Monthly target", ["type"] = "sqlite",
+                ["provider"] = "local",
+                ["config"] = new JsonObject { ["database"] = targetDb }, ["enabled"] = true,
+            }));
+            Assert.True(await api.ExecuteAsync("industrial/save-file-profile", new JsonObject
+            {
+                ["id"] = "fp-aaa", ["name"] = "AAA logs", ["fileNamePattern"] = "aaa_*.log",
+                ["format"] = "csv", ["delimiter"] = ";", ["hasHeader"] = true,
+                ["encoding"] = "utf-8", ["mapping"] = new JsonObject { ["value"] = "temperature" },
+                ["required"] = new JsonArray("value"), ["enabled"] = true,
+                ["directoryPattern"] = "yyyyMM", ["datePattern"] = "aaa_yyyyMMdd.log",
+            }));
+            Assert.True(await api.ExecuteAsync("industrial/save-file-profile", new JsonObject
+            {
+                ["id"] = "fp-sinsyu", ["name"] = "Sinsyu logs",
+                ["fileNamePattern"] = "sinsyu_*.log", ["format"] = "csv", ["delimiter"] = ",",
+                ["hasHeader"] = true, ["encoding"] = "utf-8",
+                ["mapping"] = new JsonObject { ["reading"] = "humidity" },
+                ["required"] = new JsonArray("reading"), ["enabled"] = true,
+                ["directoryPattern"] = "yyyyMM", ["datePattern"] = "sinsyu_yyyyMMdd.log",
+            }));
+
+            var definition = new WorkflowDefinition(
+                "monthly-template", "Monthly template", 1,
+                [
+                    new WorkflowNode("src", "industrial.filesystem.local",
+                        new Dictionary<string, object?> { ["resourceId"] = "{{SourceResource}}" }, 0, 0),
+                    new WorkflowNode("read", "industrial.reader.csv",
+                        new Dictionary<string, object?>(), 100, 0),
+                    new WorkflowNode("map", "industrial.transform.mapping",
+                        new Dictionary<string, object?>
+                        {
+                            ["mapping"] = new Dictionary<string, object?>(),
+                        }, 200, 0),
+                    new WorkflowNode("check", "industrial.transform.validate",
+                        new Dictionary<string, object?>
+                        {
+                            ["required"] = Array.Empty<string>(),
+                        }, 300, 0),
+                    new WorkflowNode("store", "industrial.sink.sqlite",
+                        new Dictionary<string, object?>
+                        {
+                            ["targetResourceId"] = "{{TargetResource}}",
+                        }, 400, 0),
+                ],
+                [
+                    new WorkflowEdge("src", "files", "read", "input"),
+                    new WorkflowEdge("read", "records", "map", "input"),
+                    new WorkflowEdge("map", "output", "check", "input"),
+                    new WorkflowEdge("check", "output", "store", "records"),
+                ],
+                new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+                ["{{SourceResource}}"], new Dictionary<string, object?>());
+            Assert.True(await api.ExecuteAsync("industrial/save-workflow",
+                JsonSerializer.SerializeToNode(definition)));
+            Assert.True(await api.ExecuteAsync("industrial/publish-workflow",
+                new JsonObject { ["workflowId"] = "monthly-template" }));
+            Assert.True(await api.ExecuteAsync("industrial/import-bindings", new JsonObject
+            {
+                ["csv"] = "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
+                          "sourceResourceId,targetResourceIds,triggerKind,cron\n"
+                          + "b-h1-aaa,H1 AAA,m1,monthly-template,1,fp-aaa,source-1,"
+                          + "monthly-target,manual,\n"
+                          + "b-h1-sinsyu,H1 Sinsyu,m1,monthly-template,1,fp-sinsyu,source-1,"
+                          + "monthly-target,manual,\n"
+                          + "b-h2-aaa,H2 AAA,m2,monthly-template,1,fp-aaa,source-2,"
+                          + "monthly-target,manual,\n"
+                          + "b-h2-sinsyu,H2 Sinsyu,m2,monthly-template,1,fp-sinsyu,source-2,"
+                          + "monthly-target,manual,\n",
+            }));
+            foreach (var bindingId in new[]
+                     { "b-h1-aaa", "b-h1-sinsyu", "b-h2-aaa", "b-h2-sinsyu" })
+                Assert.True(await api.ExecuteAsync("industrial/run-binding", new JsonObject
+                {
+                    ["bindingId"] = bindingId, ["lookbackDays"] = 1,
+                }));
+
+            var collections = Assert.IsType<JsonArray>(api.Query("industrial/collections"));
+            Assert.Equal(4, collections.Count);
+            foreach (var row in collections)
+            {
+                Assert.Equal(day, DateOnly.FromDateTime(
+                    DateTimeOffset.Parse(row!["sourceDate"]!.GetValue<string>()).UtcDateTime));
+                Assert.Contains(month, row!["path"]!.GetValue<string>(), StringComparison.Ordinal);
+            }
+            Assert.Contains(collections, row =>
+                row!["sourceResourceId"]!.GetValue<string>() == "source-1" &&
+                row["path"]!.GetValue<string>().EndsWith($"aaa_{stamp}.log", StringComparison.Ordinal));
+            Assert.Contains(collections, row =>
+                row!["sourceResourceId"]!.GetValue<string>() == "source-2" &&
+                row["path"]!.GetValue<string>().EndsWith($"sinsyu_{stamp}.log", StringComparison.Ordinal));
+
+            var deliveries = Assert.IsType<JsonArray>(api.Query("industrial/deliveries"));
+            Assert.Equal(4, deliveries.Count(row =>
+                row!["status"]!.GetValue<string>() == "Succeeded"));
+
+            await using var connection = new SqliteConnection($"Data Source={targetDb}");
+            await connection.OpenAsync();
+            await using var read = connection.CreateCommand();
+            read.CommandText = "SELECT PayloadJson FROM Records;";
+            var payloads = new List<string>();
+            await using (var reader = await read.ExecuteReaderAsync())
+                while (await reader.ReadAsync()) payloads.Add(reader.GetString(0));
+            Assert.Equal(4, payloads.Count);
+            Assert.Equal(2, payloads.Count(payload => payload.Contains("\"value\"", StringComparison.Ordinal)));
+            Assert.Equal(2, payloads.Count(payload => payload.Contains("\"reading\"", StringComparison.Ordinal)));
+            Assert.Contains(payloads, payload => payload.Contains("41", StringComparison.Ordinal));
+            Assert.Contains(payloads, payload => payload.Contains("44", StringComparison.Ordinal));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
     private static Runtime CreateRuntime(string root, string sourceRoot, out ApiGateway api)
     {
         var runtime = new Runtime();

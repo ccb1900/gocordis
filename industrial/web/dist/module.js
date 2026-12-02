@@ -1,4 +1,4 @@
-import { r as a, r as s } from "./module-Bo_AVOVE.js";
+import { r as a, r as s } from "./module-aAbYsHCR.js";
 export {
   a as default,
   s as register

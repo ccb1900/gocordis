@@ -6,7 +6,8 @@ namespace Industrial.Core;
 /// exposes these fields for all database targets; every sink must honour them.</summary>
 public sealed record SinkWriteOptions(
     string WriteMode, string? BusinessKey, string KeyScope = "source",
-    string Table = "", string FileTable = "", string BusinessGroup = "")
+    string Table = "", string FileTable = "", string BusinessGroup = "",
+    int FileKeyNode = -1)
 {
     public const string GlobalScope = "global";
     public const string SourceScope = "source";
@@ -19,13 +20,17 @@ public sealed record SinkWriteOptions(
         var table = reader.GetString("table", string.Empty).Trim();
         var fileTable = reader.GetString("fileTable", string.Empty).Trim();
         var businessGroup = reader.GetString("businessGroup", string.Empty).Trim();
+        var fileKeyNode = reader.GetInt("fileKeyNode", -1);
+        if (fileKeyNode is < -1 or > 65535)
+            throw new InvalidOperationException("fileKeyNode must be within 0..65535");
         return new SinkWriteOptions(
             mode is "append" or "upsert" or "replace" ? mode : "append",
             reader.GetString("businessKey"),
             scope is GlobalScope or SourceScope ? scope : SourceScope,
             table,
             fileTable,
-            businessGroup);
+            businessGroup,
+            fileKeyNode);
     }
 
     public string ResolveId(RecordEnvelope record)

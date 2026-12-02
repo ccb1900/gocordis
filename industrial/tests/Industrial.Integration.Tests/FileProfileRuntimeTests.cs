@@ -400,10 +400,14 @@ public sealed class FileProfileRuntimeTests
             Assert.Contains("IX_laser_files_date", fileIndexNames);
             Assert.Contains("IX_laser_files_source", fileIndexNames);
 
-            await using var sequence = connection.CreateCommand();
-            sequence.CommandText = "SELECT next FROM \"laser_files_file_key_seq\" "
-                                   + "WHERE name = 'laser_files';";
-            Assert.Equal(4L, Convert.ToInt64(await sequence.ExecuteScalarAsync()));
+            // file_key is the Go snowflake layout: 41-bit ms since 2026-01-01,
+            // 16-bit node, 6-bit sequence.
+            var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1767225600000L;
+            Assert.All(fileRows, row =>
+            {
+                Assert.True(row.Key > 0);
+                Assert.InRange(row.Key >> 22, nowMs - 60_000, nowMs + 60_000);
+            });
         }
         finally
         {

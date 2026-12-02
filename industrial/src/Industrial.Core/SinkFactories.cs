@@ -61,7 +61,14 @@ internal static class ResourceConnection
         var options = SinkWriteOptions.From(nodeConfig);
         var table = Option(nodeConfig, "table") ?? Value(resource, "table") ?? options.Table;
         var fileTable = Option(nodeConfig, "fileTable") ?? Value(resource, "fileTable") ?? options.FileTable;
-        return options with { Table = table, FileTable = fileTable };
+        var fileKeyNode = options.FileKeyNode;
+        if (int.TryParse(Option(nodeConfig, "fileKeyNode") ?? Value(resource, "fileKeyNode"),
+                out var parsedNode))
+            fileKeyNode = parsedNode;
+        return options with
+        {
+            Table = table, FileTable = fileTable, FileKeyNode = fileKeyNode,
+        };
     }
 
     private static string? Option(IReadOnlyDictionary<string, object?>? config, string key)

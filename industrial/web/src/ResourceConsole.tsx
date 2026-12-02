@@ -24,6 +24,7 @@ interface Draft {
   port: string;
   table: string;
   fileTable: string;
+  fileKeyNode: string;
   credentialId: string;
   enabled: boolean;
   config: Record<string, unknown>;
@@ -32,7 +33,7 @@ interface Draft {
 const emptyDraft: Draft = {
   id: "", name: "", type: "filesystem.local", provider: "local",
   root: "", host: "", database: "", port: "", table: "", fileTable: "",
-  credentialId: "", enabled: true,
+  fileKeyNode: "", credentialId: "", enabled: true,
   config: {},
 };
 
@@ -84,6 +85,7 @@ function configOf(draft: Draft): Record<string, unknown> {
       put("database", draft.database);
       put("table", draft.table || "records");
       put("fileTable", draft.fileTable);
+      put("fileKeyNode", draft.fileKeyNode);
       break;
     case "postgresql":
     case "mysql":
@@ -92,6 +94,7 @@ function configOf(draft: Draft): Record<string, unknown> {
       put("port", draft.port);
       put("table", draft.table || "records");
       put("fileTable", draft.fileTable);
+      put("fileKeyNode", draft.fileKeyNode);
       break;
     case "ftp":
       put("host", draft.host);
@@ -104,6 +107,7 @@ function configOf(draft: Draft): Record<string, unknown> {
       put("database", draft.database);
       put("table", draft.table || "records");
       put("fileTable", draft.fileTable);
+      put("fileKeyNode", draft.fileKeyNode);
       break;
   }
   return config;
@@ -154,6 +158,7 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
       port: value("port"),
       table: value("table"),
       fileTable: value("fileTable"),
+      fileKeyNode: value("fileKeyNode"),
       credentialId: row.credentialId ?? "",
       enabled: row.enabled,
       config: row.config,
@@ -366,6 +371,10 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
                   <Input aria-label="文件登记表" placeholder="laser_files（可选）" value={draft.fileTable}
                     onChange={(e: any) => setDraft({ ...draft, fileTable: e.target.value })} />
                 </Field>
+                <Field label="file_key 节点号" hint="0–65535，多进程部署时唯一；留空随机">
+                  <Input aria-label="file_key 节点号" placeholder="随机" value={draft.fileKeyNode}
+                    onChange={(e: any) => setDraft({ ...draft, fileKeyNode: e.target.value })} />
+                </Field>
               </Space>
             </Space>
           )}
@@ -383,6 +392,10 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
                 <Field label="文件登记表" hint="配置后启用 file_key 关联">
                   <Input aria-label="文件登记表" placeholder="laser_files（可选）" value={draft.fileTable}
                     onChange={(e: any) => setDraft({ ...draft, fileTable: e.target.value })} />
+                </Field>
+                <Field label="file_key 节点号" hint="0–65535，多进程部署时唯一；留空随机">
+                  <Input aria-label="file_key 节点号" placeholder="随机" value={draft.fileKeyNode}
+                    onChange={(e: any) => setDraft({ ...draft, fileKeyNode: e.target.value })} />
                 </Field>
               </Space>
             </Space>

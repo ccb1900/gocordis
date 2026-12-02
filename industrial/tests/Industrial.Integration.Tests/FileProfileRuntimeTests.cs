@@ -92,10 +92,8 @@ public sealed class FileProfileRuntimeTests
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM Records;";
             Assert.Equal(1L, Convert.ToInt64(await command.ExecuteScalarAsync()));
-            command.CommandText = "SELECT PayloadJson FROM Records LIMIT 1;";
-            var payload = (await command.ExecuteScalarAsync())?.ToString() ?? string.Empty;
-            Assert.Contains("\"value\"", payload, StringComparison.Ordinal);
-            Assert.Contains("42", payload, StringComparison.Ordinal);
+            command.CommandText = "SELECT \"value\" FROM \"Records\" LIMIT 1;";
+            Assert.Equal("42", Convert.ToString(await command.ExecuteScalarAsync()));
         }
         finally
         {
@@ -195,9 +193,8 @@ public sealed class FileProfileRuntimeTests
             await using var connection = new SqliteConnection($"Data Source={targetDb}");
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT PayloadJson FROM Records LIMIT 1;";
-            var payload = (await command.ExecuteScalarAsync())?.ToString() ?? string.Empty;
-            Assert.Contains("42", payload, StringComparison.Ordinal);
+            command.CommandText = "SELECT \"reading\" FROM \"Records\" LIMIT 1;";
+            Assert.Equal("42", Convert.ToString(await command.ExecuteScalarAsync()));
         }
         finally
         {
@@ -339,15 +336,33 @@ public sealed class FileProfileRuntimeTests
             await using var connection = new SqliteConnection($"Data Source={targetDb}");
             await connection.OpenAsync();
             await using var read = connection.CreateCommand();
-            read.CommandText = "SELECT PayloadJson FROM Records;";
-            var payloads = new List<string>();
+            read.CommandText = "SELECT \"value\", \"reading\" FROM \"Records\";";
+            var values = new List<string?>();
+            var readings = new List<string?>();
             await using (var reader = await read.ExecuteReaderAsync())
-                while (await reader.ReadAsync()) payloads.Add(reader.GetString(0));
-            Assert.Equal(4, payloads.Count);
-            Assert.Equal(2, payloads.Count(payload => payload.Contains("\"value\"", StringComparison.Ordinal)));
-            Assert.Equal(2, payloads.Count(payload => payload.Contains("\"reading\"", StringComparison.Ordinal)));
-            Assert.Contains(payloads, payload => payload.Contains("41", StringComparison.Ordinal));
-            Assert.Contains(payloads, payload => payload.Contains("44", StringComparison.Ordinal));
+            {
+                while (await reader.ReadAsync())
+                {
+                    values.Add(reader.IsDBNull(0) ? null : reader.GetString(0));
+                    readings.Add(reader.IsDBNull(1) ? null : reader.GetString(1));
+                }
+            }
+            Assert.Equal(2, values.Count(value => value is not null));
+            Assert.Equal(2, readings.Count(value => value is not null));
+            Assert.Contains("41", values);
+            Assert.Contains("43", values);
+            Assert.Contains("42", readings);
+            Assert.Contains("44", readings);
+
+            // The business fields are physical columns; the old JSON payload
+            // column is not part of a newly created target.
+            read.CommandText = "PRAGMA table_info(\"Records\");";
+            var columns = new List<string>();
+            await using (var reader = await read.ExecuteReaderAsync())
+                while (await reader.ReadAsync()) columns.Add(reader.GetString(1));
+            Assert.Contains("value", columns);
+            Assert.Contains("reading", columns);
+            Assert.DoesNotContain("PayloadJson", columns);
         }
         finally
         {

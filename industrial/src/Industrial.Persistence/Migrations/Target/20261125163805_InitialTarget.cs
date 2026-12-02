@@ -17,8 +17,7 @@ namespace Industrial.Persistence.Migrations.Target
                 {
                     RecordId = table.Column<string>(type: "TEXT", nullable: false),
                     SourceIdentityKey = table.Column<string>(type: "TEXT", nullable: false),
-                    RecordTime = table.Column<DateTimeOffset>(type: "TEXT", nullable: false),
-                    PayloadJson = table.Column<string>(type: "TEXT", nullable: false)
+                    RecordTime = table.Column<DateTimeOffset>(type: "TEXT", nullable: false)
                 },
                 constraints: table =>
                 {

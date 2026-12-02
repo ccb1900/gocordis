@@ -14,6 +14,7 @@ using Industrial.Elsa;
 using Industrial.Host;
 using Industrial.Persistence;
 using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using MySqlConnector;
 
@@ -877,14 +878,7 @@ public sealed class CrashRecoveryTests
         });
 
         Assert.Equal(3, await CountRowsAsync(targetA));
-        await using var target = IndustrialStore.CreateTarget(targetB);
-        var rows = target.Records.AsNoTracking().ToList();
-        Assert.Equal(3, rows.Count);
-        Assert.All(rows, row =>
-        {
-            Assert.Contains("\"value\"", row.PayloadJson, StringComparison.Ordinal);
-            Assert.DoesNotContain("\"reading\"", row.PayloadJson, StringComparison.Ordinal);
-        });
+        Assert.Equal(new[] { "11", "22", "33" }, await ValuesOfAsync(targetB));
     }
 
     [Fact]
@@ -997,20 +991,8 @@ public sealed class CrashRecoveryTests
         });
 
         Assert.Equal(3, await CountRowsAsync(targetA));
-        await using var firstTarget = IndustrialStore.CreateTarget(targetA);
-        var firstRows = firstTarget.Records.AsNoTracking().ToList();
-        Assert.Equal(3, firstRows.Count);
-        Assert.All(firstRows, row => Assert.Contains("\"value\"", row.PayloadJson, StringComparison.Ordinal));
-        Assert.Equal(new[] { "11", "22", "33" }, ValuesOf(firstRows));
-        await using var target = IndustrialStore.CreateTarget(targetB);
-        var rows = target.Records.AsNoTracking().ToList();
-        Assert.Equal(3, rows.Count);
-        Assert.All(rows, row =>
-        {
-            Assert.Contains("\"value\"", row.PayloadJson, StringComparison.Ordinal);
-            Assert.DoesNotContain("\"reading\"", row.PayloadJson, StringComparison.Ordinal);
-        });
-        Assert.Equal(new[] { "77", "88", "99" }, ValuesOf(rows));
+        Assert.Equal(new[] { "11", "22", "33" }, await ValuesOfAsync(targetA));
+        Assert.Equal(new[] { "77", "88", "99" }, await ValuesOfAsync(targetB));
     }
 
     [Fact]
@@ -1091,18 +1073,7 @@ public sealed class CrashRecoveryTests
             }));
         });
 
-        await using var db = IndustrialStore.CreateTarget(target);
-        var rows = db.Records.AsNoTracking().ToList();
-        Assert.Equal(3, rows.Count);
-        Assert.All(rows, row =>
-        {
-            Assert.DoesNotContain("reading", row.PayloadJson, StringComparison.Ordinal);
-            Assert.Contains("\"value\"", row.PayloadJson, StringComparison.Ordinal);
-        });
-        Assert.Equal(new[] { "101", "202", "303" }, rows
-            .Select(row => JsonDocument.Parse(row.PayloadJson).RootElement
-                .GetProperty("value").GetString() ?? string.Empty)
-            .OrderBy(value => value, StringComparer.Ordinal).ToArray());
+        Assert.Equal(new[] { "101", "202", "303" }, await ValuesOfAsync(target));
         Assert.False(string.IsNullOrWhiteSpace(lastRunId));
     }
 
@@ -1343,10 +1314,18 @@ public sealed class CrashRecoveryTests
         Assert.Equal(3, await CountRowsAsync(targetB));
     }
 
-    private static string[] ValuesOf(IEnumerable<TargetRecordEntity> rows) => rows
-        .Select(row => JsonDocument.Parse(row.PayloadJson).RootElement
-            .GetProperty("value").GetString() ?? string.Empty)
-        .OrderBy(value => value, StringComparer.Ordinal).ToArray();
+    private static async Task<string[]> ValuesOfAsync(string databasePath)
+    {
+        await using var connection = new SqliteConnection($"Data Source={databasePath}");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT \"value\" FROM \"Records\" ORDER BY \"value\"";
+        var values = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            values.Add(reader.IsDBNull(0) ? string.Empty : reader.GetString(0));
+        return values.ToArray();
+    }
 
     private sealed class FactorySet(string targetA, string targetB)
     {
@@ -1420,7 +1399,6 @@ public sealed class CrashRecoveryTests
                         RecordId = recordId,
                         SourceIdentityKey = record.Source.Key,
                         RecordTime = record.RecordTime,
-                        PayloadJson = JsonSerializer.Serialize(record.Values),
                     });
                     written++;
                 }

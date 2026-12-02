@@ -252,7 +252,6 @@ public sealed class TargetRecordEntity
     public string RecordId { get; set; } = string.Empty;
     public string SourceIdentityKey { get; set; } = string.Empty;
     public DateTimeOffset RecordTime { get; set; }
-    public string PayloadJson { get; set; } = string.Empty;
 }
 
 public static class IndustrialStore

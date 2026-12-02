@@ -166,7 +166,6 @@ internal static class Program
                         RecordId = recordId,
                         SourceIdentityKey = record.Source.Key,
                         RecordTime = record.RecordTime,
-                        PayloadJson = JsonSerializer.Serialize(record.Values),
                     });
                     written++;
                 }

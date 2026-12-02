@@ -25,10 +25,6 @@ namespace Industrial.Persistence.Migrations.Target
                     b.Property<string>("RecordId")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("PayloadJson")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
                     b.Property<DateTimeOffset>("RecordTime")
                         .HasColumnType("TEXT");
 

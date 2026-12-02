@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Nodes;
 using Elsa.Workflows.Models;
@@ -393,8 +394,11 @@ public sealed class ElsaPocTests
         var rows = target.Records.AsNoTracking().ToList();
         Assert.Single(rows);
         Assert.EndsWith("|1", rows[0].RecordId, StringComparison.Ordinal);
-        Assert.Contains("\"value\"", rows[0].PayloadJson, StringComparison.Ordinal);
-        Assert.Contains("42", rows[0].PayloadJson, StringComparison.Ordinal);
+        await using var connection = new SqliteConnection(target.Database.GetConnectionString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT \"value\" FROM \"Records\" LIMIT 1;";
+        Assert.Equal("42", Convert.ToString(await command.ExecuteScalarAsync()));
     }
 
     [Fact]

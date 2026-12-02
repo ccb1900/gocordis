@@ -11,6 +11,7 @@ using Industrial.Elsa;
 using Industrial.Host;
 using Industrial.Persistence;
 using Industrial.Plugins;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Industrial.Tests;
@@ -96,10 +97,14 @@ public sealed class IndustrialReaderPluginTests
                 new JsonObject { ["workflowId"] = definition.WorkflowId, ["resourceId"] = "source-1" }));
 
             await using var target = IndustrialStore.CreateTarget(Path.Combine(root, "industrial-target.db"));
-            var rows = await target.Records
-                .Select(record => new { record.RecordId, record.PayloadJson })
-                .ToListAsync();
-            Assert.Contains(rows, row => row.RecordId.EndsWith("|json-1", StringComparison.Ordinal) && row.PayloadJson.Contains("\"value\""));
+            var rows = await target.Records.Select(record => record.RecordId).ToListAsync();
+            var recordId = Assert.Single(rows, id => id.EndsWith("|json-1", StringComparison.Ordinal));
+            await using var connection = new SqliteConnection(target.Database.GetConnectionString());
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT \"value\" FROM \"Records\" WHERE \"RecordId\" = @id;";
+            command.Parameters.AddWithValue("@id", recordId);
+            Assert.Equal("7", Convert.ToString(await command.ExecuteScalarAsync()));
 
             await registry.ApplyAsync(declarations.Select(declaration =>
                 declaration.Id == "industrial.reader.json"

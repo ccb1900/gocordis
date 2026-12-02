@@ -11,7 +11,7 @@ public static class SqlIdentifier
 
     public static string QuotePostgreSqlTable(string? value) => $"\"{Validate(value)}\"";
 
-    private static string Validate(string? value)
+    public static string Validate(string? value)
     {
         if (string.IsNullOrWhiteSpace(value) ||
             !value.All(ch => char.IsLetterOrDigit(ch) || ch == '_') ||

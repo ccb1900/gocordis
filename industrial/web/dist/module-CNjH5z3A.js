@@ -302,7 +302,7 @@ function Ov(e) {
     const N = b.current;
     if (!N || x.current) return;
     let X = !1;
-    return import("./esm-WzyQ2pWM.js").then(({ Graph: ue }) => {
+    return import("./esm-D7-i_bmY.js").then(({ Graph: ue }) => {
       if (X || !b.current || x.current) return;
       const Y = kv(z.current, N), ce = new ue({
         ...Y,
@@ -1261,7 +1261,7 @@ class Wv extends Error {
     super(r), this.name = "DtoError";
   }
 }
-const me = (e) => e !== null && typeof e == "object" && !Array.isArray(e) ? e : {}, Fe = (e) => Array.isArray(e) ? e : [], D = (e, r = "") => typeof e == "string" ? e : typeof e == "number" || typeof e == "boolean" ? String(e) : r ?? "", Pe = (e, r = 0) => {
+const me = (e) => e !== null && typeof e == "object" && !Array.isArray(e) ? e : {}, Fe = (e) => Array.isArray(e) ? e : [], $ = (e, r = "") => typeof e == "string" ? e : typeof e == "number" || typeof e == "boolean" ? String(e) : r ?? "", Pe = (e, r = 0) => {
   const t = typeof e == "string" ? Number(e) : e;
   return typeof t == "number" && Number.isFinite(t) ? t : r;
 }, _ = (e, ...r) => {
@@ -1276,13 +1276,13 @@ function Ve(e) {
   return e;
 }
 function Qv(e) {
-  const r = D(e).trim().toLowerCase();
+  const r = $(e).trim().toLowerCase();
   return Hv.find((n) => n.toLowerCase() === r) ?? "Unknown";
 }
 function Yv(e) {
   if (typeof e == "string")
     return { name: e, type: "Unknown", required: !1 };
-  const r = me(e), t = D(_(r, "name", "port", "id")).trim();
+  const r = me(e), t = $(_(r, "name", "port", "id")).trim();
   return t ? {
     name: t,
     type: Qv(_(r, "type", "portType", "dataType")),
@@ -1298,19 +1298,19 @@ const Jv = (e) => {
   return Object.keys(r).length === 0 ? { type: "object", properties: {} } : r;
 };
 function Xv(e) {
-  const r = me(e), t = D(_(r, "nodeTypeId", "node_type_id", "type", "id")).trim();
+  const r = me(e), t = $(_(r, "nodeTypeId", "node_type_id", "type", "id")).trim();
   return t ? {
     nodeTypeId: t,
-    name: D(_(r, "name", "title"), t),
-    description: D(_(r, "description", "desc")),
-    category: D(_(r, "category", "group"), "General"),
-    icon: D(_(r, "icon"), "AppstoreOutlined"),
-    version: D(_(r, "version"), "1.0.0"),
+    name: $(_(r, "name", "title"), t),
+    description: $(_(r, "description", "desc")),
+    category: $(_(r, "category", "group"), "General"),
+    icon: $(_(r, "icon"), "AppstoreOutlined"),
+    version: $(_(r, "version"), "1.0.0"),
     inputs: yu(_(r, "inputs", "inputPorts", "input_ports")),
     outputs: yu(_(r, "outputs", "outputPorts", "output_ports")),
     configurationSchema: Jv(_(r, "configurationSchema", "configSchema", "schema")),
-    activityType: D(_(r, "activityType", "activity_type")),
-    dependencies: Fe(_(r, "dependencies")).map((n) => D(n)).filter(Boolean)
+    activityType: $(_(r, "activityType", "activity_type")),
+    dependencies: Fe(_(r, "dependencies")).map((n) => $(n)).filter(Boolean)
   } : null;
 }
 function zp(e) {
@@ -1320,11 +1320,11 @@ function zp(e) {
 function Bp(e) {
   const r = Ve(e), t = Array.isArray(r) ? r : Fe(_(me(r), "resources", "items")), n = /* @__PURE__ */ new Set();
   return t.map((a) => {
-    const s = me(a), i = D(_(s, "id")).trim();
+    const s = me(a), i = $(_(s, "id")).trim();
     return !i || n.has(i) ? null : (n.add(i), {
       id: i,
-      name: D(_(s, "name"), i),
-      type: D(_(s, "type"), "unknown"),
+      name: $(_(s, "name"), i),
+      type: $(_(s, "type"), "unknown"),
       enabled: s.enabled !== !1,
       credentialId: typeof s.credentialId == "string" ? s.credentialId : null,
       credentialName: typeof s.credentialName == "string" ? s.credentialName : null
@@ -1332,10 +1332,10 @@ function Bp(e) {
   }).filter((a) => a !== null);
 }
 function Up(e) {
-  const r = me(e), t = D(_(r, "workflowId", "workflow_id", "id")).trim();
+  const r = me(e), t = $(_(r, "workflowId", "workflow_id", "id")).trim();
   return t ? {
     workflowId: t,
-    name: D(_(r, "name", "title"), t),
+    name: $(_(r, "name", "title"), t),
     version: Pe(_(r, "version"), 1)
   } : null;
 }
@@ -1350,31 +1350,31 @@ function Pt(e) {
   return t;
 }
 function Zv(e) {
-  const r = me(e), t = D(_(r, "id", "nodeId", "node_id")).trim();
+  const r = me(e), t = $(_(r, "id", "nodeId", "node_id")).trim();
   if (!t) return null;
   const n = me(_(r, "position", "layout"));
   return {
     id: t,
-    type: D(_(r, "type", "nodeType", "nodeTypeId"), "unknown"),
+    type: $(_(r, "type", "nodeType", "nodeTypeId"), "unknown"),
     config: Pt(_(r, "config", "configuration")),
     x: Pe(_(r, "x") ?? _(n, "x"), 0),
     y: Pe(_(r, "y") ?? _(n, "y"), 0)
   };
 }
 function em(e) {
-  const r = me(e), t = D(_(r, "source", "from", "sourceId")).trim(), n = D(_(r, "target", "to", "targetId")).trim();
+  const r = me(e), t = $(_(r, "source", "from", "sourceId")).trim(), n = $(_(r, "target", "to", "targetId")).trim();
   return !t || !n ? null : {
     source: t,
-    sourcePort: D(_(r, "sourcePort", "source_port", "fromPort"), "out"),
+    sourcePort: $(_(r, "sourcePort", "source_port", "fromPort"), "out"),
     target: n,
-    targetPort: D(_(r, "targetPort", "target_port", "toPort"), "in")
+    targetPort: $(_(r, "targetPort", "target_port", "toPort"), "in")
   };
 }
 function bu(e) {
   const r = Ve(e), t = me(r), n = Up(t) ?? { workflowId: "", name: "", version: 1 }, a = Fe(_(t, "nodes")).map(Zv).filter((l) => l !== null), s = Fe(_(t, "edges")).map(em).filter((l) => l !== null), i = me(_(t, "trigger")), o = {
-    kind: D(_(i, "kind", "type"), "manual"),
-    cron: _(i, "cron") === void 0 ? null : D(i.cron),
-    eventName: _(i, "eventName", "event_name") === void 0 ? null : D(_(i, "eventName", "event_name")),
+    kind: $(_(i, "kind", "type"), "manual"),
+    cron: _(i, "cron") === void 0 ? null : $(i.cron),
+    eventName: _(i, "eventName", "event_name") === void 0 ? null : $(_(i, "eventName", "event_name")),
     config: Pt(_(i, "config"))
   };
   return {
@@ -1384,7 +1384,7 @@ function bu(e) {
     nodes: a,
     edges: s,
     trigger: o,
-    resourceReferences: Fe(_(t, "resourceReferences", "resource_references")).map((l) => D(l)).filter(Boolean),
+    resourceReferences: Fe(_(t, "resourceReferences", "resource_references")).map((l) => $(l)).filter(Boolean),
     layout: Pt(_(t, "layout"))
   };
 }
@@ -1394,13 +1394,13 @@ function rm(e) {
   return (Array.isArray(r) ? r : Fe(_(me(r), "resources", "items"))).map((n) => {
     const a = me(n), s = _(a, "credentialId", "credential_id");
     return {
-      id: D(_(a, "id"), "—"),
-      name: D(_(a, "name"), "—"),
-      type: D(_(a, "type"), "—"),
-      provider: D(_(a, "provider"), "—"),
+      id: $(_(a, "id"), "—"),
+      name: $(_(a, "name"), "—"),
+      type: $(_(a, "type"), "—"),
+      provider: $(_(a, "provider"), "—"),
       enabled: Hr(_(a, "enabled")),
-      credentialId: s == null ? null : D(s),
-      credentialName: _(a, "credentialName") == null ? null : D(_(a, "credentialName")),
+      credentialId: s == null ? null : $(s),
+      credentialName: _(a, "credentialName") == null ? null : $(_(a, "credentialName")),
       config: Pt(_(a, "config", "configuration"))
     };
   });
@@ -1410,9 +1410,9 @@ function Kp(e) {
   return (Array.isArray(r) ? r : Fe(_(me(r), "credentials", "items"))).map((n) => {
     const a = me(n);
     return {
-      id: D(_(a, "id"), "—"),
-      name: D(_(a, "name"), "—"),
-      kind: D(_(a, "kind"), "—"),
+      id: $(_(a, "id"), "—"),
+      name: $(_(a, "name"), "—"),
+      kind: $(_(a, "kind"), "—"),
       version: Pe(_(a, "version"))
     };
   });
@@ -1422,9 +1422,9 @@ function tm(e) {
   return (Array.isArray(r) ? r : Fe(_(me(r), "tests", "items"))).map((n) => {
     const a = me(n);
     return {
-      resourceId: D(_(a, "resourceId", "resource_id"), "—"),
+      resourceId: $(_(a, "resourceId", "resource_id"), "—"),
       ok: Hr(_(a, "ok")),
-      detail: D(_(a, "detail"), "")
+      detail: $(_(a, "detail"), "")
     };
   });
 }
@@ -1432,19 +1432,19 @@ const Vp = (e) => {
   if (e == null) return null;
   const r = me(e);
   return Object.keys(r).length === 0 ? null : {
-    code: D(_(r, "code"), "OTHER"),
-    message: D(_(r, "message"), ""),
-    action: D(_(r, "action"), "")
+    code: $(_(r, "code"), "OTHER"),
+    message: $(_(r, "message"), ""),
+    action: $(_(r, "action"), "")
   };
 };
 function nm(e) {
   const r = Ve(e);
   return Fe(_(me(r), "triggers", "items")).map((n) => {
-    const a = me(n), s = (i) => _(a, i) == null ? null : D(_(a, i));
+    const a = me(n), s = (i) => _(a, i) == null ? null : $(_(a, i));
     return {
-      workflowId: D(_(a, "workflowId", "workflow_id"), "—"),
+      workflowId: $(_(a, "workflowId", "workflow_id"), "—"),
       version: Pe(_(a, "version")),
-      kind: D(_(a, "kind"), "manual"),
+      kind: $(_(a, "kind"), "manual"),
       cron: s("cron"),
       eventName: s("eventName"),
       timezone: s("timezone"),
@@ -1468,22 +1468,22 @@ function am(e) {
   const n = Fe(_(t, "files")).map((s) => {
     const i = me(s);
     return {
-      path: D(_(i, "path"), "—"),
-      sourceDate: D(_(i, "sourceDate"), ""),
+      path: $(_(i, "path"), "—"),
+      sourceDate: $(_(i, "sourceDate"), ""),
       inLedger: Hr(_(i, "inLedger")),
       expectedTargets: Pe(_(i, "expectedTargets")),
       succeededTargets: Pe(_(i, "succeededTargets")),
       incompleteTargets: Pe(_(i, "incompleteTargets")),
-      missingTargets: D(_(i, "missingTargets"), ""),
+      missingTargets: $(_(i, "missingTargets"), ""),
       wouldSkip: Hr(_(i, "wouldSkip")),
       wouldCollect: Hr(_(i, "wouldCollect")),
       duplicateRisk: Hr(_(i, "duplicateRisk"))
     };
   }), a = me(_(t, "summary"));
   return {
-    resourceId: D(_(t, "resourceId"), "—"),
-    from: D(_(t, "from"), ""),
-    to: D(_(t, "to"), ""),
+    resourceId: $(_(t, "resourceId"), "—"),
+    from: $(_(t, "from"), ""),
+    to: $(_(t, "to"), ""),
     files: n,
     summary: {
       discovered: Pe(_(a, "discovered")),
@@ -1498,29 +1498,29 @@ function im(e) {
   return (Array.isArray(r) ? r : Fe(_(me(r), "files", "items"))).map((n) => {
     const a = me(n);
     return {
-      id: D(_(a, "id"), "—"),
-      collectionId: D(_(a, "collectionId", "runId"), ""),
-      runId: D(_(a, "runId", "collectionId"), ""),
-      path: D(_(a, "path"), "—"),
-      identityKey: D(_(a, "identityKey"), ""),
-      sourceResourceId: D(_(a, "sourceResourceId"), ""),
+      id: $(_(a, "id"), "—"),
+      collectionId: $(_(a, "collectionId", "runId"), ""),
+      runId: $(_(a, "runId", "collectionId"), ""),
+      path: $(_(a, "path"), "—"),
+      identityKey: $(_(a, "identityKey"), ""),
+      sourceResourceId: $(_(a, "sourceResourceId"), ""),
       length: Pe(_(a, "length")),
-      sourceDate: D(_(a, "sourceDate"), ""),
-      collectedAt: D(_(a, "collectedAt"), ""),
-      status: D(_(a, "status"), "—"),
+      sourceDate: $(_(a, "sourceDate"), ""),
+      collectedAt: $(_(a, "collectedAt"), ""),
+      status: $(_(a, "status"), "—"),
       deliveries: Fe(_(a, "deliveries")).map((s) => {
         const i = me(s);
         return {
-          id: D(_(i, "id"), "—"),
-          collectionFileId: D(_(i, "collectionFileId"), ""),
-          runId: D(_(i, "runId"), ""),
-          collectionId: D(_(i, "collectionId", "runId"), ""),
-          targetId: D(_(i, "targetId"), "—"),
-          targetKind: D(_(i, "targetKind"), "record"),
-          status: D(_(i, "status"), "—"),
+          id: $(_(i, "id"), "—"),
+          collectionFileId: $(_(i, "collectionFileId"), ""),
+          runId: $(_(i, "runId"), ""),
+          collectionId: $(_(i, "collectionId", "runId"), ""),
+          targetId: $(_(i, "targetId"), "—"),
+          targetKind: $(_(i, "targetKind"), "record"),
+          status: $(_(i, "status"), "—"),
           attempts: Pe(_(i, "attempts")),
           records: Pe(_(i, "records")),
-          error: _(i, "error") == null ? null : D(_(i, "error")),
+          error: _(i, "error") == null ? null : $(_(i, "error")),
           accepted: Pe(_(i, "accepted")),
           rejected: Pe(_(i, "rejected")),
           warnings: Pe(_(i, "warnings")),
@@ -1534,28 +1534,28 @@ function sm(e) {
   const r = Ve(e), t = me(r), n = Fe(_(t, "runs")).map((s) => {
     const i = me(s);
     return {
-      id: D(_(i, "id"), "—"),
-      runId: D(_(i, "runId", "id"), "—"),
-      collectionId: D(_(i, "collectionId", "id"), "—"),
-      workflowId: D(_(i, "workflowId", "workflow_id"), "—"),
-      status: D(_(i, "status"), "—"),
-      startedAt: D(_(i, "startedAt", "started_at"), ""),
-      finishedAt: _(i, "finishedAt", "finished_at") == null ? null : D(_(i, "finishedAt", "finished_at")),
-      error: _(i, "error") == null ? null : D(_(i, "error"))
+      id: $(_(i, "id"), "—"),
+      runId: $(_(i, "runId", "id"), "—"),
+      collectionId: $(_(i, "collectionId", "id"), "—"),
+      workflowId: $(_(i, "workflowId", "workflow_id"), "—"),
+      status: $(_(i, "status"), "—"),
+      startedAt: $(_(i, "startedAt", "started_at"), ""),
+      finishedAt: _(i, "finishedAt", "finished_at") == null ? null : $(_(i, "finishedAt", "finished_at")),
+      error: _(i, "error") == null ? null : $(_(i, "error"))
     };
   }), a = Fe(_(t, "deliveries")).map((s) => {
     const i = me(s);
     return {
-      id: D(_(i, "id"), "—"),
-      collectionFileId: D(_(i, "collectionFileId", "collection_file_id"), ""),
-      runId: D(_(i, "runId"), ""),
-      collectionId: D(_(i, "collectionId", "runId"), ""),
-      targetId: D(_(i, "targetId", "target_id"), "—"),
-      targetKind: D(_(i, "targetKind", "target_kind"), "record"),
-      status: D(_(i, "status"), "—"),
+      id: $(_(i, "id"), "—"),
+      collectionFileId: $(_(i, "collectionFileId", "collection_file_id"), ""),
+      runId: $(_(i, "runId"), ""),
+      collectionId: $(_(i, "collectionId", "runId"), ""),
+      targetId: $(_(i, "targetId", "target_id"), "—"),
+      targetKind: $(_(i, "targetKind", "target_kind"), "record"),
+      status: $(_(i, "status"), "—"),
       attempts: Pe(_(i, "attempts")),
       records: Pe(_(i, "records")),
-      error: _(i, "error") == null ? null : D(_(i, "error")),
+      error: _(i, "error") == null ? null : $(_(i, "error")),
       diagnosis: Vp(_(i, "diagnosis"))
     };
   });
@@ -1568,20 +1568,20 @@ function om(e) {
   const n = Fe(_(t, "nodes")).slice(0, 64).map((a) => {
     const s = me(a);
     return {
-      nodeId: D(_(s, "nodeId", "node_id"), "—"),
-      status: D(_(s, "status"), "—"),
+      nodeId: $(_(s, "nodeId", "node_id"), "—"),
+      status: $(_(s, "status"), "—"),
       records: Pe(_(s, "records")),
       files: Pe(_(s, "files")),
-      error: _(s, "error") == null ? null : D(_(s, "error"), void 0),
-      samples: Fe(_(s, "samples")).slice(0, 3).map((i) => D(i))
+      error: _(s, "error") == null ? null : $(_(s, "error"), void 0),
+      samples: Fe(_(s, "samples")).slice(0, 3).map((i) => $(i))
     };
   });
   return {
-    status: D(_(t, "status"), "—"),
-    error: _(t, "error") == null ? null : D(_(t, "error"), void 0),
-    executed: Fe(_(t, "executed")).map((a) => D(a)),
-    instanceId: _(t, "instanceId") == null ? null : D(_(t, "instanceId"), void 0),
-    definitionId: _(t, "definitionId") == null ? null : D(_(t, "definitionId"), void 0),
+    status: $(_(t, "status"), "—"),
+    error: _(t, "error") == null ? null : $(_(t, "error"), void 0),
+    executed: Fe(_(t, "executed")).map((a) => $(a)),
+    instanceId: _(t, "instanceId") == null ? null : $(_(t, "instanceId"), void 0),
+    definitionId: _(t, "definitionId") == null ? null : $(_(t, "definitionId"), void 0),
     nodes: n
   };
 }
@@ -3031,8 +3031,8 @@ var si, bd;
 function cg() {
   if (bd) return si;
   bd = 1;
-  var e = jt(), r = Il(), t = Bt(), n = Hm(), a = Ym(), s = Xp(), i = Zp(), o = Jm(), l = Xm(), c = ag(), u = Zm(), f = Jr(), p = ny(), v = oy(), m = ug(), g = Me(), b = Yr(), k = uy(), x = ur(), F = dy(), j = Dr(), q = Br(), y = 1, S = 2, O = 4, W = "[object Arguments]", K = "[object Array]", z = "[object Boolean]", re = "[object Date]", Z = "[object Error]", ve = "[object Function]", N = "[object GeneratorFunction]", X = "[object Map]", ue = "[object Number]", Y = "[object Object]", ce = "[object RegExp]", P = "[object Set]", E = "[object String]", V = "[object Symbol]", Ee = "[object WeakMap]", de = "[object ArrayBuffer]", $ = "[object DataView]", ye = "[object Float32Array]", he = "[object Float64Array]", Ne = "[object Int8Array]", J = "[object Int16Array]", Le = "[object Int32Array]", tr = "[object Uint8Array]", yr = "[object Uint8ClampedArray]", xr = "[object Uint16Array]", He = "[object Uint32Array]", Ie = {};
-  Ie[W] = Ie[K] = Ie[de] = Ie[$] = Ie[z] = Ie[re] = Ie[ye] = Ie[he] = Ie[Ne] = Ie[J] = Ie[Le] = Ie[X] = Ie[ue] = Ie[Y] = Ie[ce] = Ie[P] = Ie[E] = Ie[V] = Ie[tr] = Ie[yr] = Ie[xr] = Ie[He] = !0, Ie[Z] = Ie[ve] = Ie[Ee] = !1;
+  var e = jt(), r = Il(), t = Bt(), n = Hm(), a = Ym(), s = Xp(), i = Zp(), o = Jm(), l = Xm(), c = ag(), u = Zm(), f = Jr(), p = ny(), v = oy(), m = ug(), g = Me(), b = Yr(), k = uy(), x = ur(), F = dy(), j = Dr(), q = Br(), y = 1, S = 2, O = 4, W = "[object Arguments]", K = "[object Array]", z = "[object Boolean]", re = "[object Date]", Z = "[object Error]", ve = "[object Function]", N = "[object GeneratorFunction]", X = "[object Map]", ue = "[object Number]", Y = "[object Object]", ce = "[object RegExp]", P = "[object Set]", E = "[object String]", V = "[object Symbol]", Ee = "[object WeakMap]", de = "[object ArrayBuffer]", D = "[object DataView]", ye = "[object Float32Array]", he = "[object Float64Array]", Ne = "[object Int8Array]", J = "[object Int16Array]", Le = "[object Int32Array]", tr = "[object Uint8Array]", yr = "[object Uint8ClampedArray]", xr = "[object Uint16Array]", He = "[object Uint32Array]", Ie = {};
+  Ie[W] = Ie[K] = Ie[de] = Ie[D] = Ie[z] = Ie[re] = Ie[ye] = Ie[he] = Ie[Ne] = Ie[J] = Ie[Le] = Ie[X] = Ie[ue] = Ie[Y] = Ie[ce] = Ie[P] = Ie[E] = Ie[V] = Ie[tr] = Ie[yr] = Ie[xr] = Ie[He] = !0, Ie[Z] = Ie[ve] = Ie[Ee] = !1;
   function nr(ge, Be, We, Te, ar, fe) {
     var ke, ir = Be & y, dr = Be & S, $r = Be & O;
     if (We && (ke = ar ? We(ge, Te, ar, fe) : We(ge)), ke !== void 0)
@@ -6851,7 +6851,7 @@ function il(e, r, t) {
 const { Header: dI, Content: fI } = Ev;
 function hI({ ctx: e }) {
   var Re, Je;
-  const [r, t] = xv.useMessage(), [n, a] = I([]), [s, i] = I([]), [o, l] = I([]), [c, u] = I([]), [f, p] = I(""), [v, m] = I(!1), [g, b] = I(1), [k, x] = I(!0), [F, j] = I([]), [q, y] = I(() => kt()), [S, O] = I([]), W = S[0] ?? null, [K, z] = I(null), [re, Z] = I([]), [ve, N] = I(!1), [X, ue] = I(!0), [Y, ce] = I(!1), [P, E] = I(!1), [V, Ee] = I(0), de = Ge([]), $ = Ge([]), ye = Ge(null), he = Ge([]), Ne = Ge(null), [J, Le] = I(null), [tr, yr] = I({}), [xr, He] = I(!1), [Ie, nr] = I(!1), ge = Ge(1), Be = Ge(e);
+  const [r, t] = xv.useMessage(), [n, a] = I([]), [s, i] = I([]), [o, l] = I([]), [c, u] = I([]), [f, p] = I(""), [v, m] = I(!1), [g, b] = I(1), [k, x] = I(!0), [F, j] = I([]), [q, y] = I(() => kt()), [S, O] = I([]), W = S[0] ?? null, [K, z] = I(null), [re, Z] = I([]), [ve, N] = I(!1), [X, ue] = I(!0), [Y, ce] = I(!1), [P, E] = I(!1), [V, Ee] = I(0), de = Ge([]), D = Ge([]), ye = Ge(null), he = Ge([]), Ne = Ge(null), [J, Le] = I(null), [tr, yr] = I({}), [xr, He] = I(!1), [Ie, nr] = I(!1), ge = Ge(1), Be = Ge(e);
   Be.current = e;
   const We = Ge(q.trigger);
   Ae(() => {
@@ -6912,7 +6912,7 @@ function hI({ ctx: e }) {
         const be = we;
         return String((be == null ? void 0 : be.workflowId) ?? "") === w;
       }), te = ie === void 0 ? { ...kt(w), name: w } : bu(ie), ne = Ep(te);
-      y(ne), de.current = [], $.current = [], Ee((we) => we + 1), b(Number(ne.layout.lookbackDays ?? 1) || 1);
+      y(ne), de.current = [], D.current = [], Ee((we) => we + 1), b(Number(ne.layout.lookbackDays ?? 1) || 1);
       const je = te.nodes.map((we) => /^n(\d+)$/.exec(we.id)).filter(Boolean).reduce((we, be) => Math.max(we, Number(be[1])), 0);
       ge.current = je + 1, O([]), z(null), Le(null), ce(!1), Z([]), E(!1);
     } catch (T) {
@@ -6961,12 +6961,12 @@ function hI({ ctx: e }) {
       "采集已启动"
     ) && await dr();
   }, [ke, q.workflowId, P, r, dr, f]), ae = L((w) => {
-    w !== q && (de.current.length >= 50 && de.current.shift(), de.current.push(q), $.current = [], Ee((T) => T + 1), y(w), E(!0));
+    w !== q && (de.current.length >= 50 && de.current.shift(), de.current.push(q), D.current = [], Ee((T) => T + 1), y(w), E(!0));
   }, [q]), Ue = L(() => {
     const w = de.current.pop();
-    w && ($.current.push(q), y(w), E(!0), Ee((T) => T + 1));
+    w && (D.current.push(q), y(w), E(!0), Ee((T) => T + 1));
   }, [q]), gr = L(() => {
-    const w = $.current.pop();
+    const w = D.current.pop();
     w && (de.current.push(q), y(w), E(!0), Ee((T) => T + 1));
   }, [q]), br = L(() => {
     if (K) {
@@ -7152,7 +7152,7 @@ function hI({ ctx: e }) {
     if (w)
       try {
         const T = Ep(bu(JSON.parse(await w.text())));
-        We.current = T.trigger, y(T), de.current = [], $.current = [], Ee((H) => H + 1), b(Number(T.layout.lookbackDays ?? 1) || 1), fe([]), z(null), Z([]), E(!0), r.success("设计图已导入，请检查后保存");
+        We.current = T.trigger, y(T), de.current = [], D.current = [], Ee((H) => H + 1), b(Number(T.layout.lookbackDays ?? 1) || 1), fe([]), z(null), Z([]), E(!0), r.success("设计图已导入，请检查后保存");
       } catch (T) {
         r.error(`图导入失败: ${T instanceof Error ? T.message : String(T)}`);
       }
@@ -7224,7 +7224,7 @@ function hI({ ctx: e }) {
           {
             size: "small",
             "data-testid": "designer-redo",
-            disabled: $.current.length === 0,
+            disabled: D.current.length === 0,
             onClick: gr,
             children: "重做"
           }
@@ -8844,7 +8844,7 @@ function ul({ label: e, hint: r, checked: t, onChange: n }) {
     ] })
   ] });
 }
-const TI = "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required,directoryPattern,datePattern,flat,metadataRules,table", kI = "daily-csv,示例：每日 CSV,*.csv,csv,,true,utf-8,reading=record_value,reading,,,false,filename|(?<value>\\d{8})|date|false,records", RI = (e) => new Promise((r, t) => {
+const TI = "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required,directoryPattern,datePattern,flat,metadataRules,table,businessGroup", kI = "daily-csv,示例：每日 CSV,*.csv,csv,,true,utf-8,reading=record_value,reading,,,false,filename|(?<value>\\d{8})|date|false,records,laser", RI = (e) => new Promise((r, t) => {
   const n = new FileReader();
   n.onload = () => r(String(n.result).split(",")[1] ?? ""), n.onerror = () => t(n.error), n.readAsDataURL(e);
 }), Rp = () => ({
@@ -8863,39 +8863,40 @@ const TI = "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,
   datePattern: "",
   flat: !1,
   targetTable: "records",
+  businessGroup: "",
   metadataRules: []
 });
 function PI({ block: e, ctx: r }) {
   const [t, n] = I([]), [a, s] = I(null), [i, o] = I({}), [l, c] = I(""), [u, f] = I([]), [p, v] = I(""), [m, g] = I("0"), [b, k] = I(""), [x, F] = I({}), [j, q] = I([]), [y, S] = I(""), [O, W] = I(null), [K, z] = I(() => new URLSearchParams(window.location.search).get("profileId") ?? ""), [re, Z] = I(null), [ve, N] = I(null), [X, ue] = I(!1), Y = L(async () => {
     try {
       n(xI(await r.hubQuery((e == null ? void 0 : e.query) ?? "industrial/file-profiles")));
-    } catch ($) {
-      Z($ instanceof Error ? $.message : String($));
+    } catch (D) {
+      Z(D instanceof Error ? D.message : String(D));
     }
   }, [e == null ? void 0 : e.query, r]);
   Ae(() => {
     Y();
   }, [Y]);
   const ce = L(() => {
-    const $ = `${TI}
+    const D = `${TI}
 ${kI}
-`, ye = URL.createObjectURL(new Blob(["\uFEFF", $], { type: "text/csv;charset=utf-8" })), he = document.createElement("a");
+`, ye = URL.createObjectURL(new Blob(["\uFEFF", D], { type: "text/csv;charset=utf-8" })), he = document.createElement("a");
     he.href = ye, he.download = "file-profile-template.csv", he.click(), URL.revokeObjectURL(ye);
-  }, []), P = L(async ($) => {
-    if ($) {
+  }, []), P = L(async (D) => {
+    if (D) {
       ue(!0), Z(null), N(null);
       try {
-        $.name.toLocaleLowerCase().endsWith(".xlsx") ? await r.hubCommand("industrial/import-file-profiles", { xlsx: await RI($) }) : await r.hubCommand("industrial/import-file-profiles", {
-          csv: (await $.text()).replace(/^\uFEFF/, "")
-        }), await Y(), N(`已导入 ${$.name}`);
+        D.name.toLocaleLowerCase().endsWith(".xlsx") ? await r.hubCommand("industrial/import-file-profiles", { xlsx: await RI(D) }) : await r.hubCommand("industrial/import-file-profiles", {
+          csv: (await D.text()).replace(/^\uFEFF/, "")
+        }), await Y(), N(`已导入 ${D.name}`);
       } catch (ye) {
         Z(ye instanceof Error ? ye.message : String(ye));
       } finally {
         ue(!1);
       }
     }
-  }, [r, Y]), E = L(($) => {
-    const ye = $ ? { ...$, targetTable: $.targetTable || "records" } : Rp();
+  }, [r, Y]), E = L((D) => {
+    const ye = D ? { ...D, targetTable: D.targetTable || "records", businessGroup: D.businessGroup || "" } : Rp();
     s(ye), W(null), o({ ...ye.mapping ?? {} }), c((ye.requiredFields ?? []).join(",")), f((ye.metadataRules ?? []).map((Ne) => ({ ...Ne })));
     const he = ye.readerOptions;
     v(((he == null ? void 0 : he.extensions) ?? []).join(",")), g(String((he == null ? void 0 : he.skipLines) ?? 0)), k((he == null ? void 0 : he.commentPrefix) ?? ""), F({ ...(he == null ? void 0 : he.columnMap) ?? {} }), q(((he == null ? void 0 : he.contentMetadataRules) ?? []).map((Ne) => ({ ...Ne }))), Z(null);
@@ -8911,6 +8912,7 @@ ${kI}
       mapping: { reading: "record_value" },
       requiredFields: ["reading"],
       targetTable: "records",
+      businessGroup: "laser",
       metadataRules: [
         { from: "filename", pattern: "(?<value>\\d{8})", key: "date", required: !1 }
       ]
@@ -8923,9 +8925,9 @@ ${kI}
       }
       Z(null);
       try {
-        const $ = {};
+        const D = {};
         for (const [J, Le] of Object.entries(i))
-          J.trim() && Le.trim() && ($[J.trim()] = Le.trim());
+          J.trim() && Le.trim() && (D[J.trim()] = Le.trim());
         const ye = u.map((J, Le) => ({
           from: (J.from ?? "").trim(),
           // Normalize Python-style named groups before validating and storing.
@@ -8959,12 +8961,13 @@ ${kI}
           name: a.name.trim(),
           fileNamePattern: a.fileNamePattern,
           table: a.targetTable || "records",
+          businessGroup: a.businessGroup,
           format: a.format,
           delimiter: a.delimiter,
           hasHeader: a.hasHeader,
           encoding: a.encoding,
           enabled: a.enabled,
-          mapping: $,
+          mapping: D,
           required: l.split(/[,;]/).map((J) => J.trim()).filter(Boolean),
           directoryPattern: a.directoryPattern,
           datePattern: a.datePattern,
@@ -8978,8 +8981,8 @@ ${kI}
             contentMetadataRules: Ne
           }
         }), s(null), await Y();
-      } catch ($) {
-        Z($ instanceof Error ? $.message : String($));
+      } catch (D) {
+        Z(D instanceof Error ? D.message : String(D));
       }
     }
   }, [
@@ -8998,12 +9001,12 @@ ${kI}
     if (a) {
       Z(null), W(null);
       try {
-        const $ = j.map((he) => ({
+        const D = j.map((he) => ({
           pattern: he.pattern.trim().replace(/\(\?P</g, "(?<"),
           key: he.key.trim(),
           required: he.required
         })).filter((he) => he.pattern && he.key);
-        $.forEach((he) => {
+        D.forEach((he) => {
           try {
             new RegExp(he.pattern);
           } catch (Ne) {
@@ -9020,10 +9023,10 @@ ${kI}
           skipLines: Math.max(0, Number.parseInt(m, 10) || 0),
           commentPrefix: b,
           columnMap: x,
-          contentMetadataRules: $
+          contentMetadataRules: D
         }), W(await r.hubQuery(`industrial/preview-result/${ye}`));
-      } catch ($) {
-        Z($ instanceof Error ? $.message : String($));
+      } catch (D) {
+        Z(D instanceof Error ? D.message : String(D));
       }
     }
   }, [x, b, j, r, a, y, m]);
@@ -9039,7 +9042,7 @@ ${kI}
             accept: ".csv,.xlsx",
             showUploadList: !1,
             "aria-label": "导入文件配置",
-            beforeUpload: ($) => (P($), !1),
+            beforeUpload: (D) => (P(D), !1),
             children: /* @__PURE__ */ d(A, { loading: X, children: "导入配置" })
           }
         ),
@@ -9069,14 +9072,14 @@ ${kI}
       ze,
       {
         rowKey: "id",
-        dataSource: K ? t.filter(($) => $.id === K) : t,
+        dataSource: K ? t.filter((D) => D.id === K) : t,
         pagination: !1,
         columns: [
           { title: "名称", dataIndex: "name" },
           { title: "文件匹配", dataIndex: "fileNamePattern" },
           { title: "格式", dataIndex: "format" },
           { title: "版本", dataIndex: "version" },
-          { title: "操作", key: "actions", render: ($, ye) => /* @__PURE__ */ d(A, { size: "small", onClick: () => E(ye), children: "编辑" }) }
+          { title: "操作", key: "actions", render: (D, ye) => /* @__PURE__ */ d(A, { size: "small", onClick: () => E(ye), children: "编辑" }) }
         ]
       }
     ),
@@ -9101,7 +9104,7 @@ ${kI}
                   "aria-label": "配置名称",
                   placeholder: "例如：一号线日报 CSV",
                   value: a.name,
-                  onChange: ($) => s({ ...a, name: $.target.value })
+                  onChange: (D) => s({ ...a, name: D.target.value })
                 }
               ) }),
               /* @__PURE__ */ d(Ke, { label: "文件格式", hint: "选择用哪个读取器解析文件", children: /* @__PURE__ */ d(
@@ -9111,7 +9114,7 @@ ${kI}
                   value: a.format,
                   showSearch: !0,
                   optionFilterProp: "label",
-                  onChange: ($) => s({ ...a, format: $ }),
+                  onChange: (D) => s({ ...a, format: D }),
                   options: [
                     { value: "csv", label: "CSV / 文本" },
                     { value: "excel", label: "Excel" },
@@ -9125,7 +9128,7 @@ ${kI}
                   "aria-label": "文件匹配规则",
                   placeholder: "*.csv",
                   value: a.fileNamePattern,
-                  onChange: ($) => s({ ...a, fileNamePattern: $.target.value })
+                  onChange: (D) => s({ ...a, fileNamePattern: D.target.value })
                 }
               ) }),
               /* @__PURE__ */ d(Ke, { label: "分隔符", hint: "CSV 使用；制表符可填 \\t", children: /* @__PURE__ */ d(
@@ -9134,7 +9137,7 @@ ${kI}
                   "aria-label": "分隔符",
                   placeholder: ",",
                   value: a.delimiter,
-                  onChange: ($) => s({ ...a, delimiter: $.target.value })
+                  onChange: (D) => s({ ...a, delimiter: D.target.value })
                 }
               ) }),
               /* @__PURE__ */ d(Ke, { label: "编码", hint: "一般保持 utf-8", children: /* @__PURE__ */ d(
@@ -9143,7 +9146,7 @@ ${kI}
                   "aria-label": "编码",
                   placeholder: "utf-8",
                   value: a.encoding,
-                  onChange: ($) => s({ ...a, encoding: $.target.value })
+                  onChange: (D) => s({ ...a, encoding: D.target.value })
                 }
               ) }),
               /* @__PURE__ */ d(Ke, { label: "目标表名", hint: "每种格式一张表，例如 laser_aaa、laser_sinsyuku", children: /* @__PURE__ */ d(
@@ -9152,7 +9155,16 @@ ${kI}
                   "aria-label": "目标表名",
                   placeholder: "records",
                   value: a.targetTable,
-                  onChange: ($) => s({ ...a, targetTable: $.target.value })
+                  onChange: (D) => s({ ...a, targetTable: D.target.value })
+                }
+              ) }),
+              /* @__PURE__ */ d(Ke, { label: "业务分组", hint: "写入文件登记表，用于区分不同业务，例如 laser", children: /* @__PURE__ */ d(
+                U,
+                {
+                  "aria-label": "业务分组",
+                  placeholder: "laser",
+                  value: a.businessGroup,
+                  onChange: (D) => s({ ...a, businessGroup: D.target.value })
                 }
               ) })
             ] }),
@@ -9163,7 +9175,7 @@ ${kI}
                   label: "首行为表头",
                   hint: "关闭后按 Column1、Column2 读取",
                   checked: a.hasHeader,
-                  onChange: ($) => s({ ...a, hasHeader: $ })
+                  onChange: (D) => s({ ...a, hasHeader: D })
                 }
               ),
               /* @__PURE__ */ d(
@@ -9172,7 +9184,7 @@ ${kI}
                   label: "单文件模式",
                   hint: "只处理匹配到的单个文件",
                   checked: a.flat,
-                  onChange: ($) => s({ ...a, flat: $ })
+                  onChange: (D) => s({ ...a, flat: D })
                 }
               ),
               /* @__PURE__ */ d(
@@ -9181,7 +9193,7 @@ ${kI}
                   label: "启用配置",
                   hint: "停用后绑定不会使用该格式",
                   checked: a.enabled,
-                  onChange: ($) => s({ ...a, enabled: $ })
+                  onChange: (D) => s({ ...a, enabled: D })
                 }
               )
             ] })
@@ -9195,7 +9207,7 @@ ${kI}
                   "aria-label": "日期目录模板",
                   placeholder: "YYYY-MM-DD",
                   value: a.directoryPattern,
-                  onChange: ($) => s({ ...a, directoryPattern: $.target.value })
+                  onChange: (D) => s({ ...a, directoryPattern: D.target.value })
                 }
               ) }),
               /* @__PURE__ */ d(Ke, { label: "日期文件模板", hint: "留空则按文件名中的日期解析", children: /* @__PURE__ */ d(
@@ -9204,7 +9216,7 @@ ${kI}
                   "aria-label": "日期文件模板",
                   placeholder: "yyyyMMdd-*.csv",
                   value: a.datePattern,
-                  onChange: ($) => s({ ...a, datePattern: $.target.value })
+                  onChange: (D) => s({ ...a, datePattern: D.target.value })
                 }
               ) }),
               /* @__PURE__ */ d(Ke, { label: "扩展名", hint: "额外识别的扩展名，逗号分隔；例如 .log,.txt", full: !0, children: /* @__PURE__ */ d(
@@ -9213,7 +9225,7 @@ ${kI}
                   "aria-label": "扩展名",
                   placeholder: ".log,.txt",
                   value: p,
-                  onChange: ($) => v($.target.value)
+                  onChange: (D) => v(D.target.value)
                 }
               ) })
             ] })
@@ -9237,7 +9249,7 @@ ${kI}
                     "aria-label": "必填字段",
                     placeholder: "reading,shift",
                     value: l,
-                    onChange: ($) => c($.target.value)
+                    onChange: (D) => c(D.target.value)
                   }
                 ) }),
                 /* @__PURE__ */ d(Ke, { label: "跳过行数", hint: "跳过文件头部的说明行", children: /* @__PURE__ */ d(
@@ -9246,7 +9258,7 @@ ${kI}
                     "aria-label": "跳过行数",
                     placeholder: "0",
                     value: m,
-                    onChange: ($) => g($.target.value)
+                    onChange: (D) => g(D.target.value)
                   }
                 ) }),
                 /* @__PURE__ */ d(Ke, { label: "注释前缀", hint: "以此前缀开头的行会被忽略", children: /* @__PURE__ */ d(
@@ -9255,7 +9267,7 @@ ${kI}
                     "aria-label": "注释前缀",
                     placeholder: "#",
                     value: b,
-                    onChange: ($) => k($.target.value)
+                    onChange: (D) => k(D.target.value)
                   }
                 ) })
               ] }),
@@ -9305,7 +9317,7 @@ ${kI}
                   rows: 3,
                   placeholder: "粘贴 CSV / log / txt 样本",
                   value: y,
-                  onChange: ($) => S($.target.value)
+                  onChange: (D) => S(D.target.value)
                 }
               ),
               /* @__PURE__ */ d(A, { size: "small", onClick: () => void de(), children: "试解析样本" }),
@@ -9329,8 +9341,8 @@ ${kI}
                     rowKey: "__index",
                     size: "small",
                     pagination: !1,
-                    dataSource: (O.records ?? []).map(($, ye) => ({ ...$, __index: ye })),
-                    columns: [...new Set((O.records ?? []).flatMap(($) => Object.keys($)))].filter(($) => $ !== "__index").map(($) => ({ title: $, dataIndex: $, key: $ }))
+                    dataSource: (O.records ?? []).map((D, ye) => ({ ...D, __index: ye })),
+                    columns: [...new Set((O.records ?? []).flatMap((D) => Object.keys(D)))].filter((D) => D !== "__index").map((D) => ({ title: D, dataIndex: D, key: D }))
                   }
                 )
               ] })
@@ -9356,7 +9368,7 @@ const rt = (e) => {
 ];
 function OI({ block: e, ctx: r }) {
   var Hl, Wl, Ql, Yl, Jl, Xl, Zl, eu, ru, tu, nu, au, iu, su, ou, lu, uu;
-  const [t, n] = I([]), [a, s] = I([]), [i, o] = I([]), [l, c] = I([]), [u, f] = I([]), [p, v] = I([]), [m, g] = I([]), [b, k] = I(), [x, F] = I(1), [j, q] = I("resource-{machine}"), [y, S] = I([]), [O, W] = I(""), [K, z] = I(""), [re, Z] = I(null), [ve, N] = I(""), [X, ue] = I(""), [Y, ce] = I(null), [P, E] = I("manual"), [V, Ee] = I(""), [de, $] = I(""), [ye, he] = I(""), [Ne, J] = I(""), [Le, tr] = I(""), [yr, xr] = I(""), [He, Ie] = I(null), [nr, ge] = I(null), [Be, We] = I(null), [Te, ar] = I(1), [fe, ke] = I(0), [ir, dr] = I(""), [$r, Fr] = I(0), [ee, ae] = I(null), [Ue, gr] = I(null), [br, Qe] = I(""), [Ye, bt] = I(""), [Tr, rn] = I(), [Mr, tn] = I(""), [Zr, nn] = I("machine maintenance"), [_t, le] = I(null), [Ze, qe] = I(!1), Kr = Ge(null), Re = L(async () => {
+  const [t, n] = I([]), [a, s] = I([]), [i, o] = I([]), [l, c] = I([]), [u, f] = I([]), [p, v] = I([]), [m, g] = I([]), [b, k] = I(), [x, F] = I(1), [j, q] = I("resource-{machine}"), [y, S] = I([]), [O, W] = I(""), [K, z] = I(""), [re, Z] = I(null), [ve, N] = I(""), [X, ue] = I(""), [Y, ce] = I(null), [P, E] = I("manual"), [V, Ee] = I(""), [de, D] = I(""), [ye, he] = I(""), [Ne, J] = I(""), [Le, tr] = I(""), [yr, xr] = I(""), [He, Ie] = I(null), [nr, ge] = I(null), [Be, We] = I(null), [Te, ar] = I(1), [fe, ke] = I(0), [ir, dr] = I(""), [$r, Fr] = I(0), [ee, ae] = I(null), [Ue, gr] = I(null), [br, Qe] = I(""), [Ye, bt] = I(""), [Tr, rn] = I(), [Mr, tn] = I(""), [Zr, nn] = I("machine maintenance"), [_t, le] = I(null), [Ze, qe] = I(!1), Kr = Ge(null), Re = L(async () => {
     try {
       const h = ir.trim() ? (e == null ? void 0 : e.query) ?? "industrial/bindings" : Bl((e == null ? void 0 : e.query) ?? "industrial/bindings", $r);
       n(rt(await r.hubQuery(h)));
@@ -10004,7 +10016,7 @@ function OI({ block: e, ctx: r }) {
               "aria-label": "绑定时区",
               placeholder: "时区（可选，如 Asia/Shanghai）",
               value: de,
-              onChange: (h) => $(h.target.value)
+              onChange: (h) => D(h.target.value)
             }
           ),
           /* @__PURE__ */ d(

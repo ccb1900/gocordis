@@ -3112,6 +3112,7 @@ public static class WorkflowBinding
         {
             // Go parity: each file format writes to its own table.
             config["table"] = profile.TargetTable;
+            config["businessGroup"] = profile.BusinessGroup;
         }
         return node with { Config = config };
     }

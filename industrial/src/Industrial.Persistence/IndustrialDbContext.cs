@@ -374,6 +374,7 @@ public static class IndustrialStore
                 MetadataJson TEXT NOT NULL DEFAULT '[]',
                 ReaderJson TEXT NOT NULL DEFAULT '{{}}',
                 TargetTable TEXT NOT NULL DEFAULT 'records',
+                BusinessGroup TEXT NOT NULL DEFAULT '',
                 CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL);
             """);
         Execute(context, """
@@ -436,6 +437,7 @@ public static class IndustrialStore
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN MetadataJson TEXT NOT NULL DEFAULT '[]';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN ReaderJson TEXT NOT NULL DEFAULT '{{}}';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN TargetTable TEXT NOT NULL DEFAULT 'records';");
+        Execute(context, "ALTER TABLE FileProfiles ADD COLUMN BusinessGroup TEXT NOT NULL DEFAULT '';");
         Execute(context, "CREATE INDEX IF NOT EXISTS IX_CollectionRuns_InstanceId ON CollectionRuns(InstanceId);");
         Execute(context, """
             CREATE TABLE IF NOT EXISTS CollectionRunDeliveries (

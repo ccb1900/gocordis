@@ -1770,7 +1770,8 @@ public sealed class IndustrialUiComponent : Component
                 Field("directoryPattern", string.Empty), Field("datePattern", string.Empty),
                 bool.TryParse(Field("flat", "false"), out var flat) && flat,
                 ParseMetadataRules(Field("metadataRules", string.Empty), where),
-                TargetTable: Field("table", "records")));
+                TargetTable: Field("table", "records"),
+                BusinessGroup: Field("businessGroup", string.Empty)));
         }
     }
 
@@ -2035,7 +2036,8 @@ public sealed class IndustrialUiComponent : Component
             ReaderOptions: ParseReaderOptions(body, existing?.ReaderOptions),
             TargetTable: Text(body, "table") is { Length: > 0 } table
                 ? SqlIdentifier.Validate(table.Trim())
-                : existing?.TargetTable ?? "records");
+                : existing?.TargetTable ?? "records",
+            BusinessGroup: Text(body, "businessGroup") ?? existing?.BusinessGroup ?? string.Empty);
         var rules = profile.MetadataRules ?? [];
         for (var index = 0; index < rules.Count; index++)
             ValidateMetadataPattern(rules[index].Pattern,

@@ -227,7 +227,8 @@ public sealed record FileProfileDefinition(
     string DirectoryPattern = "", string DatePattern = "", bool Flat = false,
     IReadOnlyList<MetadataRule>? MetadataRules = null,
     FileReaderOptions? ReaderOptions = null,
-    string TargetTable = "records");
+    string TargetTable = "records",
+    string BusinessGroup = "");
 
 /// <summary>Binds a machine + file profile + workflow template version to the
 /// concrete resources used at runtime. A binding never stores a copied workflow

@@ -70,6 +70,9 @@ public sealed class PostgreSqlRecordSink : IRecordSink
     {
         _connectionString = connectionString;
         _options = options ?? SinkWriteOptions.From(null);
+        if (!string.IsNullOrWhiteSpace(_options.FileTable))
+            throw new NotSupportedException(
+                "file_key mode is implemented for SQLite and SQL Server targets");
         _rawTable = SqlIdentifier.Validate(
             string.IsNullOrWhiteSpace(_options.Table) ? table ?? "records" : _options.Table);
         _table = $"\"{_rawTable}\"";
@@ -256,6 +259,9 @@ public sealed class MySqlRecordSink : IRecordSink
     {
         _connectionString = connectionString;
         _options = options ?? SinkWriteOptions.From(null);
+        if (!string.IsNullOrWhiteSpace(_options.FileTable))
+            throw new NotSupportedException(
+                "file_key mode is implemented for SQLite and SQL Server targets");
         _rawTable = SqlIdentifier.Validate(
             string.IsNullOrWhiteSpace(_options.Table) ? table ?? "records" : _options.Table);
         _table = $"`{_rawTable}`";

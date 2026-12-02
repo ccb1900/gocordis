@@ -86,13 +86,16 @@ public sealed class FileProfileRuntimeTests
             var collections = Assert.IsType<JsonArray>(api.Query("industrial/collections"));
             Assert.Contains(collections, row => row!["path"]!.GetValue<string>() == sourceFile);
             Assert.DoesNotContain(collections, row => row!["path"]!.GetValue<string>() == "ignored.txt");
+            var deliveries = Assert.IsType<JsonArray>(api.Query("industrial/deliveries"));
+            Assert.All(deliveries, row => Assert.True(
+                row!["status"]!.GetValue<string>() == "Succeeded", row.ToJsonString()));
 
             await using var connection = new SqliteConnection($"Data Source={targetDb}");
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT COUNT(*) FROM Records;";
+            command.CommandText = "SELECT COUNT(*) FROM records;";
             Assert.Equal(1L, Convert.ToInt64(await command.ExecuteScalarAsync()));
-            command.CommandText = "SELECT \"value\" FROM \"Records\" LIMIT 1;";
+            command.CommandText = "SELECT \"value\" FROM \"records\" LIMIT 1;";
             Assert.Equal("42", Convert.ToString(await command.ExecuteScalarAsync()));
         }
         finally
@@ -193,7 +196,7 @@ public sealed class FileProfileRuntimeTests
             await using var connection = new SqliteConnection($"Data Source={targetDb}");
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT \"reading\" FROM \"Records\" LIMIT 1;";
+            command.CommandText = "SELECT \"reading\" FROM \"records\" LIMIT 1;";
             Assert.Equal("42", Convert.ToString(await command.ExecuteScalarAsync()));
         }
         finally
@@ -251,7 +254,7 @@ public sealed class FileProfileRuntimeTests
                 ["encoding"] = "utf-8", ["mapping"] = new JsonObject { ["value"] = "temperature" },
                 ["required"] = new JsonArray("value"), ["enabled"] = true,
                 ["directoryPattern"] = "yyyyMM", ["datePattern"] = "aaa_yyyyMMdd.log",
-                ["table"] = "laser_aaa",
+                ["table"] = "laser_aaa", ["businessGroup"] = "laser",
             }));
             Assert.True(await api.ExecuteAsync("industrial/save-file-profile", new JsonObject
             {
@@ -261,7 +264,7 @@ public sealed class FileProfileRuntimeTests
                 ["mapping"] = new JsonObject { ["reading"] = "humidity" },
                 ["required"] = new JsonArray("reading"), ["enabled"] = true,
                 ["directoryPattern"] = "yyyyMM", ["datePattern"] = "sinsyu_yyyyMMdd.log",
-                ["table"] = "laser_sinsyu",
+                ["table"] = "laser_sinsyu", ["businessGroup"] = "laser",
             }));
 
             var definition = new WorkflowDefinition(
@@ -354,31 +357,48 @@ public sealed class FileProfileRuntimeTests
                 while (await reader.ReadAsync()) readings.Add(reader.GetString(0));
             Assert.Equal(new[] { "42", "44" }, readings);
 
-            // Go skeleton: four identity columns plus the mapped field only.
+            // Go file_key skeleton: (file_key, row_number) plus mapped field.
             await using var columns = connection.CreateCommand();
             columns.CommandText = "PRAGMA table_info(\"laser_aaa\");";
             var names = new List<string>();
             await using (var reader = await columns.ExecuteReaderAsync())
                 while (await reader.ReadAsync()) names.Add(reader.GetString(1));
-            Assert.Equal(new[] { "source_id", "collection_date", "file_id", "row_number", "value" },
-                names);
+            Assert.Equal(new[] { "file_key", "row_number", "value" }, names);
             Assert.DoesNotContain("PayloadJson", names);
             Assert.DoesNotContain("reading", names);
 
+            await using var dataIndexes = connection.CreateCommand();
+            dataIndexes.CommandText = "PRAGMA index_list(\"laser_aaa\");";
+            var dataIndexNames = new List<string>();
+            await using (var reader = await dataIndexes.ExecuteReaderAsync())
+                while (await reader.ReadAsync()) dataIndexNames.Add(reader.GetString(1));
+            Assert.Contains("IX_laser_aaa_fk", dataIndexNames);
+
             await using var files = connection.CreateCommand();
-            files.CommandText = "SELECT records, header, name, path FROM \"laser_files\" "
-                                + "ORDER BY name, path;";
-            var fileRows = new List<(long Records, string Header, string Name, string Path)>();
+            files.CommandText = "SELECT file_key, records, header, name, path, business_group "
+                                + "FROM \"laser_files\" ORDER BY name, path;";
+            var fileRows = new List<(long Key, long Records, string Header, string Name, string Path, string Group)>();
             await using (var reader = await files.ExecuteReaderAsync())
                 while (await reader.ReadAsync())
-                    fileRows.Add((reader.GetInt64(0), reader.GetString(1),
-                        reader.GetString(2), reader.GetString(3)));
+                    fileRows.Add((reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
+                        reader.GetString(3), reader.GetString(4), reader.GetString(5)));
             Assert.Equal(4, fileRows.Count);
+            Assert.Equal(4, fileRows.Select(row => row.Key).Distinct().Count());
             Assert.All(fileRows, row => Assert.Equal(1, row.Records));
+            Assert.All(fileRows, row => Assert.Equal("laser", row.Group));
             Assert.Contains(fileRows, row => row.Name == $"aaa_{stamp}.log"
                 && row.Header == "record_id,temperature");
             Assert.Contains(fileRows, row => row.Name == $"sinsyu_{stamp}.log"
                 && row.Header == "record_id,humidity");
+
+            await using var fileIndexes = connection.CreateCommand();
+            fileIndexes.CommandText = "PRAGMA index_list(\"laser_files\");";
+            var fileIndexNames = new List<string>();
+            await using (var reader = await fileIndexes.ExecuteReaderAsync())
+                while (await reader.ReadAsync()) fileIndexNames.Add(reader.GetString(1));
+            Assert.Contains("laser_files_file_key_uq", fileIndexNames);
+            Assert.Contains("IX_laser_files_date", fileIndexNames);
+            Assert.Contains("IX_laser_files_source", fileIndexNames);
         }
         finally
         {

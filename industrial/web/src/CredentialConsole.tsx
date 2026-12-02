@@ -5,6 +5,8 @@ import { Alert, Button, Input, Modal, Select, Space, Table, Typography } from ".
 import { useCallback, useEffect, useState } from "react";
 import { parseCredentials } from "./dto";
 import type { CredentialRow } from "./types";
+import { Field } from "./FormField";
+import { kindLabel } from "./credential-kinds";
 
 interface Context {
   hubQuery: <T = unknown>(name: string, params?: Record<string, string>) => Promise<T>;
@@ -113,7 +115,7 @@ export function CredentialConsole({ block, ctx }: { block?: { query?: string }; 
         columns={[
           { title: "ID", dataIndex: "id" },
           { title: "名称", dataIndex: "name" },
-          { title: "类型", dataIndex: "kind" },
+          { title: "类型", dataIndex: "kind", render: (value: string) => kindLabel(value) },
           { title: "版本", dataIndex: "version" },
           {
             title: "操作",
@@ -137,33 +139,49 @@ export function CredentialConsole({ block, ctx }: { block?: { query?: string }; 
         onOk={() => void save()}
       >
         <Space direction="vertical" style={{ width: "100%" }}>
-          <Input aria-label="凭证 ID" placeholder="凭证 ID" value={id} disabled={rotating}
-            onChange={(e: any) => setId(e.target.value)} />
+          <Field label="凭证 ID" required hint="保存后作为资源引用的键">
+            <Input aria-label="凭证 ID" placeholder="例如：laser-share" value={id} disabled={rotating}
+              onChange={(e: any) => setId(e.target.value)} />
+          </Field>
           {!rotating && (
-            <Input aria-label="凭证名称" placeholder="显示名称" value={name}
-              onChange={(e: any) => setName(e.target.value)} />
+            <Field label="凭证名称">
+              <Input aria-label="凭证名称" placeholder="显示名称" value={name}
+                onChange={(e: any) => setName(e.target.value)} />
+            </Field>
           )}
-          <Select aria-label="凭证类型" style={{ width: "100%" }} value={kind}
-            showSearch optionFilterProp="label"
-            onChange={(value: string) => setKind(value)}
-            options={kinds.map((item) => ({ value: item, label: item }))} />
+          <Field label="凭证类型">
+            <Select aria-label="凭证类型" style={{ width: "100%" }} value={kind}
+              showSearch optionFilterProp="label"
+              onChange={(value: string) => setKind(value)}
+              options={kinds.map((item) => ({ value: item, label: kindLabel(item) }))} />
+          </Field>
           {kind === "api-token" ? (
-            <Input.Password aria-label="令牌" placeholder="令牌" value={token}
-              onChange={(e: any) => setToken(e.target.value)} />
+            <Field label="令牌">
+              <Input.Password aria-label="令牌" placeholder="令牌" value={token}
+                onChange={(e: any) => setToken(e.target.value)} />
+            </Field>
           ) : (
             <>
-              <Input aria-label="用户名" placeholder="用户名" value={username}
-                onChange={(e: any) => setUsername(e.target.value)} />
-              <Input.Password aria-label="密码" placeholder="密码" value={password}
-                onChange={(e: any) => setPassword(e.target.value)} />
+              <Field label="用户名">
+                <Input aria-label="用户名" placeholder="用户名" value={username}
+                  onChange={(e: any) => setUsername(e.target.value)} />
+              </Field>
+              <Field label="密码">
+                <Input.Password aria-label="密码" placeholder="密码" value={password}
+                  onChange={(e: any) => setPassword(e.target.value)} />
+              </Field>
               {kind === "domain-account" && (
-                <Input aria-label="域" placeholder="域（可选）" value={domain}
-                  onChange={(e: any) => setDomain(e.target.value)} />
+                <Field label="域">
+                  <Input aria-label="域" placeholder="域（可选）" value={domain}
+                    onChange={(e: any) => setDomain(e.target.value)} />
+                </Field>
               )}
             </>
           )}
-          <Input.Password aria-label="凭证内容" placeholder="高级：直接提供凭证内容（优先）"
-            value={secret} onChange={(e: any) => setSecret(e.target.value)} />
+          <Field label="凭证内容" hint="高级：直接提供凭证内容，优先于上面的字段">
+            <Input.Password aria-label="凭证内容" placeholder="高级：直接提供凭证内容（优先）"
+              value={secret} onChange={(e: any) => setSecret(e.target.value)} />
+          </Field>
           {error && <Typography.Text type="danger">{error}</Typography.Text>}
         </Space>
       </Modal>

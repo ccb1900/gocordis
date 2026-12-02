@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { unwrapData } from "./dto";
 import { KeyValueEditor } from "./KeyValueEditor";
 import { RuleRowsEditor, type RuleRow } from "./RuleRowsEditor";
+import { Field } from "./FormField";
 
 interface Context {
   hubQuery: <T = unknown>(name: string, params?: Record<string, string>) => Promise<T>;
@@ -36,25 +37,6 @@ const rows = (raw: unknown): any[] => {
 const formGrid = {
   display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12,
 } as const;
-
-function Field({ label, hint, required, full, children }: {
-  label: string; hint?: string; required?: boolean; full?: boolean; children: any;
-}) {
-  return (
-    <div style={full ? { gridColumn: "1 / -1" } : undefined}>
-      <div style={{ marginBottom: 4 }}>
-        <Typography.Text strong>{label}</Typography.Text>
-        {required && <Typography.Text type="danger"> *</Typography.Text>}
-      </div>
-      {children}
-      {hint && (
-        <Typography.Text type="secondary" style={{ display: "block", fontSize: 12, marginTop: 2 }}>
-          {hint}
-        </Typography.Text>
-      )}
-    </div>
-  );
-}
 
 function SwitchField({ label, hint, checked, onChange }: {
   label: string; hint: string; checked: boolean; onChange: (next: boolean) => void;
@@ -282,7 +264,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
           <Button type="primary" onClick={() => open()}>新建文件配置</Button>
         </Space>
       </Space>
-      <Typography.Text type="secondary">
+      <Typography.Text type="secondary" style={{ display: "block" }}>
         支持 CSV / Excel 批量导入；模板含一行可保存的示例。也可以点“示例配置”直接查看推荐填法。
       </Typography.Text>
       {error && <Alert type="error" showIcon message={error} />}
@@ -303,6 +285,8 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
           { title: "名称", dataIndex: "name" },
           { title: "文件匹配", dataIndex: "fileNamePattern" },
           { title: "格式", dataIndex: "format" },
+          { title: "目标表", dataIndex: "targetTable" },
+          { title: "业务分组", dataIndex: "businessGroup" },
           { title: "版本", dataIndex: "version" },
           { title: "操作", key: "actions", render: (_: unknown, row: ProfileRow) =>
             <Button size="small" onClick={() => open(row)}>编辑</Button> },

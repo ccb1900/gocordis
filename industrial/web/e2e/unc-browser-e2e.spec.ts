@@ -29,8 +29,8 @@ test("blank environment: UI creates UNC machine, credential and resource, reads 
   await page.getByLabel("凭证 ID").fill("unc-credential");
   await page.getByLabel("凭证名称").fill("UNC credential");
   await choose(page, "凭证类型", "domain-account");
-  await page.getByLabel("用户名").fill(userA);
-  await page.getByLabel("密码").fill(passwordA);
+  await page.getByLabel("用户名", { exact: true }).fill(userA);
+  await page.getByLabel("密码", { exact: true }).fill(passwordA);
   const credentialSaved = page.waitForResponse(response =>
     response.request().method() === "POST" &&
     response.url().includes("/api/command/industrial/save-credential"));
@@ -98,8 +98,8 @@ test("blank environment: UI creates UNC machine, credential and resource, reads 
   await page.goto("/industrial/credentials");
   const credentialRow = page.getByRole("row").filter({ hasText: "unc-credential" });
   await credentialRow.getByRole("button", { name: /轮\s*换/ }).click();
-  await page.getByLabel("用户名").fill(userB);
-  await page.getByLabel("密码").fill(wrongPassword);
+  await page.getByLabel("用户名", { exact: true }).fill(userB);
+  await page.getByLabel("密码", { exact: true }).fill(wrongPassword);
   await page.getByRole("dialog").getByRole("button", { name: /轮\s*换/ }).click();
   await expect.poll(async () => {
     const rows = (await (await page.request.get("/api/query/industrial/credentials")).json()).data;
@@ -122,8 +122,8 @@ test("blank environment: UI creates UNC machine, credential and resource, reads 
   // Correct secret for the same rotated identity: the next connection succeeds.
   await page.goto("/industrial/credentials");
   await credentialRow.getByRole("button", { name: /轮\s*换/ }).click();
-  await page.getByLabel("用户名").fill(userB);
-  await page.getByLabel("密码").fill(passwordB);
+  await page.getByLabel("用户名", { exact: true }).fill(userB);
+  await page.getByLabel("密码", { exact: true }).fill(passwordB);
   await page.getByRole("dialog").getByRole("button", { name: /轮\s*换/ }).click();
   await expect.poll(async () => {
     const rows = (await (await page.request.get("/api/query/industrial/credentials")).json()).data;

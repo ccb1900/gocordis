@@ -374,9 +374,9 @@ test("a user manages machines end to end and credentials by type", async ({ page
   await page.getByRole("button", { name: "新建凭证" }).click();
   await page.getByLabel("凭证 ID").fill("machine-credential");
   await page.getByLabel("凭证名称").fill("Machine credential");
-  await chooseAntd(page, "凭证类型", "username-password");
-  await page.getByLabel("用户名").fill("operator");
-  await page.getByLabel("密码").fill("structured-secret");
+  await chooseAntd(page, "凭证类型", "用户名密码");
+  await page.getByLabel("用户名", { exact: true }).fill("operator");
+  await page.getByLabel("密码", { exact: true }).fill("structured-secret");
   await page.getByRole("button", { name: "保存凭证" }).click();
   await expect(page.getByText("machine-credential", { exact: true })).toBeVisible();
   await expect(page.getByText("structured-secret")).toHaveCount(0);
@@ -385,7 +385,7 @@ test("a user manages machines end to end and credentials by type", async ({ page
   await page.getByRole("button", { name: "新增设备" }).click();
   await page.getByLabel("设备名称").fill("managed-line");
   await page.getByLabel("设备地址").fill("10.1.2.3");
-  await chooseAntd(page, "设备凭证", "Machine credential (username-password)");
+  await chooseAntd(page, "设备凭证", "Machine credential (用户名密码)");
   await page.getByRole("button", { name: "保存设备" }).click();
   await expect(page.getByText("managed-line", { exact: true }).first()).toBeVisible();
 
@@ -404,8 +404,8 @@ test("a user manages machines end to end and credentials by type", async ({ page
   await page.goto("/industrial/credentials");
   const credentialRow = page.getByRole("row").filter({ hasText: "machine-credential" });
   await credentialRow.getByRole("button", { name: /轮\s*换/ }).click();
-  await page.getByLabel("用户名").fill("operator2");
-  await page.getByLabel("密码").fill("rotated-secret");
+  await page.getByLabel("用户名", { exact: true }).fill("operator2");
+  await page.getByLabel("密码", { exact: true }).fill("rotated-secret");
   await page.getByRole("dialog").getByRole("button", { name: /轮\s*换/ }).click();
   await expect.poll(async () => {
     const rows = (await (await page.request.get("/api/query/industrial/credentials")).json()).data;

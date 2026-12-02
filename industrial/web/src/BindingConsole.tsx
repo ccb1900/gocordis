@@ -69,7 +69,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [groupFilter, setGroupFilter] = useState("");
   const [maintenanceBinding, setMaintenanceBinding] = useState<string | undefined>();
   const [maintenanceDate, setMaintenanceDate] = useState("");
-  const [maintenanceReason, setMaintenanceReason] = useState("machine maintenance");
+  const [maintenanceReason, setMaintenanceReason] = useState("设备维护");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const previewCache = useRef<{ signature: string; report: any } | null>(null);
@@ -486,10 +486,10 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           onChange={(ids: string[]) => setProfileIds(ids)}
           options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))} />
       </Space>
-      <Typography.Text type="secondary">
+      <Typography.Text type="secondary" style={{ display: "block" }}>
         日常配置请使用上方选择器；下方原始 ID 字段保留给批量粘贴与兼容导入。
       </Typography.Text>
-      <Typography.Text type="secondary">
+      <Typography.Text type="secondary" style={{ display: "block" }}>
         影响范围：工作流 {workflowId || "未选择"} 当前被 {bindings.filter((row) => row.workflowId === workflowId).length} 条绑定引用；
         文件格式 {profileIds.length ? profileIds.join(", ") : "未选择"} 当前被 {bindings.filter((row) => profileIds.includes(row.fileProfileId)).length} 条绑定使用。
       </Typography.Text>
@@ -508,7 +508,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           onClick={() => void changeDateState("industrial/reopen-date")}>重开日期</Button>
       </Space>
       <Typography.Title level={5} style={{ margin: 0 }}>2. 设备 × 格式关系（显式组合）</Typography.Title>
-      <Typography.Text type="secondary">
+      <Typography.Text type="secondary" style={{ display: "block" }}>
         勾选表示“该设备使用该格式”并生成一条绑定；取消勾选等同于例外规则。关系会同步到下方例外字段，复用现有批量创建逻辑。
       </Typography.Text>
       <Space wrap>

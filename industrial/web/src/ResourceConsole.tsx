@@ -5,6 +5,7 @@ import { Alert, Button, Input, Modal, Select, Space, Switch, Table, Typography }
 import { useCallback, useEffect, useState } from "react";
 import { parseCredentials, parseResourceTests, parseResources } from "./dto";
 import type { CredentialRow, ResourceRow, ResourceTestRow } from "./types";
+import { Field } from "./FormField";
 
 interface Context {
   hubQuery: <T = unknown>(name: string, params?: Record<string, string>) => Promise<T>;
@@ -267,11 +268,15 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
         onOk={() => void save()}
       >
         <Space direction="vertical" style={{ width: "100%" }}>
-          <Input aria-label="资源 ID" placeholder="资源 ID（唯一）" value={draft.id}
-            onChange={(e: any) => setDraft({ ...draft, id: e.target.value })} />
-          <Input aria-label="资源名称" placeholder="显示名称" value={draft.name}
-            onChange={(e: any) => setDraft({ ...draft, name: e.target.value })} />
-          <Typography.Text>资源类型</Typography.Text>
+          <Field label="资源 ID" required hint="保存后作为工作流和绑定的引用键">
+            <Input aria-label="资源 ID" placeholder="例如：laser-source" value={draft.id}
+              onChange={(e: any) => setDraft({ ...draft, id: e.target.value })} />
+          </Field>
+          <Field label="资源名称">
+            <Input aria-label="资源名称" placeholder="例如：一号机台日志目录" value={draft.name}
+              onChange={(e: any) => setDraft({ ...draft, name: e.target.value })} />
+          </Field>
+          <Typography.Text strong>资源类型</Typography.Text>
           <Space wrap>
             {TYPES.map((type) => (
               <Button key={type.value} size="small"
@@ -288,19 +293,30 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
             ))}
           </Space>
           {(draft.type === "filesystem.local" || draft.type === "filesystem.unc") && (
-            <Input aria-label="目录路径" placeholder={draft.type === "filesystem.unc" ? "\\\\server\\share" : "/data/csv"}
-              value={draft.root} onChange={(e: any) => setDraft({ ...draft, root: e.target.value })} />
+            <Field label="目录路径" hint={draft.type === "filesystem.unc"
+              ? "填共享根目录，例如 \\\\192.168.2.1\\logs" : "填来源根目录，例如 /data/csv"}>
+              <Input aria-label="目录路径"
+                placeholder={draft.type === "filesystem.unc" ? "\\\\server\\share" : "/data/csv"}
+                value={draft.root} onChange={(e: any) => setDraft({ ...draft, root: e.target.value })} />
+            </Field>
           )}
           {draft.type === "ftp" && (
             <Space direction="vertical" style={{ width: "100%" }}>
-              <Input aria-label="FTP 主机" placeholder="FTP 服务器地址" value={draft.host}
-                onChange={(e: any) => setDraft({ ...draft, host: e.target.value })} />
+              <Field label="FTP 主机">
+                <Input aria-label="FTP 主机" placeholder="FTP 服务器地址" value={draft.host}
+                  onChange={(e: any) => setDraft({ ...draft, host: e.target.value })} />
+              </Field>
               <Space>
-                <Input aria-label="FTP 端口" placeholder="默认 21（隐式 FTPS 默认 990）" value={draft.port}
-                  onChange={(e: any) => setDraft({ ...draft, port: e.target.value })} />
-                <Input aria-label="FTP 目录" placeholder="远端目录，例如 /incoming" value={draft.root}
-                  onChange={(e: any) => setDraft({ ...draft, root: e.target.value })} />
+                <Field label="端口">
+                  <Input aria-label="FTP 端口" placeholder="默认 21（隐式 FTPS 默认 990）" value={draft.port}
+                    onChange={(e: any) => setDraft({ ...draft, port: e.target.value })} />
+                </Field>
+                <Field label="远端目录">
+                  <Input aria-label="FTP 目录" placeholder="例如 /incoming" value={draft.root}
+                    onChange={(e: any) => setDraft({ ...draft, root: e.target.value })} />
+                </Field>
               </Space>
+              <Field label="加密方式">
               <Select aria-label="FTP 加密方式" placeholder="加密方式"
                 showSearch optionFilterProp="label"
                 value={draft.config.encryption ?? "explicit"}
@@ -316,50 +332,77 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
                   { value: "implicit", label: "隐式 FTPS" },
                   { value: "none", label: "明文 FTP（不安全）" },
                 ]} />
-              <Switch aria-label="允许无效证书" checked={draft.config.allowInvalidCertificate === "true"}
-                onChange={(next: boolean) => setDraft({ ...draft,
-                  config: { ...draft.config, allowInvalidCertificate: next ? "true" : "false" } })} />
-              <Typography.Text type="secondary">允许无效证书仅用于受控测试环境。</Typography.Text>
+              </Field>
+              <Space>
+                <Switch aria-label="允许无效证书" checked={draft.config.allowInvalidCertificate === "true"}
+                  onChange={(next: boolean) => setDraft({ ...draft,
+                    config: { ...draft.config, allowInvalidCertificate: next ? "true" : "false" } })} />
+                <Typography.Text>允许无效证书（仅受控测试环境）</Typography.Text>
+              </Space>
             </Space>
           )}
           {(draft.type === "sqlserver" || draft.type === "postgresql" || draft.type === "mysql") && (
-            <Space>
-              <Input aria-label="主机或服务器" placeholder="主机 / 服务器" value={draft.host}
-                onChange={(e: any) => setDraft({ ...draft, host: e.target.value })} />
-              <Input aria-label="数据库" placeholder="数据库" value={draft.database}
-                onChange={(e: any) => setDraft({ ...draft, database: e.target.value })} />
-              <Input aria-label="端口" placeholder={draft.type === "mysql" ? "默认 3306" : "默认 5432"}
-                value={draft.port} onChange={(e: any) => setDraft({ ...draft, port: e.target.value })} />
-              <Input aria-label="数据表" placeholder="records" value={draft.table}
-                onChange={(e: any) => setDraft({ ...draft, table: e.target.value })} />
-              <Input aria-label="文件登记表" placeholder="laser_files（可选）" value={draft.fileTable}
-                onChange={(e: any) => setDraft({ ...draft, fileTable: e.target.value })} />
+            <Space direction="vertical" style={{ width: "100%" }}>
+              <Field label="主机 / 服务器">
+                <Input aria-label="主机或服务器" placeholder="主机 / 服务器" value={draft.host}
+                  onChange={(e: any) => setDraft({ ...draft, host: e.target.value })} />
+              </Field>
+              <Space>
+                <Field label="数据库">
+                  <Input aria-label="数据库" placeholder="数据库" value={draft.database}
+                    onChange={(e: any) => setDraft({ ...draft, database: e.target.value })} />
+                </Field>
+                <Field label="端口">
+                  <Input aria-label="端口" placeholder={draft.type === "mysql" ? "默认 3306" : "默认 5432"}
+                    value={draft.port} onChange={(e: any) => setDraft({ ...draft, port: e.target.value })} />
+                </Field>
+              </Space>
+              <Space>
+                <Field label="数据表" hint="文件配置里的目标表名会覆盖">
+                  <Input aria-label="数据表" placeholder="records" value={draft.table}
+                    onChange={(e: any) => setDraft({ ...draft, table: e.target.value })} />
+                </Field>
+                <Field label="文件登记表" hint="配置后启用 file_key 关联">
+                  <Input aria-label="文件登记表" placeholder="laser_files（可选）" value={draft.fileTable}
+                    onChange={(e: any) => setDraft({ ...draft, fileTable: e.target.value })} />
+                </Field>
+              </Space>
             </Space>
           )}
           {draft.type === "sqlite" && (
-            <Space>
-              <Input aria-label="数据库文件" placeholder="数据库文件路径" value={draft.database}
-                onChange={(e: any) => setDraft({ ...draft, database: e.target.value })} />
-              <Input aria-label="数据表" placeholder="records" value={draft.table}
-                onChange={(e: any) => setDraft({ ...draft, table: e.target.value })} />
-              <Input aria-label="文件登记表" placeholder="laser_files（可选）" value={draft.fileTable}
-                onChange={(e: any) => setDraft({ ...draft, fileTable: e.target.value })} />
+            <Space direction="vertical" style={{ width: "100%" }}>
+              <Field label="数据库文件">
+                <Input aria-label="数据库文件" placeholder="数据库文件路径" value={draft.database}
+                  onChange={(e: any) => setDraft({ ...draft, database: e.target.value })} />
+              </Field>
+              <Space>
+                <Field label="数据表" hint="文件配置里的目标表名会覆盖">
+                  <Input aria-label="数据表" placeholder="records" value={draft.table}
+                    onChange={(e: any) => setDraft({ ...draft, table: e.target.value })} />
+                </Field>
+                <Field label="文件登记表" hint="配置后启用 file_key 关联">
+                  <Input aria-label="文件登记表" placeholder="laser_files（可选）" value={draft.fileTable}
+                    onChange={(e: any) => setDraft({ ...draft, fileTable: e.target.value })} />
+                </Field>
+              </Space>
             </Space>
           )}
-          <Select
-            aria-label="凭证"
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder="凭证（可选）"
-            value={draft.credentialId || undefined}
-            options={credentials.map((credential: CredentialRow) => ({ value: credential.id, label: credential.name }))}
-            onChange={(value: string | undefined) => setDraft({ ...draft, credentialId: value ?? "" })}
-          />
+          <Field label="凭证" hint="可选；数据库账号和密码保存在凭证库">
+            <Select
+              aria-label="凭证"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="凭证（可选）"
+              value={draft.credentialId || undefined}
+              options={credentials.map((credential: CredentialRow) => ({ value: credential.id, label: credential.name }))}
+              onChange={(value: string | undefined) => setDraft({ ...draft, credentialId: value ?? "" })}
+            />
+          </Field>
           <Space>
             <Switch aria-label="启用资源" checked={draft.enabled}
               onChange={(value: boolean) => setDraft({ ...draft, enabled: value })} />
-            <Typography.Text>启用</Typography.Text>
+            <Typography.Text>启用资源</Typography.Text>
           </Space>
         </Space>
       </Modal>

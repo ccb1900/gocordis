@@ -65,8 +65,7 @@ export function WorkflowList({ block, ctx }: { block?: { query?: string }; ctx: 
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      <Space style={{ width: "100%", justifyContent: "space-between" }}>
-        <Typography.Title level={4} style={{ margin: 0 }}>采集工作流</Typography.Title>
+      <Space style={{ width: "100%", justifyContent: "flex-end" }}>
         <Button type="primary" onClick={() => setOpen(true)}>新建工作流</Button>
       </Space>
       {error && <Typography.Text type="danger">{error}</Typography.Text>}

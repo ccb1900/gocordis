@@ -5,6 +5,8 @@
 import { Alert, Button, Input, Modal, Select, Space, Switch, Table, Typography } from "./facade-antd";
 import { useCallback, useEffect, useState } from "react";
 import { unwrapData } from "./dto";
+import { Field } from "./FormField";
+import { kindLabel } from "./credential-kinds";
 
 interface Context {
   hubQuery: <T = unknown>(name: string, params?: Record<string, string>) => Promise<T>;
@@ -193,18 +195,27 @@ export function MachineConsole({ block, ctx }: {
         okText="保存设备" cancelText="取消"
         onCancel={() => setEditing(null)} onOk={() => void save()}>
         <Space direction="vertical" style={{ width: "100%" }}>
-          <Input aria-label="设备名称" placeholder="设备名称" value={name}
-            onChange={(event: { target: { value: string } }) => setName(event.target.value)} />
-          <Input aria-label="设备分组" placeholder="分组，例如 A车间 / 生产线1" value={group}
-            onChange={(event: { target: { value: string } }) => setGroup(event.target.value)} />
-          <Input aria-label="设备地址" placeholder="台账地址 / IP" value={endpoint}
-            onChange={(event: { target: { value: string } }) => setEndpoint(event.target.value)} />
-          <Select aria-label="设备凭证" style={{ width: "100%" }} allowClear
-            placeholder="凭证（可选）" value={credentialId}
-            onChange={(value: string | undefined) => setCredentialId(value)}
-            options={credentials.map((credential) => ({
-              value: credential.id, label: `${credential.name} (${credential.kind})`,
-            }))} />
+          <Field label="设备名称" required>
+            <Input aria-label="设备名称" placeholder="例如：一号机台" value={name}
+              onChange={(event: { target: { value: string } }) => setName(event.target.value)} />
+          </Field>
+          <Field label="设备分组" hint="用于批量绑定和分组筛选">
+            <Input aria-label="设备分组" placeholder="例如 A车间 / 生产线1" value={group}
+              onChange={(event: { target: { value: string } }) => setGroup(event.target.value)} />
+          </Field>
+          <Field label="设备地址" hint="台账地址或 IP，实际连接由资源决定">
+            <Input aria-label="设备地址" placeholder="台账地址 / IP" value={endpoint}
+              onChange={(event: { target: { value: string } }) => setEndpoint(event.target.value)} />
+          </Field>
+          <Field label="设备凭证" hint="可选；用于该设备相关的来源资源">
+            <Select aria-label="设备凭证" style={{ width: "100%" }} allowClear
+              showSearch optionFilterProp="label"
+              placeholder="凭证（可选）" value={credentialId}
+              onChange={(value: string | undefined) => setCredentialId(value)}
+              options={credentials.map((credential) => ({
+                value: credential.id, label: `${credential.name} (${kindLabel(credential.kind)})`,
+              }))} />
+          </Field>
         </Space>
       </Modal>
     </Space>

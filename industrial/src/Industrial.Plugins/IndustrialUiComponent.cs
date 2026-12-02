@@ -450,8 +450,8 @@ public sealed class IndustrialUiComponent : Component
             ("industrial/dashboard-rows", () => new JsonArray(
                 (JsonNode?)new JsonObject { ["metric"] = "资源", ["value"] = resources.ListAsync().GetAwaiter().GetResult().Count },
                 (JsonNode?)new JsonObject { ["metric"] = "工作流", ["value"] = workflows.ListAsync().GetAwaiter().GetResult().Count },
-                (JsonNode?)new JsonObject { ["metric"] = "Nodes", ["value"] = nodes.ListAsync().GetAwaiter().GetResult().Count },
-                (JsonNode?)new JsonObject { ["metric"] = "Files", ["value"] = ledger.ListAllFilesAsync().GetAwaiter().GetResult().Count })),
+                (JsonNode?)new JsonObject { ["metric"] = "节点类型", ["value"] = nodes.ListAsync().GetAwaiter().GetResult().Count },
+                (JsonNode?)new JsonObject { ["metric"] = "文件", ["value"] = ledger.ListAllFilesAsync().GetAwaiter().GetResult().Count })),
             ("industrial/resources", () =>
             {
                 var credentialNames = credentials.ListAsync().GetAwaiter().GetResult()
@@ -2318,7 +2318,7 @@ public sealed class IndustrialUiComponent : Component
         var views = new JsonArray(new JsonObject
         {
             ["kind"] = "table",
-            ["title"] = title,
+            ["title"] = string.Empty,
             ["query"] = query,
             ["columns"] = new JsonArray(columns.Select(column =>
             {
@@ -2328,13 +2328,7 @@ public sealed class IndustrialUiComponent : Component
             }).ToArray()),
         });
         return new UiPageDefinition(
-            id, title, route, renderer, icon, $"工业采集页面：{title}", views,
-            Actions:
-            [
-                // A published workflow is run only through the Elsa command path.
-                new UiPageAction("运行工作流", "industrial/run-workflow"),
-                new UiPageAction("重试失败项", "industrial/retry-failed"),
-            ],
+            id, title, route, renderer, icon, string.Empty, views,
             Order: order, Group: group, Home: home);
     }
 }

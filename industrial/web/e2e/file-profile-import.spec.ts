@@ -3,6 +3,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { e2eRoot } from "./fixtures";
 
+test("plugin pages follow the console theme", async ({ page }) => {
+  await page.goto("/industrial/file-profiles");
+  await page.locator(".ant-table").first().waitFor();
+  const colors = await page.evaluate(() => {
+    const table = document.querySelector(".ant-table") as HTMLElement;
+    return {
+      table: getComputedStyle(table).backgroundColor,
+      text: getComputedStyle(table).color,
+      body: getComputedStyle(document.body).backgroundColor,
+    };
+  });
+  expect(colors.body).not.toBe("rgb(255, 255, 255)");
+  expect(colors.table).not.toBe("rgb(255, 255, 255)");
+  expect(colors.text).not.toContain("0, 0, 0");
+});
+
 test("file profile page downloads a CSV template", async ({ page }) => {
   await page.goto("/industrial/file-profiles");
   const downloadPromise = page.waitForEvent("download");
@@ -18,6 +34,7 @@ test("file profile and target resource expose Go table fields", async ({ page })
   await page.goto("/industrial/file-profiles");
   await page.getByRole("button", { name: "新建文件配置" }).click();
   await page.getByLabel("配置名称").fill("Go table profile");
+  await expect(page.getByText("目标表名", { exact: true })).toBeVisible();
   await page.getByLabel("目标表名").fill("t_collector_laser_aaa");
   await page.getByLabel("业务分组").fill("laser");
   await page.getByRole("button", { name: "保存配置" }).click();

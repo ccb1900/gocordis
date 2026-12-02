@@ -100,6 +100,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
     const params = new URLSearchParams(window.location.search);
     const incomingWorkflow = params.get("workflowId");
     if (incomingWorkflow) setWorkflowId(incomingWorkflow);
+    const incomingProfile = params.get("fileProfileId");
+    if (incomingProfile) setProfileIds([incomingProfile]);
     const machineId = params.get("machineId");
     if (machineId) setMachineIds((current) => current.includes(machineId) ? current : [...current, machineId]);
   }, []);

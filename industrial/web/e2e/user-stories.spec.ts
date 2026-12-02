@@ -346,6 +346,8 @@ test("a quick wizard creates and publishes a standard workflow", async ({ page }
   const target = resources.find((row: { type: string }) => row.type === "sqlite");
   expect(source && target).toBeTruthy();
   await page.getByLabel("任务名称").fill("Wizard flow");
+  await page.getByLabel("目标表名").fill("wizard_records");
+  await page.getByLabel("业务分组").fill("wizard");
   await chooseAntd(page, "数据来源", `${source.name} (${source.type})`);
   await chooseAntdMany(page, "目标资源 ID 列表", [`${target.name} (${target.type})`]);
   const savedRequest = page.waitForRequest(request =>
@@ -359,8 +361,12 @@ test("a quick wizard creates and publishes a standard workflow", async ({ page }
   expect(saved.nodes).toHaveLength(3);
   expect(saved.edges).toHaveLength(2);
   expect((await publishedResponse).ok()).toBe(true);
-  await expect(page).toHaveURL(/\/industrial\/bindings\?workflowId=quick-/);
+  await expect(page).toHaveURL(/\/industrial\/bindings\?workflowId=quick-.*fileProfileId=quick-profile-/);
   await expect(page.getByText(saved.workflowId, { exact: false }).first()).toBeVisible();
+  const profiles = (await (await page.request.get("/api/query/industrial/file-profiles")).json()).data;
+  const createdProfile = profiles.find((row: any) => row.name === "Wizard flow 文件配置");
+  expect(createdProfile.targetTable).toBe("wizard_records");
+  expect(createdProfile.businessGroup).toBe("wizard");
 });
 
 test("a user manages machines end to end and credentials by type", async ({ page }) => {

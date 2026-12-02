@@ -5,6 +5,7 @@ import { Alert, Button, Checkbox, Collapse, Input, InputNumber, Modal, Select, S
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { unwrapData } from "./dto";
 import { PageControls, pagedQuery } from "./PageControls";
+import { Field } from "./FormField";
 
 interface Context {
   hubQuery: <T = unknown>(name: string, params?: Record<string, string>) => Promise<T>;
@@ -796,49 +797,77 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         okText="保存绑定" cancelText="取消" onCancel={() => setEditingBinding(null)}
         onOk={() => void saveBinding()} width={720} confirmLoading={busy}>
         {editingBinding && <Space direction="vertical" style={{ width: "100%" }}>
-          <Input aria-label="绑定名称" value={editingBinding.name ?? ""}
-            onChange={(e: any) => setEditingBinding({ ...editingBinding, name: e.target.value })} />
-          <Select aria-label="编辑工作流" value={editingBinding.workflowId || undefined}
-            showSearch optionFilterProp="label"
-            onChange={(id: string) => setEditingBinding({ ...editingBinding, workflowId: id })}
-            options={workflows.map((row) => ({ value: row.workflowId, label: `${row.name} (v${row.version})` }))} />
-          <InputNumber aria-label="编辑工作流版本" min={1}
-            value={Number(editingBinding.workflowVersion) || 1}
-            onChange={(value: number | null) => setEditingBinding({ ...editingBinding,
-              workflowVersion: Number(value) || 1 })} />
-          <Select aria-label="编辑机台" value={editingBinding.machineId || undefined}
-            showSearch optionFilterProp="label"
-            options={machines.map((machine) => ({ value: machine.id, label: machine.name }))}
-            onChange={(id: string) => setEditingBinding({ ...editingBinding, machineId: id })} />
-          <Select aria-label="编辑文件格式" value={editingBinding.fileProfileId || undefined}
-            showSearch optionFilterProp="label"
-            options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
-            onChange={(id: string) => setEditingBinding({ ...editingBinding, fileProfileId: id })} />
-          <InputNumber aria-label="文件格式版本锁定" min={0}
-            value={Number(editingBinding.fileProfileVersion) || 0}
-            onChange={(value: number | null) => setEditingBinding({ ...editingBinding,
-              fileProfileVersion: Number(value) || 0 })} />
-          <Select aria-label="编辑来源资源" value={editingBinding.sourceResourceId || undefined}
-            showSearch optionFilterProp="label"
-            options={resourceOptions.map((resource: any) => ({ value: resource.id, label: resource.name }))}
-            onChange={(id: string) => setEditingBinding({ ...editingBinding, sourceResourceId: id })} />
-          <Select aria-label="编辑目标资源" mode="multiple" optionFilterProp="label"
-            value={editingBinding.targetResourceIds ?? []}
-            options={resourceOptions.map((resource: any) => ({ value: resource.id, label: resource.name }))}
-            onChange={(ids: string[]) => setEditingBinding({ ...editingBinding, targetResourceIds: ids })} />
-          <Select aria-label="编辑触发策略" value={editingBinding.trigger?.kind ?? "manual"}
-            showSearch optionFilterProp="label"
-            onChange={(kind: string) => setEditingBinding({ ...editingBinding,
-              trigger: { ...editingBinding.trigger, kind } })}
-            options={[
-              { value: "manual", label: "手动" }, { value: "schedule", label: "定时" },
-              { value: "event", label: "事件" }, { value: "file", label: "监听文件" },
-            ]} />
-          <Input aria-label="编辑 Cron" value={editingBinding.trigger?.cron ?? ""}
-            placeholder="定时策略的 cron" onChange={(e: any) => setEditingBinding({ ...editingBinding,
-              trigger: { ...editingBinding.trigger, cron: e.target.value || null } })} />
-          <Input aria-label="编辑运行参数" value={bindingParamsText}
-            placeholder="key=value;key2=value2" onChange={(e: any) => setBindingParamsText(e.target.value)} />
+          <Field label="绑定名称" required>
+            <Input aria-label="绑定名称" value={editingBinding.name ?? ""}
+              onChange={(e: any) => setEditingBinding({ ...editingBinding, name: e.target.value })} />
+          </Field>
+          <Space>
+            <Field label="工作流">
+              <Select aria-label="编辑工作流" value={editingBinding.workflowId || undefined}
+                showSearch optionFilterProp="label"
+                onChange={(id: string) => setEditingBinding({ ...editingBinding, workflowId: id })}
+                options={workflows.map((row) => ({ value: row.workflowId, label: `${row.name} (v${row.version})` }))} />
+            </Field>
+            <Field label="工作流版本">
+              <InputNumber aria-label="编辑工作流版本" min={1}
+                value={Number(editingBinding.workflowVersion) || 1}
+                onChange={(value: number | null) => setEditingBinding({ ...editingBinding,
+                  workflowVersion: Number(value) || 1 })} />
+            </Field>
+          </Space>
+          <Field label="机台">
+            <Select aria-label="编辑机台" value={editingBinding.machineId || undefined}
+              showSearch optionFilterProp="label"
+              options={machines.map((machine) => ({ value: machine.id, label: machine.name }))}
+              onChange={(id: string) => setEditingBinding({ ...editingBinding, machineId: id })} />
+          </Field>
+          <Space>
+            <Field label="文件配置">
+              <Select aria-label="编辑文件格式" value={editingBinding.fileProfileId || undefined}
+                showSearch optionFilterProp="label"
+                options={profiles.map((profile) => ({ value: profile.id, label: profile.name }))}
+                onChange={(id: string) => setEditingBinding({ ...editingBinding, fileProfileId: id })} />
+            </Field>
+            <Field label="格式版本锁定" hint="0 表示跟随当前版本">
+              <InputNumber aria-label="文件格式版本锁定" min={0}
+                value={Number(editingBinding.fileProfileVersion) || 0}
+                onChange={(value: number | null) => setEditingBinding({ ...editingBinding,
+                  fileProfileVersion: Number(value) || 0 })} />
+            </Field>
+          </Space>
+          <Field label="来源资源">
+            <Select aria-label="编辑来源资源" value={editingBinding.sourceResourceId || undefined}
+              showSearch optionFilterProp="label"
+              options={resourceOptions.map((resource: any) => ({ value: resource.id, label: resource.name }))}
+              onChange={(id: string) => setEditingBinding({ ...editingBinding, sourceResourceId: id })} />
+          </Field>
+          <Field label="目标资源" hint="同一批记录可以交付到多个目标">
+            <Select aria-label="编辑目标资源" mode="multiple" optionFilterProp="label"
+              value={editingBinding.targetResourceIds ?? []}
+              options={resourceOptions.map((resource: any) => ({ value: resource.id, label: resource.name }))}
+              onChange={(ids: string[]) => setEditingBinding({ ...editingBinding, targetResourceIds: ids })} />
+          </Field>
+          <Space>
+            <Field label="触发策略">
+              <Select aria-label="编辑触发策略" value={editingBinding.trigger?.kind ?? "manual"}
+                showSearch optionFilterProp="label"
+                onChange={(kind: string) => setEditingBinding({ ...editingBinding,
+                  trigger: { ...editingBinding.trigger, kind } })}
+                options={[
+                  { value: "manual", label: "手动" }, { value: "schedule", label: "定时" },
+                  { value: "event", label: "事件" }, { value: "file", label: "监听文件" },
+                ]} />
+            </Field>
+            <Field label="Cron">
+              <Input aria-label="编辑 Cron" value={editingBinding.trigger?.cron ?? ""}
+                placeholder="定时策略的 cron" onChange={(e: any) => setEditingBinding({ ...editingBinding,
+                  trigger: { ...editingBinding.trigger, cron: e.target.value || null } })} />
+            </Field>
+          </Space>
+          <Field label="运行参数" hint="key=value，多个用分号分隔">
+            <Input aria-label="编辑运行参数" value={bindingParamsText}
+              placeholder="key=value;key2=value2" onChange={(e: any) => setBindingParamsText(e.target.value)} />
+          </Field>
         </Space>}
       </Modal>
     </Space>

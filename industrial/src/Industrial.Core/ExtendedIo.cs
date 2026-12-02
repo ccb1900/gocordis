@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using ExcelDataReader;
@@ -148,7 +149,7 @@ public sealed class PostgreSqlRecordSink : IRecordSink
                 {
                     replacedFile = true;
                     delete.Parameters["@source"].Value = sourceId;
-                    delete.Parameters["@date"].Value = date;
+                    delete.Parameters["@date"].Value = DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
                     delete.Parameters["@file"].Value = fileId;
                     await delete.ExecuteNonQueryAsync(ct);
                 }
@@ -161,7 +162,7 @@ public sealed class PostgreSqlRecordSink : IRecordSink
                     commands[signature] = command;
                 }
                 command.Parameters["@source"].Value = sourceId;
-                command.Parameters["@date"].Value = date;
+                command.Parameters["@date"].Value = DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
                 command.Parameters["@file"].Value = fileId;
                 command.Parameters["@row"].Value = rowNumber;
                 for (var index = 0; index < business.Count; index++)
@@ -176,7 +177,7 @@ public sealed class PostgreSqlRecordSink : IRecordSink
                 verify.CommandText = $"SELECT COUNT(*) FROM {_table} WHERE source_id=@source "
                                      + "AND collection_date=@date AND file_id=@file;";
                 verify.Parameters.Add("@source", NpgsqlTypes.NpgsqlDbType.Text).Value = parts[0];
-                verify.Parameters.Add("@date", NpgsqlTypes.NpgsqlDbType.Date).Value = parts[1];
+                verify.Parameters.Add("@date", NpgsqlTypes.NpgsqlDbType.Date).Value = DateOnly.ParseExact(parts[1], "yyyy-MM-dd", CultureInfo.InvariantCulture);
                 verify.Parameters.Add("@file", NpgsqlTypes.NpgsqlDbType.Text).Value = parts[2];
                 var stored = Convert.ToInt64(await verify.ExecuteScalarAsync(ct));
                 if (stored < processed)

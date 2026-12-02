@@ -31,7 +31,7 @@ public sealed class MySqlSinkTests
         await using var connection = new MySqlConnection(connectionString);
         await connection.OpenAsync();
         await using var command = new MySqlCommand(
-            "SELECT count(*) FROM industrial_records WHERE record_id IN ('mysql-1','mysql-2')", connection);
+            "SELECT count(*) FROM records WHERE source_id='mysql-source'", connection);
         Assert.Equal(2, Convert.ToInt32(await command.ExecuteScalarAsync()));
     }
 

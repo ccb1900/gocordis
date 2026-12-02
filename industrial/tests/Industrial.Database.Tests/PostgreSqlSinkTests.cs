@@ -39,7 +39,7 @@ public sealed class PostgreSqlSinkTests
             await using var connection = new NpgsqlConnection(connectionString);
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT count(*) FROM industrial_records WHERE record_id IN ('pg-1','pg-2')";
+            command.CommandText = "SELECT count(*) FROM records WHERE source_id='pg-source'";
             var count = Convert.ToInt32(await command.ExecuteScalarAsync());
             Assert.Equal(2, count);
         }

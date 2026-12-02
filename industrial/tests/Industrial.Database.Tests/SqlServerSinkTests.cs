@@ -37,7 +37,7 @@ public sealed class SqlServerSinkTests
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT count(*) FROM IndustrialRecords WHERE record_id IN ('sqlserver-1','sqlserver-2')";
+        command.CommandText = "SELECT count(*) FROM IndustrialRecords WHERE source_id=N'sqlserver-source'";
         Assert.Equal(2, Convert.ToInt32(await command.ExecuteScalarAsync()));
     }
 

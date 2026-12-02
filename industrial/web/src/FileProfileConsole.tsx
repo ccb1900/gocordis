@@ -1,7 +1,7 @@
 // Reusable file format configuration. Normal users configure parsing, mapping
 // and validation through business fields; no workflow JSON is exposed.
 
-import { Alert, Button, Input, Modal, Select, Space, Switch, Table, Typography } from "./facade-antd";
+import { Alert, Button, Input, Modal, Select, Space, Switch, Table, Typography, Upload } from "./facade-antd";
 import { useCallback, useEffect, useState } from "react";
 import { unwrapData } from "./dto";
 import { KeyValueEditor } from "./KeyValueEditor";
@@ -68,6 +68,18 @@ function SwitchField({ label, hint, checked, onChange }: {
   );
 }
 
+const templateHeader = "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required,"
+  + "directoryPattern,datePattern,flat,metadataRules";
+const templateRow = "daily-csv,示例：每日 CSV,*.csv,csv,,true,utf-8,reading=record_value,reading,"
+  + ",,false,filename|(?<value>\\d{8})|date|false";
+
+const fileBase64 = (file: File) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(file);
+});
+
 const empty = (): ProfileRow => ({
   id: `profile-${typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID().replace(/-/g, "").slice(0, 10) : Date.now().toString(36)}`,
@@ -92,12 +104,42 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
   const [focusId, setFocusId] = useState(() =>
     new URLSearchParams(window.location.search).get("profileId") ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try { setItems(rows(await ctx.hubQuery(block?.query ?? "industrial/file-profiles")) as ProfileRow[]); }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }, [block?.query, ctx]);
   useEffect(() => { void load(); }, [load]);
+
+  const downloadTemplate = useCallback(() => {
+    const csv = `${templateHeader}\n${templateRow}\n`;
+    // The BOM keeps Chinese names readable when Excel opens the template.
+    const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "file-profile-template.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }, []);
+
+  const importProfiles = useCallback(async (file?: File) => {
+    if (!file) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      if (file.name.toLocaleLowerCase().endsWith(".xlsx"))
+        await ctx.hubCommand("industrial/import-file-profiles", { xlsx: await fileBase64(file) });
+      else
+        await ctx.hubCommand("industrial/import-file-profiles", {
+          csv: (await file.text()).replace(/^\uFEFF/, ""),
+        });
+      await load();
+      setNotice(`已导入 ${file.name}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally { setBusy(false); }
+  }, [ctx, load]);
 
   const open = useCallback((row?: ProfileRow) => {
     const value = row ? { ...row } : empty();
@@ -114,6 +156,23 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
     setContentRules((reader?.contentMetadataRules ?? []).map((rule) => ({ ...rule })));
     setError(null);
   }, []);
+
+  const openSample = useCallback(() => {
+    open({
+      ...empty(),
+      name: "示例：每日 CSV",
+      fileNamePattern: "*.csv",
+      format: "csv",
+      delimiter: ",",
+      hasHeader: true,
+      encoding: "utf-8",
+      mapping: { reading: "record_value" },
+      requiredFields: ["reading"],
+      metadataRules: [
+        { from: "filename", pattern: "(?<value>\\d{8})", key: "date", required: false },
+      ],
+    });
+  }, [open]);
 
   const save = useCallback(async () => {
     if (!draft) return;
@@ -201,11 +260,26 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      <Space style={{ width: "100%", justifyContent: "space-between" }}>
+      <Space style={{ width: "100%", justifyContent: "space-between" }} wrap>
         <Typography.Title level={4} style={{ margin: 0 }}>文件格式配置</Typography.Title>
-        <Button type="primary" onClick={() => open()}>新建文件配置</Button>
+        <Space wrap>
+          <Button onClick={openSample}>示例配置</Button>
+          <Button onClick={downloadTemplate}>下载 CSV 模板</Button>
+          <Upload accept=".csv,.xlsx" showUploadList={false} aria-label="导入文件配置"
+            beforeUpload={(file: any) => { void importProfiles(file); return false; }}>
+            <Button loading={busy}>导入配置</Button>
+          </Upload>
+          <Button type="primary" onClick={() => open()}>新建文件配置</Button>
+        </Space>
       </Space>
+      <Typography.Text type="secondary">
+        支持 CSV / Excel 批量导入；模板含一行可保存的示例。也可以点“示例配置”直接查看推荐填法。
+      </Typography.Text>
       {error && <Alert type="error" showIcon message={error} />}
+      {notice && (
+        <Alert type="success" showIcon closable message={notice}
+          onClose={() => setNotice(null)} />
+      )}
       {focusId && (
         <Space>
           <Typography.Text type="secondary">来自采集配置：定位格式 {focusId}</Typography.Text>

@@ -302,7 +302,7 @@ function Qv(e) {
     const M = y.current;
     if (!M || T.current) return;
     let Z = !1;
-    return import("./esm-CdOI4q-k.js").then(({ Graph: ue }) => {
+    return import("./esm-Bubyx_oP.js").then(({ Graph: ue }) => {
       if (Z || !y.current || T.current) return;
       const ge = Kv(z.current, M), j = new ue({
         ...ge,
@@ -9772,16 +9772,24 @@ ${WI}
                     onChange: (O) => Te(O.target.value)
                   }
                 ) }),
-                /* @__PURE__ */ u(Q, { label: "分隔符", hint: "按顺序尝试；逗号只对已映射键生效", full: !0, children: /* @__PURE__ */ u(
-                  he,
+                /* @__PURE__ */ u(
+                  Q,
                   {
-                    mode: "multiple",
-                    "aria-label": "前置键值段分隔符",
-                    value: Z,
-                    options: KI,
-                    onChange: (O) => ue(O)
+                    label: "分隔符",
+                    hint: "与 CSV 分隔符相同的字符会被忽略；逗号仅对已映射键生效",
+                    full: !0,
+                    children: /* @__PURE__ */ u(
+                      he,
+                      {
+                        mode: "multiple",
+                        "aria-label": "前置键值段分隔符",
+                        value: Z,
+                        options: KI,
+                        onChange: (O) => ue(O)
+                      }
+                    )
                   }
-                ) })
+                )
               ] }),
               /* @__PURE__ */ u(Q, { label: "键映射", hint: "左：文件中的键；右：记录字段名。未映射键默认保留", children: /* @__PURE__ */ u(
                 Mt,

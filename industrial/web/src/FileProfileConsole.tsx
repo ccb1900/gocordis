@@ -467,7 +467,8 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
                       value={preambleRequired}
                       onChange={(e: any) => setPreambleRequired(e.target.value)} />
                   </Field>
-                  <Field label="分隔符" hint="按顺序尝试；逗号只对已映射键生效" full>
+                  <Field label="分隔符"
+                    hint="与 CSV 分隔符相同的字符会被忽略；逗号仅对已映射键生效" full>
                     <Select mode="multiple" aria-label="前置键值段分隔符"
                       value={preambleSeparators} options={preambleSeparatorOptions}
                       onChange={(values: string[]) => setPreambleSeparators(values)} />

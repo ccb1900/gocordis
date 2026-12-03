@@ -11,10 +11,12 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "strict": true,
-    "baseUrl": ".",
-    "paths": {
-      "@gocordis/console-runtime": ["../console-runtime/src/index.ts"]
-    }
+    // console-runtime is consumed through the npm file: dependency symlink in
+    // node_modules. Keeping the symlink path is what lets imports inside its
+    // source resolve against THIS package's node_modules in a clean checkout;
+    // resolving the real ../console-runtime path would look for a sibling
+    // node_modules that npm ci does not create.
+    "preserveSymlinks": true
   },
   "include": ["src"]
 }

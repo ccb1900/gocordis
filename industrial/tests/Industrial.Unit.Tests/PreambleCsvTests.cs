@@ -154,18 +154,54 @@ public sealed class PreambleCsvTests
     }
 
     [Fact]
-    public async Task CommaSeparatorOnlyAcceptsAnExplicitlyMappedKey()
+    public async Task CommaPreambleStillWorksWhenCommaIsNotTheCsvDelimiter()
     {
         var config = Config(
             separators: [",", ":", "：", "=", "\t"],
             keyMap: new Dictionary<string, string> { ["工单号"] = "work_order" });
+        config["delimiter"] = ";";
 
         var (records, reader) = await ReadAsync(
-            "工单号,WO-011\n时间,温度\n08:00,1\n", config);
+            "工单号,WO-011\n时间;温度\n08:00;1\n", config);
 
         var record = Assert.Single(records);
         Assert.Equal("WO-011", record.Values["work_order"]);
         Assert.Equal(["时间", "温度"], reader.Columns);
+    }
+
+    [Fact]
+    public async Task MappedKeyDoesNotConsumeACommaDelimitedTableHeader()
+    {
+        // The header's first column is also a mapped preamble key. When comma
+        // is the CSV delimiter it must never act as a preamble separator.
+        var config = Config(
+            keyMap: new Dictionary<string, string> { ["工单号"] = "work_order" });
+
+        var (records, reader) = await ReadAsync(
+            "工单号,温度\n甲,23.5\n乙,23.6\n", config);
+
+        Assert.Equal(2, records.Count);
+        Assert.Equal(["工单号", "温度"], reader.Columns);
+        Assert.Equal("甲", records[0].Values["工单号"]);
+        Assert.Equal("23.5", records[0].Values["温度"]);
+        Assert.False(records[0].Values.ContainsKey("work_order"));
+    }
+
+    [Fact]
+    public async Task MappedKeyDoesNotConsumeAColonDelimitedTableHeader()
+    {
+        var config = Config(
+            keyMap: new Dictionary<string, string> { ["工单号"] = "work_order" });
+        config["delimiter"] = ":";
+
+        var (records, reader) = await ReadAsync(
+            "工单号:温度\n甲:23.5\n乙:23.6\n", config);
+
+        Assert.Equal(2, records.Count);
+        Assert.Equal(["工单号", "温度"], reader.Columns);
+        Assert.Equal("甲", records[0].Values["工单号"]);
+        Assert.Equal("23.5", records[0].Values["温度"]);
+        Assert.False(records[0].Values.ContainsKey("work_order"));
     }
 
     [Fact]

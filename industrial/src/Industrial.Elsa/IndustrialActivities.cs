@@ -29,6 +29,7 @@ public abstract class IndustrialNodeActivityBase : CodeActivity
             nameof(MappingActivity) => "mapping",
             nameof(ValidationActivity) => "validate",
             nameof(ArchiveSinkActivity) => "archive",
+            nameof(CustomNodeActivity) => "custom",
             _ => "sink",
         };
         return executor.ExecuteAsync(instanceId, nodeId, nodeType, nodeType, context.CancellationToken);
@@ -39,6 +40,14 @@ public sealed class ManualTriggerActivity : IndustrialNodeActivityBase
 {
     public ManualTriggerActivity() : this(null, null) { }
     public ManualTriggerActivity([CallerFilePath] string? source = null, [CallerLineNumber] int? line = null) : base(source, line) { }
+}
+/// <summary>Generic activity for plug-in node types. Execution is handler-first:
+/// the executor resolves the registered IIndustrialNodeHandler by node type; a
+/// node type with neither handler nor built-in path fails loudly at run time.</summary>
+public sealed class CustomNodeActivity : IndustrialNodeActivityBase
+{
+    public CustomNodeActivity() : this(null, null) { }
+    public CustomNodeActivity([CallerFilePath] string? source = null, [CallerLineNumber] int? line = null) : base(source, line) { }
 }
 public sealed class LocalFileSourceActivity : IndustrialNodeActivityBase
 {
@@ -131,7 +140,7 @@ public static class IndustrialNodeActivityFactory
         typeof(CsvReaderActivity), typeof(ExcelReaderActivity), typeof(MappingActivity),
         typeof(ValidationActivity), typeof(SqlServerSinkActivity), typeof(SqliteSinkActivity),
         typeof(ArchiveSinkActivity), typeof(PostgreSqlSinkActivity), typeof(MySqlSinkActivity),
-        typeof(OracleSinkActivity),
+        typeof(OracleSinkActivity), typeof(CustomNodeActivity),
     ];
 
     public static IReadOnlyList<Type> RegisteredActivityTypes => ActivityTypes;
@@ -148,7 +157,12 @@ public static class IndustrialNodeActivityFactory
         if (nodeType.Contains("source", StringComparison.OrdinalIgnoreCase)) return typeof(LocalFileSourceActivity);
         if (nodeType.Contains("reader", StringComparison.OrdinalIgnoreCase)) return typeof(CsvReaderActivity);
         if (nodeType.Contains("trigger", StringComparison.OrdinalIgnoreCase)) return typeof(ManualTriggerActivity);
-        throw new InvalidOperationException($"no Elsa Activity is contributed for node type '{nodeType}'");
+        // Plug-in node types carry no built-in category: publish them on the
+        // generic activity. Dispatch is handler-first, so the registered
+        // IIndustrialNodeHandler owns execution; a catalog node with no
+        // handler and no built-in path fails loudly at run time instead of
+        // silently doing nothing.
+        return typeof(CustomNodeActivity);
     }
 
     public static string ElsaActivityName(string nodeType) => Resolve(nodeType).Name;

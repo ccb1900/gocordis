@@ -506,8 +506,8 @@ public sealed class ElsaPocTests
         Assert.Equal("LocalFileSourceActivity",
             persistedActivities[0]!["elsaActivity"]!.GetValue<string>());
         Assert.Equal("CsvReaderActivity", persistedActivities[1]!["elsaActivity"]!.GetValue<string>());
-        Assert.Equal(13, IndustrialNodeActivityFactory.RegisteredActivityTypes.Count);
-        Assert.Equal(13, IndustrialNodeActivityFactory.RegisteredActivityTypes.Distinct().Count());
+        Assert.Equal(14, IndustrialNodeActivityFactory.RegisteredActivityTypes.Count);
+        Assert.Equal(14, IndustrialNodeActivityFactory.RegisteredActivityTypes.Distinct().Count());
         Assert.IsType<LocalFileSourceActivity>(IndustrialNodeActivityFactory.Create(
             "source", "industrial.filesystem.local", "industrial.filesystem.local", ""));
         Assert.IsType<ValidationActivity>(IndustrialNodeActivityFactory.Create(

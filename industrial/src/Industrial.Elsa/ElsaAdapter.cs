@@ -764,7 +764,8 @@ public sealed class IndustrialElsaComponent : Component
             planner, source, reader, stage, factories, defaultSink, archive,
             delivery.Id, delivery.TargetId, _nodeHandlers,
             definitionJson: effectiveJson, definitionHash: effectiveHash,
-            snapshotRoot: SnapshotRoot, leaseHeartbeat: _leaseHeartbeat);
+            snapshotRoot: SnapshotRoot, leaseHeartbeat: _leaseHeartbeat,
+            nodeTypes: await ResolveNodeTypesAsync(retryDefinition, ct));
         // Keep every source resource's credentialed session for the entire
         // replay, not only discovery.
         await using var sourceSessions = await SourceSessionScope.AcquireAsync(
@@ -1192,11 +1193,30 @@ public sealed class IndustrialElsaComponent : Component
         Action<IReadOnlyDictionary<DateOnly, int>>? onSourceDates = null,
         Action<IReadOnlySet<DateOnly>>? onSkippedDates = null,
         string? definitionJson = null, string? definitionHash = null,
-        string? snapshotRoot = null, TimeSpan? leaseHeartbeat = null) =>
+        string? snapshotRoot = null, TimeSpan? leaseHeartbeat = null,
+        IReadOnlyDictionary<string, NodeDescriptor>? nodeTypes = null) =>
         new(definition.WorkflowId, resourceId, definition, ledger, resources, vault,
             planner, source, reader, stage, factories, defaultSink, archive,
             retryDeliveryId, retryTargetId, handlers, onSourceDates, onSkippedDates,
-            definitionJson, definitionHash, snapshotRoot, leaseHeartbeat);
+            definitionJson, definitionHash, snapshotRoot, leaseHeartbeat, nodeTypes);
+
+    /// <summary>Node descriptors for this definition's node types, resolved
+    /// from the catalog so data-edge classification follows declared port
+    /// types everywhere (publish validation and runtime agree by
+    /// construction).</summary>
+    private async ValueTask<IReadOnlyDictionary<string, NodeDescriptor>> ResolveNodeTypesAsync(
+        WorkflowDefinition definition, CancellationToken ct)
+    {
+        var map = new Dictionary<string, NodeDescriptor>(StringComparer.Ordinal);
+        if (_nodeCatalog is null) return map;
+        foreach (var type in definition.Nodes
+                     .Select(node => node.Type).Distinct(StringComparer.Ordinal))
+        {
+            var descriptor = await _nodeCatalog.GetAsync(type, ct);
+            if (descriptor is not null) map[type] = descriptor;
+        }
+        return map;
+    }
 
     private async ValueTask RecoverAllAsync(
         IWorkflowRegistry workflows, ICollectionLedger ledger, IResourceRegistry resources,
@@ -1262,7 +1282,8 @@ public sealed class IndustrialElsaComponent : Component
                         ledger, resources, vault, planner, source, reader, stage,
                         factories, defaultSink, archive, handlers: _nodeHandlers,
                         definitionJson: effectiveJson, definitionHash: effectiveHash,
-                        snapshotRoot: SnapshotRoot, leaseHeartbeat: _leaseHeartbeat);
+                        snapshotRoot: SnapshotRoot, leaseHeartbeat: _leaseHeartbeat,
+                        nodeTypes: await ResolveNodeTypesAsync(definition, ct));
                     await using var sourceSessions = await SourceSessionScope.AcquireAsync(
                         source, definition, instance.ResourceId, _nodeCatalog, ct);
                     var result = await ElsaPersistedExecution.RunAsync(published, executor, instance.ResourceId,
@@ -2155,7 +2176,8 @@ public sealed class IndustrialElsaComponent : Component
                 foreach (var date in dates) skippedDates.TryAdd(date, 0);
             },
             definitionJson: definitionJson, definitionHash: definitionHash,
-            snapshotRoot: SnapshotRoot, leaseHeartbeat: _leaseHeartbeat);
+            snapshotRoot: SnapshotRoot, leaseHeartbeat: _leaseHeartbeat,
+            nodeTypes: await ResolveNodeTypesAsync(definition, ct));
 
         // Every source node's resource gets its own credentialed session, and
         // all leases live until the whole workflow has finished.
@@ -2225,6 +2247,8 @@ public sealed class IndustrialElsaComponent : Component
         private readonly IRecordSink _defaultSink;
         private readonly IArchiveSink _archive;
         private readonly Broker<IIndustrialNodeHandler>? _handlers;
+        private readonly IReadOnlyDictionary<string, NodeDescriptor>? _nodeTypes;
+        private readonly Dictionary<string, NodeDescriptor?> _descriptorsByNodeId = new(StringComparer.Ordinal);
         private readonly Action<IReadOnlyDictionary<DateOnly, int>>? _onSourceDates;
         private readonly Action<IReadOnlySet<DateOnly>>? _onSkippedDates;
         private readonly string _definitionJson;
@@ -2257,7 +2281,8 @@ public sealed class IndustrialElsaComponent : Component
             Action<IReadOnlyDictionary<DateOnly, int>>? onSourceDates = null,
             Action<IReadOnlySet<DateOnly>>? onSkippedDates = null,
             string? definitionJson = null, string? definitionHash = null,
-            string? snapshotRoot = null, TimeSpan? leaseHeartbeat = null)
+            string? snapshotRoot = null, TimeSpan? leaseHeartbeat = null,
+            IReadOnlyDictionary<string, NodeDescriptor>? nodeTypes = null)
         {
             _leaseHeartbeat = leaseHeartbeat is { } heartbeat && heartbeat > TimeSpan.Zero
                 ? heartbeat : TimeSpan.FromSeconds(60);
@@ -2283,6 +2308,16 @@ public sealed class IndustrialElsaComponent : Component
             _factories = factories;
             _defaultSink = defaultSink;
             _archive = archive;
+            _nodeTypes = nodeTypes;
+            // Resolve every graph node's descriptor once: edge classification
+            // (control vs data) must follow the declared port TYPE from the
+            // node catalog — the same rule the publish validator applies —
+            // never the port NAME.
+            foreach (var node in definition.Nodes)
+            {
+                _descriptorsByNodeId[node.Id] =
+                    nodeTypes?.GetValueOrDefault(node.Type);
+            }
             // Every delivery-shaped node (database sink AND archive) owns one
             // completion slot; the run is terminal only after all of them are
             // done, independent of their order in the flowchart.
@@ -2345,22 +2380,38 @@ public sealed class IndustrialElsaComponent : Component
             nodeType.Contains("sink", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Data inputs only. The control input (trigger → node)
-        /// orders execution but never carries records or files: the node
-        /// catalog names that port "control" on every non-trigger node, so
-        /// filtering by target port keeps trigger wiring out of the data
-        /// path. Multiple data inputs are a declared union — every wired
-        /// upstream dataset is read; per-file delivery scoping is preserved
+        /// orders execution but never carries records or files: edges are
+        /// classified by the DECLARED PORT TYPE from the node catalog — the
+        /// same rule the publish validator applies — so a plug-in node whose
+        /// control port is not named "control" is still classified
+        /// correctly. The port-name fallback only covers nodes missing from
+        /// the catalog, which cannot happen for a published workflow.
+        /// Multiple data inputs are a declared union — every wired upstream
+        /// dataset is read; per-file delivery scoping is preserved
         /// downstream because SinkRecordPartitioner splits by source file.
         /// </summary>
         private IEnumerable<string> DataInputs(string nodeId) => _definition.Edges
-            .Where(edge => edge.Target == nodeId &&
-                           !string.Equals(edge.TargetPort, "control", StringComparison.OrdinalIgnoreCase))
+            .Where(edge => edge.Target == nodeId && !IsControlEdge(edge))
             .Select(edge => edge.Source)
             .Distinct(StringComparer.Ordinal);
 
+        private bool IsControlEdge(WorkflowEdge edge)
+        {
+            var port = _descriptorsByNodeId.GetValueOrDefault(edge.Target)
+                ?.Inputs.FirstOrDefault(candidate => candidate.Name == edge.TargetPort);
+            return port is not null
+                ? port.Type == Industrial.Contracts.PortType.Control
+                : string.Equals(edge.TargetPort, "control", StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>Stage-backed async record flow. Records are read from the
         /// predecessor's persisted dataset one at a time; no stage keeps a full
-        /// batch in memory.</summary>
+        /// batch in memory. A predecessor's output is accepted in either
+        /// documented shape — a transform/validation node stores a
+        /// TransformResultRef wrapping its dataset, a reader or a plug-in node
+        /// publishing through <see cref="IndustrialNodeExecutionContext.PublishRecords"/>
+        /// stores a bare DatasetRef — so reading never guesses from node
+        /// names.</summary>
         private async IAsyncEnumerable<RecordEnvelope> RecordsFromAsync(
             string nodeId, [EnumeratorCancellation] CancellationToken ct = default)
         {
@@ -2370,18 +2421,11 @@ public sealed class IndustrialElsaComponent : Component
                     string.Equals(node.Id, input, StringComparison.Ordinal));
                 if (predecessor is null) continue;
                 var fingerprint = Fingerprint(predecessor);
-                DatasetRef? dataset = null;
-                if (predecessor.Type.Contains("reader", StringComparison.OrdinalIgnoreCase))
-                {
-                    dataset = await _stage.TryGetAsync<DatasetRef>(
+                var transformed = await _stage.TryGetAsync<TransformResultRef>(
+                    _instanceId, predecessor.Id, fingerprint, ct);
+                var dataset = transformed?.Dataset
+                    ?? await _stage.TryGetAsync<DatasetRef>(
                         _instanceId, predecessor.Id, fingerprint, ct);
-                }
-                else
-                {
-                    var transformed = await _stage.TryGetAsync<TransformResultRef>(
-                        _instanceId, predecessor.Id, fingerprint, ct);
-                    dataset = transformed?.Dataset;
-                }
                 if (dataset is null) continue;
                 await foreach (var record in _stage.ReadAsync(dataset, ct).WithCancellation(ct))
                 {
@@ -2447,6 +2491,14 @@ public sealed class IndustrialElsaComponent : Component
                     string.Equals(handler.NodeType, node.Type, StringComparison.Ordinal));
                 if (custom is not null)
                 {
+                    // The executor owns the stage key (instance, node, config
+                    // fingerprint) that downstream RecordsFromAsync reads — a
+                    // plug-in producer MUST publish through this delegate; a
+                    // handler writing IStageOutputStore directly would use a
+                    // key nothing downstream can resolve.
+                    async ValueTask<DatasetRef> PublishRecords(
+                        IAsyncEnumerable<RecordEnvelope> records, CancellationToken token) =>
+                        await _stage.SpoolAsync(_instanceId, node.Id, Fingerprint(node), records, token);
                     await custom.ExecuteAsync(new IndustrialNodeExecutionContext(
                         _definition, node, _instanceId, _runId, DataInputs(node.Id).ToArray(),
                         RecordsFromAsync, _stage, _ledger, _resources, _vault, _factories,
@@ -2455,7 +2507,7 @@ public sealed class IndustrialElsaComponent : Component
                         {
                             view.Records = count;
                             view.Samples = samples;
-                        }), cancellationToken);
+                        }, PublishRecords), cancellationToken);
                     if (view.Status == "Running") view.Status = "Succeeded";
                     if (custom.Completion == IndustrialNodeCompletion.Delivery)
                         await FinishRunIfComplete(cancellationToken);
@@ -2484,6 +2536,13 @@ public sealed class IndustrialElsaComponent : Component
                 else if (IsSink(nodeType))
                 {
                     await ExecuteSinkAsync(node, cancellationToken);
+                }
+                else
+                {
+                    // No registered handler and no built-in path: fail loudly
+                    // instead of silently doing nothing.
+                    throw new InvalidOperationException(
+                        $"node '{node.Id}' of type '{node.Type}' has no registered handler and no built-in executor path");
                 }
                 if (view.Status == "Running") view.Status = "Succeeded";
             }

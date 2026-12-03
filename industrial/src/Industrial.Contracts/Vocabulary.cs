@@ -798,6 +798,18 @@ public enum IndustrialNodeCompletion
     Delivery,
 }
 
+/// <summary>Contract for a plug-in node implementation. Consumption: read
+/// upstream records through <see cref="IndustrialNodeExecutionContext.Records"/>
+/// (it yields the union of every wired data input's dataset). Production: a
+/// node whose declared output carries RecordSet MUST publish its output
+/// through <see cref="IndustrialNodeExecutionContext.PublishRecords"/> — the
+/// executor owns the stage key (instance, node, config fingerprint) that
+/// downstream nodes read, so writing to <see cref="IStageOutputStore"/>
+/// directly can never be found downstream. Publishing both a bare DatasetRef
+/// and a TransformResultRef-wrapped dataset is accepted. One node may publish
+/// one record output; a descriptor declaring more than one RecordSet output
+/// is rejected at publish (MULTIPLE_RECORD_OUTPUTS) because the stage entry
+/// is keyed by node, not by port.</summary>
 public interface IIndustrialNodeHandler
 {
     string NodeType { get; }
@@ -820,7 +832,8 @@ public sealed record IndustrialNodeExecutionContext(
     IRecordSink DefaultSink,
     IFileSource Source,
     IRecordReader Reader,
-    Action<int, IReadOnlyList<string>> Complete);
+    Action<int, IReadOnlyList<string>> Complete,
+    Func<IAsyncEnumerable<RecordEnvelope>, CancellationToken, ValueTask<DatasetRef>>? PublishRecords = null);
 
 public interface ICollectionLedger
 {

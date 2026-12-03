@@ -276,6 +276,17 @@ public sealed class WorkflowValidator : IWorkflowValidator
         return errors;
     }
 
+    /// <summary>Control vs data is a DECLARED PORT TYPE question, resolved
+    /// from the node catalog — never from the port name. Every gate here and
+    /// the runtime resolver (PublishedNodeExecutor.DataInputs) share this
+    /// rule, so a plug-in node whose control port is not named "control" is
+    /// classified identically at publish and at run time.</summary>
+    internal static bool IsControlEdge(WorkflowEdge edge, NodeDescriptor? target)
+    {
+        var port = target?.Inputs.FirstOrDefault(candidate => candidate.Name == edge.TargetPort);
+        return port is not null && port.Type == PortType.Control;
+    }
+
     /// <summary>Every node that declares a data input port (FileBatch /
     /// RecordSet) must reach a file-producing node through data edges.
     /// Control edges order execution and never carry data, so a sink or
@@ -289,12 +300,6 @@ public sealed class WorkflowValidator : IWorkflowValidator
         IReadOnlyDictionary<string, NodeDescriptor> descriptors,
         List<WorkflowValidationError> errors)
     {
-        static bool IsControlEdge(WorkflowEdge edge, NodeDescriptor? target)
-        {
-            var port = target?.Inputs.FirstOrDefault(candidate => candidate.Name == edge.TargetPort);
-            return port is not null && port.Type == PortType.Control;
-        }
-
         var dataInputs = definition.Edges
             .Where(edge => !IsControlEdge(edge, descriptors.GetValueOrDefault(edge.Target)))
             .ToLookup(edge => edge.Target, edge => edge.Source);
@@ -350,7 +355,7 @@ public sealed class WorkflowValidator : IWorkflowValidator
             .ToHashSet(StringComparer.Ordinal);
         var wired = definition.Edges
             .Where(edge => producers.Contains(edge.Target) &&
-                           !string.Equals(edge.TargetPort, "control", StringComparison.OrdinalIgnoreCase))
+                           !IsControlEdge(edge, descriptors.GetValueOrDefault(edge.Target)))
             .Select(edge => edge.Target)
             .ToHashSet(StringComparer.Ordinal);
         var roots = producers.Except(wired).ToArray();
@@ -359,6 +364,18 @@ public sealed class WorkflowValidator : IWorkflowValidator
             errors.Add(new("edges", "MULTIPLE_DATA_ROOTS",
                 "workflow has multiple data roots (" + string.Join(", ", roots.OrderBy(root => root, StringComparer.Ordinal)) +
                 "); the Elsa flowchart schedules one root, so split these into separate workflows or wire them under a single source"));
+        }
+        // Stage entries are keyed by (instance, node, fingerprint) — one
+        // record output per node. A descriptor declaring two RecordSet
+        // outputs cannot have its outputs distinguished downstream, so the
+        // limit is enforced here instead of silently dropping one.
+        foreach (var node in definition.Nodes)
+        {
+            if (!descriptors.TryGetValue(node.Id, out var descriptor)) continue;
+            if (descriptor.Outputs.Count(port => port.Type == PortType.RecordSet) <= 1) continue;
+            errors.Add(new($"nodes.{node.Id}", "MULTIPLE_RECORD_OUTPUTS",
+                $"node '{node.Id}' ({node.Type}) declares more than one RecordSet output; " +
+                "a node publishes one record output per stage entry, so split it into separate nodes"));
         }
     }
 

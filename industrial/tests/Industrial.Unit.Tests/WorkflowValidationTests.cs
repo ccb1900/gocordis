@@ -385,6 +385,84 @@ public sealed class WorkflowValidationTests
         [new NodePort("result", PortType.DeliveryResult, false)],
         new Dictionary<string, object?>(), IndustrialActivityTypes.All[8], []);
 
+    [Fact]
+    public async Task ControlEdgesAreClassifiedByPortTypeNotPortName()
+    {
+        using var fixture = new Fixture();
+        await fixture.Catalog.RegisterAsync(ManualTrigger());
+        await fixture.Catalog.RegisterAsync(Source());
+        await fixture.Catalog.RegisterAsync(Sink());
+        // A plug-in producer whose control input is named "start": the edge
+        // from the trigger is control-typed, so the producer stays an
+        // unwired data root and the multi-root gate must fire. Under the
+        // old port-name rule this edge was counted as data and masked the
+        // second root.
+        await fixture.Catalog.RegisterAsync(new NodeDescriptor(
+            "custom.producer", "Custom Producer", "plug-in producer", "custom", "Box",
+            "1.0.0", [new NodePort("start", PortType.Control, false)],
+            [new NodePort("records", PortType.RecordSet, true)],
+            new Dictionary<string, object?>(), IndustrialActivityTypes.All[7], []));
+
+        var definition = new WorkflowDefinition(
+            "named-control", "Named control", 1,
+            [
+                new WorkflowNode("trigger", "industrial.trigger.manual", new Dictionary<string, object?>(), 0, 0),
+                new WorkflowNode("producer", "custom.producer", new Dictionary<string, object?>(), 100, 0),
+                new WorkflowNode("source", "industrial.filesystem.local", new Dictionary<string, object?>(), 0, 50),
+                new WorkflowNode("sink", "industrial.sink.sqlite", new Dictionary<string, object?>(), 200, 0),
+            ],
+            [
+                new WorkflowEdge("trigger", "control", "producer", "start"),
+                new WorkflowEdge("producer", "records", "sink", "records"),
+                new WorkflowEdge("source", "files", "sink", "records"),
+            ],
+            new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+            [], new Dictionary<string, object?>());
+
+        var errors = await fixture.Validator.ValidateAsync(definition);
+        Assert.Contains(errors, error => error.Code == "MULTIPLE_DATA_ROOTS");
+        Assert.DoesNotContain(errors, error => error.Code == "NO_DATA_SOURCE_PATH");
+    }
+
+    [Fact]
+    public async Task MultipleRecordSetOutputsAreRejectedAtPublish()
+    {
+        using var fixture = new Fixture();
+        await fixture.Catalog.RegisterAsync(Source());
+        await fixture.Catalog.RegisterAsync(Reader());
+        await fixture.Catalog.RegisterAsync(Sink());
+        // Stage entries are keyed by node, not by port: a node declaring two
+        // RecordSet outputs cannot have them distinguished downstream, so
+        // publish must reject it instead of silently dropping one.
+        await fixture.Catalog.RegisterAsync(new NodeDescriptor(
+            "custom.split", "Split", "two record outputs", "custom", "Box",
+            "1.0.0", [new NodePort("records", PortType.RecordSet, true)],
+            [
+                new NodePort("left", PortType.RecordSet, true),
+                new NodePort("right", PortType.RecordSet, true),
+            ],
+            new Dictionary<string, object?>(), IndustrialActivityTypes.All[7], []));
+
+        var definition = new WorkflowDefinition(
+            "split-outputs", "Split outputs", 1,
+            [
+                new WorkflowNode("source", "industrial.filesystem.local", new Dictionary<string, object?>(), 0, 0),
+                new WorkflowNode("reader", "industrial.reader.csv", new Dictionary<string, object?>(), 100, 0),
+                new WorkflowNode("split", "custom.split", new Dictionary<string, object?>(), 150, 0),
+                new WorkflowNode("sink", "industrial.sink.sqlite", new Dictionary<string, object?>(), 200, 0),
+            ],
+            [
+                new WorkflowEdge("source", "files", "reader", "input"),
+                new WorkflowEdge("reader", "records", "split", "records"),
+                new WorkflowEdge("split", "left", "sink", "records"),
+            ],
+            new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+            [], new Dictionary<string, object?>());
+
+        var errors = await fixture.Validator.ValidateAsync(definition);
+        Assert.Contains(errors, error => error.Code == "MULTIPLE_RECORD_OUTPUTS");
+    }
+
     private sealed class Fixture : IDisposable
     {
         public Fixture()

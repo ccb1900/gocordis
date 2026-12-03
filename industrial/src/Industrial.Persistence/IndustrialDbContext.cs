@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 
 namespace Industrial.Persistence;
@@ -296,6 +297,13 @@ public sealed class TargetRecordEntity
 
 public static class IndustrialStore
 {
+    // EnsureCreated/Migrate and the additive ALTER pass are not concurrency
+    // safe when several capability callers open a brand-new ledger at once.
+    // Serialize initialization per database path; returned contexts stay
+    // independent and can be used concurrently after creation.
+    private static readonly ConcurrentDictionary<string, object> InitializationGates =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public static IndustrialDbContext Create(string databasePath)
     {
         var path = Path.GetFullPath(databasePath);
@@ -305,28 +313,31 @@ public static class IndustrialStore
             Directory.CreateDirectory(directory);
         }
 
-        var existed = File.Exists(path);
-        var options = new DbContextOptionsBuilder<IndustrialDbContext>()
-            .UseSqlite($"Data Source={path}", sql => sql.MigrationsAssembly("Industrial.Persistence"))
-            .ConfigureWarnings(warnings => warnings.Ignore(
-                Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning))
-            .Options;
-        var context = new IndustrialDbContext(options);
-        if (existed)
+        lock (InitializationGates.GetOrAdd(path, _ => new object()))
         {
-            context.Database.EnsureCreated();
+            var existed = File.Exists(path);
+            var options = new DbContextOptionsBuilder<IndustrialDbContext>()
+                .UseSqlite($"Data Source={path}", sql => sql.MigrationsAssembly("Industrial.Persistence"))
+                .ConfigureWarnings(warnings => warnings.Ignore(
+                    Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning))
+                .Options;
+            var context = new IndustrialDbContext(options);
+            if (existed)
+            {
+                context.Database.EnsureCreated();
+            }
+            else
+            {
+                context.Database.Migrate();
+            }
+            EnsureScheduleFireTable(context);
+            EnsureConfigurationTables(context);
+            // Migrations and EnsureCreated both predate several ledger columns.
+            // UpgradeLedgerSchema is idempotent (duplicate-column errors are
+            // ignored), so fresh and legacy files must converge on one shape.
+            UpgradeLedgerSchema(context);
+            return context;
         }
-        else
-        {
-            context.Database.Migrate();
-        }
-        EnsureScheduleFireTable(context);
-        EnsureConfigurationTables(context);
-        // Migrations and EnsureCreated both predate several ledger columns.
-        // UpgradeLedgerSchema is idempotent (duplicate-column errors are
-        // ignored), so fresh and legacy files must converge on one shape.
-        UpgradeLedgerSchema(context);
-        return context;
     }
 
     private static void EnsureScheduleFireTable(IndustrialDbContext context)

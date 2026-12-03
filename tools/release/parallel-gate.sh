@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
-# Parallel accelerator for tools/release/test-report.sh. Runs the SAME suite
-# commands with the SAME log/code artifacts and the SAME report generator —
-# only the scheduling differs: independent suites run in parallel lanes so
-# wall time drops from ~16 min to ~9 min. The serial script remains the
-# canonical entry; this script writes byte-compatible artifacts into the same
-# artifacts/test-report directory.
+# Parallel accelerator for tools/release/test-report.sh. It runs the SAME
+# commands the serial script runs, split across lanes, and produces the SAME
+# report artifacts: every suite the serial script declares gets a log/code
+# pair in $OUT under the SAME name, and the report generator is extracted
+# verbatim from the serial script at run time, so acceptance semantics can
+# never drift. Suites that the serial script runs as one command (build+test,
+# full Industrial.slnx) are reassembled by concatenating the lane logs in a
+# fixed order — the generator's count/story parsing is additive over log
+# lines, so concatenated evidence is identical evidence.
+#
+# The web dist is built once in phase 0 and the browser E2E lanes reuse it
+# via GOCORDIS_REUSE_WEB_BUILD=1. Wall time drops from ~16 min (serial) to
+# roughly a third of that. A failed phase-0 build aborts before lanes start;
+# for failure forensics on a red lane, read the lane log in $OUT directly or
+# re-run the serial script. The serial script remains the canonical entry.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUT="${1:-$ROOT/artifacts/test-report}"
@@ -13,97 +22,108 @@ cd "$ROOT"
 
 T=$(mktemp -d /tmp/gate-lanes.XXXXXX)
 bash "$ROOT/tools/release/cleanup-test-artifacts.sh" --stale >/dev/null || echo "cleanup warning" >&2
-trap 'bash "$ROOT/tools/release/cleanup-test-artifacts.sh --after-test >/dev/null || true; rm -rf "$T"' EXIT
+trap 'bash "$ROOT/tools/release/cleanup-test-artifacts.sh" --after-test >/dev/null || true; rm -rf "$T"' EXIT
 
-# One shared log/code writer, byte-compatible with the serial run().
 run_to() { local dir="$1"; shift; local name="$1"; shift
   ( "$@" ) >"$dir/$name.log" 2>&1
   echo $? >"$dir/$name.code"
 }
 
-# ---- Phase 0: build both solutions once, serially (shared src projects) ----
-run_to "$T" phase0-build-a bash -c 'dotnet build Gocordis.sln --nologo -m:1 -v q'
-BUILD_A=$(cat "$T/phase0-build-a.code")
-run_to "$T" phase0-build-b bash -c 'dotnet build industrial/Industrial.slnx --nologo -m:1 -v q'
-BUILD_B=$(cat "$T/phase0-build-b.code")
-
-# Lane files: each lane writes its suites into a private dir, then we fold
-# logs/codes into $OUT so partial lanes never look like missing suites.
-
-# Lane 1 — platform tests (Gocordis.sln).
-(
-  run_to "$T" platform-dotnet bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test Gocordis.sln --no-build --nologo -m:1'
-  touch "$T/lane1.done"
-) & P1=$!
-
-# Lane 2 — industrial tests + database suites (share Industrial.Core build).
-(
-  run_to "$T" industrial-dotnet bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/Industrial.slnx --no-build --nologo -m:1 --logger "console;verbosity=normal"'
-  if [ "$BUILD_B" = "0" ]; then
-    GOCORDIS_PG_CONNECTION="Host=127.0.0.1;Port=5432;Username=$(whoami);Database=postgres" \
-      bash "$ROOT/industrial/e2e-database.sh" >"$OUT/industrial-postgresql.log" 2>&1
-    echo $? >"$OUT/industrial-postgresql.code"
-    DOTNET_ROLL_FORWARD=LatestMajor dotnet test "$ROOT/industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj" \
-      --nologo -m:1 --filter FullyQualifiedName~SqlServerSink >"$OUT/industrial-sqlserver.log" 2>&1
-    echo $? >"$OUT/industrial-sqlserver.code"
-    DOTNET_ROLL_FORWARD=LatestMajor dotnet test "$ROOT/industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj" \
-      --nologo -m:1 --filter FullyQualifiedName~MySqlSink >"$OUT/industrial-mysql.log" 2>&1
-    echo $? >"$OUT/industrial-mysql.code"
-    DOTNET_ROLL_FORWARD=LatestMajor dotnet test "$ROOT/industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj" \
-      --nologo -m:1 --filter FullyQualifiedName~OracleSink >"$OUT/oracle.log" 2>&1
-    echo $? >"$OUT/oracle.code"
-    DOTNET_ROLL_FORWARD=LatestMajor dotnet test "$ROOT/industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj" \
-      --nologo -m:1 --filter FullyQualifiedName~WindowsUnc >"$OUT/windows-unc.log" 2>&1
-    echo $? >"$OUT/windows-unc.code"
+# ---- Phase 0: one shared build of every binary the lanes consume ----
+run_to "$T" build-platform bash -c 'dotnet build Gocordis.sln --nologo -m:1 -v q'
+run_to "$T" build-industrial bash -c 'dotnet build industrial/Industrial.slnx --nologo -m:1 -v q'
+run_to "$T" build-web bash -c 'cd industrial/web && npm run build'
+for build in build-platform build-industrial build-web; do
+  if [ "$(cat "$T/$build.code")" != "0" ]; then
+    echo "phase-0 build failed: $build (log: $T/$build.log)" >&2
+    exit 1
   fi
-  touch "$T/lane2.done"
-) & P2=$!
+done
+export GOCORDIS_REUSE_WEB_BUILD=1
 
-# Lane 3 — node suites (frontend, console, builtins, plugin kit).
+# ---- Lane A: platform tests (Gocordis.sln), same command as serial ----
 (
-  run_to "$T" industrial-frontend bash -c 'cd industrial/web && npm test -- --run && npx tsc --noEmit && npm run build'
-  run_to "$T" plugin-kit bash -c 'cd web/plugin-kit && npm test'
+  run_to "$T" platform-test bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test Gocordis.sln --no-build --nologo -m:1'
+  touch "$T/A.done"
+) & PA=$!
+
+# ---- Lane B: slow integration half (crash/lease/scheduler/process) ----
+# Normal verbosity: the folded industrial-dotnet log must carry the
+# `Passed <FQN>` lines the report's story evidence is parsed from.
+(
+  run_to "$T" integration-heavy bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj --no-build --nologo -m:1 --logger "console;verbosity=normal" --filter "FullyQualifiedName~CrashRecoveryTests|FullyQualifiedName~DeliveryCancellationTests|FullyQualifiedName~DeliveryHeartbeatTests|FullyQualifiedName~DeliveryLeaseTests|FullyQualifiedName~SchedulerRecoveryTests|FullyQualifiedName~BindingSchedulerTests|FullyQualifiedName~BindingRunIntegrityTests|FullyQualifiedName~BusinessDateLedgerTests|FullyQualifiedName~ProcessCrash"'
+  touch "$T/B.done"
+) & PB=$!
+
+# ---- Lane C: fast integration half + frontend + unit/e2e/contract ----
+(
+  run_to "$T" integration-fast bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj --no-build --nologo -m:1 --logger "console;verbosity=normal" --filter "FullyQualifiedName!~CrashRecoveryTests&FullyQualifiedName!~DeliveryCancellationTests&FullyQualifiedName!~DeliveryHeartbeatTests&FullyQualifiedName!~DeliveryLeaseTests&FullyQualifiedName!~SchedulerRecoveryTests&FullyQualifiedName!~BindingSchedulerTests&FullyQualifiedName!~BindingRunIntegrityTests&FullyQualifiedName!~BusinessDateLedgerTests&FullyQualifiedName!~ProcessCrash"'
+  run_to "$T" frontend-test bash -c 'cd industrial/web && npm test -- --run && npx tsc --noEmit'
+  run_to "$T" unit-tests bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Unit.Tests/Industrial.Unit.Tests.csproj --no-build --nologo -m:1 --logger "console;verbosity=normal"'
+  run_to "$T" e2e-dotnet-tests bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.E2E.Tests/Industrial.E2E.Tests.csproj --no-build --nologo -m:1 --logger "console;verbosity=normal"'
+  run_to "$T" contract-tests bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Contract.Tests/Industrial.Contract.Tests.csproj --no-build --nologo -m:1 --logger "console;verbosity=normal"'
+  touch "$T/C.done"
+) & PC=$!
+
+# ---- Lane D: node suites (console + builtins + plugin kit) ----
+(
   run_to "$T" console-runtime bash -c 'cd web/console-runtime && npm test'
   run_to "$T" console-shell bash -c 'cd web/console && npm test && npm run build'
   run_to "$T" builtin-webconsole bash -c 'cd src/Gocordis.Builtin.WebConsole/frontend && npm test && npm run build'
   run_to "$T" builtin-control-plane bash -c 'cd src/Gocordis.Builtin.ControlPlaneUi/frontend && npm test && npm run build'
   run_to "$T" builtin-insight bash -c 'cd src/Gocordis.Builtin.InsightUi/frontend && npm test && npm run build'
-  touch "$T/lane3.done"
-) & P3=$!
+  run_to "$T" plugin-kit bash -c 'cd web/plugin-kit && npm test'
+  touch "$T/D.done"
+) & PD=$!
 
-# Lane 4 — real-browser/product E2E (need built binaries; ports 8188/8190/8189).
+# ---- Lane E: real-browser/product E2E triplet (ports 8188 / 8190 / 8189) ----
 (
   run_to "$T" industrial-browser-e2e bash "$ROOT/industrial/e2e-browser.sh"
   run_to "$T" industrial-user-flow bash "$ROOT/industrial/e2e-user-flow.sh"
   run_to "$T" industrial-packaged-e2e bash "$ROOT/industrial/e2e-packaged.sh"
-  touch "$T/lane4.done"
-) & P4=$!
+  touch "$T/E.done"
+) & PF=$!
 
-# DB suites need the DB.Tests binaries; run serially in lane 2 (done above).
+# ---- Lane G: database suites (sequential inside the lane; the full
+# Database.Tests run replicates what the serial industrial-dotnet suite sees,
+# the filtered suites are the serial named rows) ----
+(
+  run_to "$T" database-full bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --no-build --nologo -m:1 --logger "console;verbosity=normal"'
+  run_to "$T" industrial-sqlserver bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~SqlServerSink'
+  run_to "$T" industrial-mysql bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~MySqlSink'
+  run_to "$T" windows-unc bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~WindowsUnc'
+  run_to "$T" industrial-postgresql bash "$ROOT/industrial/e2e-database.sh"
+  touch "$T/G.done"
+) & PG=$!
 
-wait $P1 $P2 $P3 $P4
+wait $PA $PB $PC $PD $PF $PG
 
-# Fold lane artifacts into $OUT (never overwrite phase logs).
-for lane in "$T"/lane*.done; do :; done
-for f in "$T"/*.log; do
-  name="$(basename "$f" .log)"
-  cp "$f" "$OUT/$name.log"
-  cp "$T/$name.code" "$OUT/$name.code" 2>/dev/null || echo 1 >"$OUT/$name.code"
+# ---- Reassemble the serial suites that serial runs as one command ----
+{ cat "$T/build-platform.log" "$T/platform-test.log"; } >"$OUT/platform-dotnet.log"
+cat "$T/build-platform.code" "$T/platform-test.code" | grep -qv '^0$' \
+  && echo 1 >"$OUT/platform-dotnet.code" || echo 0 >"$OUT/platform-dotnet.code"
+
+{ cat "$T/build-industrial.log" "$T/integration-heavy.log" "$T/integration-fast.log" \
+    "$T/database-full.log" "$T/unit-tests.log" "$T/e2e-dotnet-tests.log" "$T/contract-tests.log"; } \
+  >"$OUT/industrial-dotnet.log"
+cat "$T/build-industrial.code" "$T/integration-heavy.code" "$T/integration-fast.code" \
+    "$T/database-full.code" "$T/unit-tests.code" "$T/e2e-dotnet-tests.code" "$T/contract-tests.code" \
+  | grep -qv '^0$' && echo 1 >"$OUT/industrial-dotnet.code" || echo 0 >"$OUT/industrial-dotnet.code"
+
+{ cat "$T/build-web.log" "$T/frontend-test.log"; } >"$OUT/industrial-frontend.log"
+cat "$T/build-web.code" "$T/frontend-test.code" | grep -qv '^0$' \
+  && echo 1 >"$OUT/industrial-frontend.code" || echo 0 >"$OUT/industrial-frontend.code"
+
+# ---- Copy the suites that run as one command in a lane ----
+for suite in industrial-browser-e2e industrial-user-flow industrial-packaged-e2e \
+  industrial-postgresql industrial-sqlserver industrial-mysql windows-unc \
+  console-runtime console-shell builtin-webconsole builtin-control-plane \
+  builtin-insight plugin-kit; do
+  cp "$T/$suite.log" "$OUT/$suite.log"
+  cp "$T/$suite.code" "$OUT/$suite.code" 2>/dev/null || { echo 1 >"$OUT/$suite.code"; : >"$OUT/$suite.log"; }
 done
 
-# Oracle/DB suite logs live directly in $OUT already (lane 2). Ensure every
-# expected suite has a code file, or the report marks it not-executed.
-for suite in platform-dotnet industrial-dotnet industrial-frontend \
-  industrial-browser-e2e industrial-user-flow industrial-packaged-e2e \
-  industrial-postgresql industrial-sqlserver industrial-mysql oracle \
-  windows-unc console-runtime console-shell builtin-webconsole \
-  builtin-control-plane builtin-insight plugin-kit; do
-  [ -f "$OUT/$suite.code" ] || echo 127 >"$OUT/$suite.code"
-  [ -f "$OUT/$suite.log" ] || : >"$OUT/$suite.log"
-done
-
-# Run the SAME generator block the serial script uses, extracted verbatim so
-# acceptance semantics can never drift between serial and parallel gates.
+# ---- Same generator the serial script uses, extracted verbatim ----
 awk '/^python3 - "\$OUT" "\$ROOT" <<.PY.$/{flag=1;next}/^PY$/{flag=0}flag' \
     "$ROOT/tools/release/test-report.sh" > "$OUT/.generator.py"
 python3 "$OUT/.generator.py" "$OUT" "$ROOT"

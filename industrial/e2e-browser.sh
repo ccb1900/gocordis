@@ -18,7 +18,9 @@ rm -rf "$OUT"
 mkdir -p "$OUT/source"
 printf 'record_id,reading\n1,42\n' > "$OUT/source/recent.csv"
 
-(cd "$ROOT/industrial/web" && npm run build >/dev/null)
+if [ "${GOCORDIS_REUSE_WEB_BUILD:-0}" != "1" ]; then
+  (cd "$ROOT/industrial/web" && npm run build >/dev/null)
+fi
 DOTNET_ROLL_FORWARD=LatestMajor bash "$ROOT/industrial/pack.sh" "$OUT" >/dev/null
 
 DOTNET_ROLL_FORWARD=LatestMajor \

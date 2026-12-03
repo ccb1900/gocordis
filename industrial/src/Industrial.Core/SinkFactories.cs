@@ -113,7 +113,7 @@ public sealed class SqlServerSinkFactory : IRecordSinkFactory
         var table = string.IsNullOrWhiteSpace(options.Table) ? "records" : options.Table;
         var connectionString = await BuildConnectionStringAsync(resource, vault, ct);
         return new SqlServerRecordSink(connectionString, table, resource.Id,
-            options.WriteMode, options.BusinessKey, options);
+            options.WriteMode, options);
     }
 }
 

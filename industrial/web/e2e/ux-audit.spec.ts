@@ -185,6 +185,7 @@ test("a single binding can be edited without changing its neighbours", async ({ 
   await page.goto("/industrial/bindings");
   await bindingStep(page, "4 已建立绑定");
   await page.getByLabel("绑定筛选").fill(`edit-a-${runId}`);
+  await expect(page.getByRole("row").filter({ hasText: "Edit A" }).first()).toBeVisible();
   await page.getByRole("row").filter({ hasText: "Edit A" })
     .getByRole("button", { name: /编\s*辑/ }).click();
   await page.getByLabel("编辑运行参数").fill("shift=night");

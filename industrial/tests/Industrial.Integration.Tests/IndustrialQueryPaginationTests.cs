@@ -121,6 +121,21 @@ public sealed class IndustrialQueryPaginationTests
             Assert.Equal(5, Assert.IsType<JsonObject>(api.Query("industrial/execution-center"))["runs"]!.AsArray().Count);
             Assert.Equal(3, Assert.IsType<JsonArray>(api.Query("industrial/file-details")).Count);
             Assert.Equal(4, Assert.IsType<JsonArray>(api.Query("industrial/bindings")).Count);
+            var bindingPage = Assert.IsType<JsonObject>(api.Query("industrial/bindings-query",
+                new Dictionary<string, string>
+                {
+                    ["page"] = "0", ["pageSize"] = "2", ["filter"] = "",
+                }));
+            Assert.Equal(4, bindingPage["total"]!.GetValue<int>());
+            Assert.Equal(2, bindingPage["items"]!.AsArray().Count);
+            Assert.Equal(4, bindingPage["summary"]!["byWorkflow"]!["workflow-1"]!.GetValue<int>());
+            var filteredPage = Assert.IsType<JsonObject>(api.Query("industrial/bindings-query",
+                new Dictionary<string, string>
+                {
+                    ["page"] = "0", ["pageSize"] = "20", ["filter"] = "Binding 3",
+                }));
+            Assert.Equal(1, filteredPage["total"]!.GetValue<int>());
+            Assert.Equal("binding-3", filteredPage["items"]![0]!["id"]!.GetValue<string>());
             Assert.Equal(5, (await ledger.ListRunsAsync()).Count);
             Assert.Equal(3, (await ledger.ListAllFilesAsync()).Count);
             Assert.Equal(4, (await bindings.ListAsync()).Count);

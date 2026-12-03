@@ -176,7 +176,6 @@ public sealed class IndustrialNodesComponent : Component
         var schema = ResourceSchema("targetResourceId", "Target resource", resourceType);
         var properties = (Dictionary<string, object?>)schema["properties"]!;
         properties["writeMode"] = EnumField("写入模式", ["append", "upsert", "replace"], "append");
-        properties["businessKey"] = new Dictionary<string, object?> { ["type"] = "string", ["title"] = "业务键" };
         return schema;
     }
 

@@ -48,7 +48,7 @@ export function TargetBrowser({ ctx }: { ctx: Context }) {
       await ctx.hubCommand("industrial/target-browse", {
         requestId, resourceId: nextResource, table: nextTable, offset: nextOffset,
       });
-      const raw = await ctx.hubQuery("industrial/target-browse-result");
+      const raw = await ctx.hubQuery(`industrial/preview-result/${requestId}`);
       const report = (raw as any)?.data ?? raw;
       setTables(Array.isArray(report.tables) ? report.tables : []);
       setColumns(Array.isArray(report.columns) ? report.columns : []);

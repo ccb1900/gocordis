@@ -197,6 +197,69 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
         return rows.Select(ToDefinition).ToArray();
     }
 
+    public async ValueTask<BindingPage> ListPageAsync(
+        int skip, int take, string? filter = null, CancellationToken ct = default)
+    {
+        await using var context = db();
+        take = Math.Clamp(take, 1, 1000);
+        skip = Math.Max(0, skip);
+        var where = new List<string>();
+        var arguments = new List<object>();
+        var needle = (filter ?? string.Empty).Trim();
+        if (needle.Length > 0)
+        {
+            void Like(string column)
+            {
+                where.Add($"{column} LIKE {{{arguments.Count}}}");
+                arguments.Add($"%{needle}%");
+            }
+            Like("Id");
+            Like("Name");
+            Like("MachineId");
+            Like("WorkflowId");
+            Like("CAST(WorkflowVersion AS TEXT)");
+            Like("FileProfileId");
+            Like("SourceResourceId");
+            Like("TargetJson");
+            Like("ParametersJson");
+            Like("TriggerJson");
+            where.Add($"CASE WHEN Enabled = 1 THEN '恢复' ELSE '暂停' END LIKE {{{arguments.Count}}}");
+            arguments.Add($"%{needle}%");
+        }
+        var predicate = where.Count == 0 ? string.Empty : " WHERE " + string.Join(" OR ", where);
+
+        var totalSql = "SELECT COUNT(*) AS Value FROM CollectionBindings" + predicate;
+        var total = (await context.Database.SqlQueryRaw<CountRow>(
+            totalSql, arguments.ToArray()).ToListAsync(ct)).Single().Value;
+
+        var pageArguments = new List<object>(arguments) { take, skip };
+        var pageSql = "SELECT * FROM CollectionBindings" + predicate
+                      + $" ORDER BY Id LIMIT {{{pageArguments.Count - 2}}} OFFSET {{{pageArguments.Count - 1}}};";
+        var rows = await context.Database.SqlQueryRaw<BindingRow>(
+            pageSql, pageArguments.ToArray()).ToListAsync(ct);
+
+        var byWorkflow = await context.Database.SqlQueryRaw<BindingCountRow>(
+            "SELECT WorkflowId AS Key, COUNT(*) AS Value FROM CollectionBindings "
+            + "GROUP BY WorkflowId ORDER BY WorkflowId;").ToListAsync(ct);
+        var byProfile = await context.Database.SqlQueryRaw<BindingCountRow>(
+            "SELECT FileProfileId AS Key, COUNT(*) AS Value FROM CollectionBindings "
+            + "GROUP BY FileProfileId ORDER BY FileProfileId;").ToListAsync(ct);
+        var byMachine = await context.Database.SqlQueryRaw<BindingCountRow>(
+            "SELECT MachineId AS Key, COUNT(*) AS Value FROM CollectionBindings "
+            + "GROUP BY MachineId ORDER BY MachineId;").ToListAsync(ct);
+        var enabled = await context.Database.SqlQueryRaw<CountRow>(
+            "SELECT COUNT(*) AS Value FROM CollectionBindings WHERE Enabled = 1;").ToListAsync(ct);
+        var disabled = await context.Database.SqlQueryRaw<CountRow>(
+            "SELECT COUNT(*) AS Value FROM CollectionBindings WHERE Enabled = 0;").ToListAsync(ct);
+
+        return new BindingPage(
+            rows.Select(ToDefinition).ToArray(), total, skip / take, take,
+            byWorkflow.Select(row => new BindingCount(row.Key, row.Value)).ToArray(),
+            byProfile.Select(row => new BindingCount(row.Key, row.Value)).ToArray(),
+            byMachine.Select(row => new BindingCount(row.Key, row.Value)).ToArray(),
+            enabled.Single().Value, disabled.Single().Value);
+    }
+
     public ValueTask<BindingPreview> PreviewBulkAsync(
         IReadOnlyList<string> machineIds, IReadOnlyList<string> fileProfileIds,
         string workflowId, int workflowVersion, string sourceResourcePattern,
@@ -433,4 +496,5 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
 
     private sealed class IdRow { public string Id { get; set; } = ""; }
     private sealed class CountRow { public int Value { get; set; } }
+    private sealed class BindingCountRow { public string Key { get; set; } = ""; public int Value { get; set; } }
 }

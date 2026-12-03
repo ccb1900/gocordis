@@ -15,7 +15,7 @@
 | PR-07 | 扩展名 `.log` / `.txt` | 已实现：FileProfile 的 `reader.extensions` 扩展发现集合；通用 broker 路由 `.log/.txt` 到同一个 `CsvRecordReader`，无新插件；真实 `.log` 文件已走完 发布工作流 → 目标表 全链 E2E | 保持；界面引导文案 |
 | PR-08 | 自带元数据（工单等） | 已实现：路径/文件名规则 + `reader.contentMetadataRules` 从原始行正则提取，命名组 `value`；固定头/键值段样例 E2E 未绑定 | 固定头/键值段样例 E2E |
 | PR-09 | 配置简单、不写代码 | 已实现：文件配置的字段映射/无表头列映射/元数据规则改为结构化表格编辑；真实样本试解析复用生产 reader 并给出列名与表头建议；快速向导发布后直接跳到绑定页并预选工作流；文件配置页直接提供 CSV 模板下载、CSV/Excel 导入和可保存的示例草稿 | 逐行校验定位、复制配置与版本差异；新增协议仍只改配置 |
-| PR-10 | 80 机台 × 10 格式规模 | 已有 800 绑定、受限并发、隔离失败、CSV/Excel 导入证据 | 规模是上界不是强制笛卡尔积；支持子集、机器分组、例外、覆盖；非笛卡尔导入 E2E |
+| PR-10 | 80 机台 × 10 格式规模 | 已有 800 绑定、受限并发、隔离失败、CSV/Excel 导入证据；绑定表已改为服务端分页/筛选 + 全量 GROUP BY 摘要，>1000 条不再整表进浏览器 | 规模是上界不是强制笛卡尔积；支持子集、机器分组、例外、覆盖；非笛卡尔导入 E2E |
 | PR-11 | 绑定例外与覆盖 | 已实现：显式机台-格式组合、行列批量选择、来源关联优先的逐条预览、创建前确认、分步 UI、单条绑定编辑、文件格式版本锁定；仍缺一等分组与版本影响视图 | 更强的一等分组与版本影响视图、被排除组合明细 |
 | PR-12 | 启停语义 | 已实现：手动与定时绑定运行共用执行边界，统一执行 Machine/FileProfile Enabled；调度仍单独过滤 binding.Enabled 以支持暂停后手动补采；导入保留引用/依赖/秘密校验 | 跨配置包唯一性校验 |
 | PR-13 | 每天采集昨天 | 已实现业务时区 + `lastCompleted = 本地昨天`；自动运行拒绝任何显式日期，手工显式日期不得晚于本地昨天 | 保持；`BusinessDateLedgerTests` |
@@ -26,7 +26,31 @@
 | PR-18 | 执行链唯一 | Elsa 是唯一生产执行链；旧 `CollectionCoordinator` 能力/重试实现已删除，`CollectionCoordinator.cs` 保留且现仅含 `HistoricalRangePlanner` | 保持；不得为新来源/格式新建第二执行引擎 |
 | PR-19 | 交付与恢复不变量 | 目标级 ledger、claim/lease、阶段缓存边界、重试恢复已有真实证据 | 保持；新来源/格式必须走同一 FileIdentity → Stage → Delivery → Ledger 链 |
 | PR-20 | 秘密不落盘到定义 | 工作流与导入包侧已守秘密；日志侧仅样本预览脱敏，缺少通用日志扫描证据 | 保持；新增 FTP 同样适用 |
-| PR-21 | 目标库建表与 Go 版本一致 | 已实现：SQLite/SQL Server 配置文件登记表时使用 Go 的 file_key 模式——数据表 `file_key, row_number` + 映射业务列，主键 `(file_key, row_number)`；`file_key` 为 Go 雪花布局（41 位毫秒，2026-01-01 纪元，16 位节点，6 位序号），节点号可配置、注册表唯一索引兜底；登记表含 `file_key` 唯一索引、`collection_date`/`source_id` 索引与 `business_group` 分组；每个业务可在 FileProfile 声明独立文件登记表（同一目标资源下不同业务不共用），每格式独立数据表；FileProfile 支持结构化 typed columns（text/int/bigint/float/bool/timestamp/date）、required/optional、aliases、occurrence、headerCheck=strict/warn、autoColumns；未配置文件登记表时使用四列身份骨架。PostgreSQL/MySQL 支持四列身份骨架，显式拒绝 file_key 模式 | 保持；SQL Server 2022 本机真实容器已验证 append/file_key/登记表/索引/列类型/replace/8 路并发；MySQL 真实服务器验证待做；Oracle 不在当前 .NET 目标列表 |
+| PR-21 | 目标库建表与 Go 版本一致 | 已实现：SQLite/SQL Server 配置文件登记表时使用 Go 的 file_key 模式——数据表 `file_key, row_number` + 映射业务列，主键 `(file_key, row_number)`；`file_key` 为 Go 雪花布局（41 位毫秒，2026-01-01 纪元，16 位节点，6 位序号），节点号可配置、注册表唯一索引兜底；登记表含 `file_key` 唯一索引、`collection_date`/`source_id` 索引与 `business_group` 分组；每个业务可在 FileProfile 声明独立文件登记表（同一目标资源下不同业务不共用），每格式独立数据表；FileProfile 支持结构化 typed columns（text/int/bigint/float/bool/timestamp/date）、required/optional、aliases、occurrence、headerCheck=strict/warn、autoColumns；PostgreSQL/MySQL 现已支持同一 file_key 模式与类型化参数；未配置文件登记表时使用四列身份骨架。写入身份固定为 file_key/row_number 或四键骨架，没有独立 businessKey 索引 | 保持；SQL Server 2022 本机真实容器已验证 append/file_key/登记表/索引/列类型/replace/8 路并发；PostgreSQL 16 与 MySQL 8.4 本机真实容器已验证 typed file_key、批量写与 replace；Oracle 不在当前 .NET 目标列表 |
+
+## 采集绑定是什么
+
+`CollectionBinding` 是**一次真实部署关系**，不是工作流副本：
+
+```text
+机台（Machine）
+  × 文件配置（FileProfile：解析/映射/校验/目标表/文件登记表）
+  × 工作流模板版本（WorkflowDefinition + published version）
+  → 一条 CollectionBinding
+     sourceResourceId      # 从哪台机台/哪个资源取文件
+     targetResourceIds     # 写到哪些目标
+     trigger               # 手动/定时/文件监听
+     parameters            # catchUpDays、lateProbeDays 等运行参数
+     enabled               # 操作员的启停开关
+```
+
+职责边界：
+
+- `WorkflowDefinition` 只描述“怎么处理文件”，是可复用模板。
+- `FileProfile` 只描述“怎么解析/映射/校验”，可被多条绑定复用。
+- `Machine`、`Resource`、`Credential` 只描述环境与秘密，不进入工作流定义。
+- **`CollectionBinding` 才是业务部署实例**：80 台机台 × 10 个格式 = 800 条绑定，仍然只有一份工作流模板。操作员对绑定做运行、补采、暂停、升级模板版本、标记维护日；调度器也以绑定为自动运行单位。
+- 一个工作流一旦被任一绑定引用，模板级 schedule/file 自动触发就被抑制，绑定 trigger 是唯一自动调度权威；手动设计器运行仍可用于调试模板。
 
 ## 业务日期语义分析
 

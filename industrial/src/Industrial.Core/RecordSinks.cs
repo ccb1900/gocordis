@@ -498,13 +498,13 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
     private readonly SinkWriteOptions _options;
 
     public SqlServerRecordSink(string connectionString, string table = "records",
-        string? targetId = null, string writeMode = "append", string? businessKey = null,
+        string? targetId = null, string writeMode = "append",
         SinkWriteOptions? options = null)
     {
         _connectionString = connectionString;
         _options = options ?? SinkWriteOptions.From(new Dictionary<string, object?>
         {
-            ["writeMode"] = writeMode, ["businessKey"] = businessKey,
+            ["writeMode"] = writeMode,
         });
         _rawTable = SqlIdentifier.Validate(
             string.IsNullOrWhiteSpace(_options.Table) ? table : _options.Table);

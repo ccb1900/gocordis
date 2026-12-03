@@ -22,7 +22,7 @@ public sealed class SqlServerSinkTests
         var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_SQLSERVER_CONNECTION")!;
         var table = $"IndustrialRecords_{Guid.NewGuid():N}";
         var sink = new SqlServerRecordSink(connectionString, table, "sqlserver",
-            "append", null, SinkWriteOptions.From(new Dictionary<string, object?>
+            "append", SinkWriteOptions.From(new Dictionary<string, object?>
             {
                 ["keyScope"] = "global",
                 ["table"] = table,
@@ -75,7 +75,7 @@ public sealed class SqlServerSinkTests
             ["fileKeyNode"] = node,
         });
         var sink = new SqlServerRecordSink(connectionString, dataTable, "sqlserver-file-key",
-            "append", null, options);
+            "append", options);
         try
         {
             var first = await sink.WriteAsync("file-a", Stream(records), "key-a");
@@ -158,7 +158,7 @@ public sealed class SqlServerSinkTests
             ["businessGroup"] = "laser",
         });
         var sink = new SqlServerRecordSink(connectionString, dataTable, "sqlserver-replace",
-            "replace", null, options);
+            "replace", options);
         try
         {
             var first = await sink.WriteAsync("file-a",
@@ -216,7 +216,7 @@ public sealed class SqlServerSinkTests
                     $"sqlserver-source|202611/file-{index}.log|1|HASH",
                     $"202611/file-{index}.log", 1, DateTimeOffset.UtcNow, "HASH", "sqlserver-source");
                 var sink = new SqlServerRecordSink(connectionString, dataTable,
-                    $"sqlserver-concurrent-{index}", "append", null, options);
+                    $"sqlserver-concurrent-{index}", "append", options);
                 return await sink.WriteAsync($"file-{index}",
                     Stream([RecordFor(source, sourceDate, $"r{index}", $"{index}")]),
                     $"key-{index}");
@@ -279,7 +279,7 @@ public sealed class SqlServerSinkTests
                 var writes = Enumerable.Range(0, writers).Select(index =>
                 {
                     var sink = new SqlServerRecordSink(connectionString, dataTable,
-                        $"sqlserver-replace-{index}", "replace", null, options);
+                        $"sqlserver-replace-{index}", "replace", options);
                     return sink.WriteAsync($"file-{index}",
                         Stream([RecordFor(Source(index), sourceDate, $"r{index}", $"{index}{readingSuffix}")]),
                         $"key-{index}").AsTask();
@@ -333,7 +333,7 @@ public sealed class SqlServerSinkTests
             .Select(index => RecordFor(source, sourceDate, $"batch-{index}", $"{index % 100}"))
             .ToArray();
         var sink = new SqlServerRecordSink(connectionString, table, "sqlserver-batch",
-            "append", null, SinkWriteOptions.From(new Dictionary<string, object?>
+            "append", SinkWriteOptions.From(new Dictionary<string, object?>
             {
                 ["table"] = table,
             }));

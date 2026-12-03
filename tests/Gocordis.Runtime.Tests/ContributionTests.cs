@@ -49,6 +49,11 @@ public sealed class ContributionTests
         var owner = ContributionOwner.For("plugin", "component");
         var api = new ApiGateway();
         api.RegisterQuery("health", () => new JsonObject { ["ok"] = true }, owner);
+        api.RegisterQuery("search", query => new JsonObject
+        {
+            ["filter"] = query.GetValueOrDefault("filter") ?? string.Empty,
+            ["page"] = query.GetValueOrDefault("page") ?? "0",
+        }, owner);
         api.RegisterCommand("reload", _ =>
         {
             executed = true;
@@ -56,6 +61,9 @@ public sealed class ContributionTests
         }, owner);
 
         Assert.True(api.Query("health")!["ok"]!.GetValue<bool>());
+        Assert.Equal("needle", api.Query("search",
+            new Dictionary<string, string> { ["filter"] = "needle", ["page"] = "2" })!
+            ["filter"]!.GetValue<string>());
         Assert.True(await api.ExecuteAsync("reload", null));
         Assert.True(executed);
         Assert.False(await api.ExecuteAsync("missing", null));

@@ -208,6 +208,70 @@ public sealed class BindingSchedulerTests
         }
     }
 
+    [Fact]
+    public async Task WorkflowScheduleYieldsToBindingScheduleAuthority()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"industrial-authority-{Guid.NewGuid():N}");
+        var sourceRoot = Path.Combine(root, "source");
+        Directory.CreateDirectory(sourceRoot);
+        var completedDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot, $"{completedDate:yyyyMMdd}.csv"),
+            "record_id,reading\n1,42\n");
+        try
+        {
+            await using var runtime = CreateRuntime(root, sourceRoot, concurrency: 2,
+                out var api, out _, out var ledger, out var bindings);
+            var definition = new WorkflowDefinition(
+                "authority-template", "Authority template", 1,
+                [
+                    new WorkflowNode("src", "industrial.filesystem.local",
+                        new Dictionary<string, object?> { ["resourceId"] = "source-1" }, 0, 0),
+                    new WorkflowNode("read", "industrial.reader.csv",
+                        new Dictionary<string, object?>(), 100, 0),
+                    new WorkflowNode("store", "industrial.sink.sqlite",
+                        new Dictionary<string, object?> { ["targetResourceId"] = "authority-target" }, 200, 0),
+                ],
+                [
+                    new WorkflowEdge("src", "files", "read", "input"),
+                    new WorkflowEdge("read", "records", "store", "records"),
+                ],
+                new TriggerDefinition("schedule", "*/1 * * * *", null,
+                    new Dictionary<string, object?> { ["resourceId"] = "source-1" }),
+                ["source-1"], new Dictionary<string, object?>());
+            Assert.True(await api.ExecuteAsync("industrial/save-workflow",
+                JsonSerializer.SerializeToNode(definition)));
+            Assert.True(await api.ExecuteAsync("industrial/publish-workflow",
+                new JsonObject { ["workflowId"] = definition.WorkflowId }));
+            Assert.True(await api.ExecuteAsync("industrial/import-file-profiles", new JsonObject
+            {
+                ["csv"] = "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required\n" +
+                          "p-authority,Profile,*.csv,csv,,true,utf-8,value=reading,value\n",
+            }));
+            Assert.True(await api.ExecuteAsync("industrial/import-bindings", new JsonObject
+            {
+                ["csv"] = "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
+                          "sourceResourceId,targetResourceIds,triggerKind,cron\n" +
+                          "authority-binding,Authority binding,m-authority,authority-template,1," +
+                          "p-authority,source-1,authority-target,manual,\n",
+            }));
+            Assert.Single(await bindings.ListAsync());
+
+            // The workflow has a due schedule, but it is deployed through a
+            // binding: the workflow timer must not create a direct run.
+            Assert.True(await api.ExecuteAsync("industrial/scheduler-tick", null));
+            Assert.Empty(await ledger.ListRunsAsync());
+
+            // The binding scheduler remains the one owner of automatic runs for
+            // this workflow; a manual binding is still scanned but not fired.
+            Assert.True(await api.ExecuteAsync("industrial/binding-scheduler-tick", null));
+            Assert.Empty(await ledger.ListRunsAsync());
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
     private static Runtime CreateRuntime(
         string root, string sourceRoot, int concurrency,
         out ApiGateway api, out INodeCatalog nodes, out ICollectionLedger ledger,

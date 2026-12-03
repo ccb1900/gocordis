@@ -308,13 +308,13 @@ public sealed class IndustrialElsaComponent : Component
         timers.IntervalOwned(context, schedulerInterval, async () =>
         {
             await RunDueSchedulesAsync(workflows, ledger, resources, vault,
-                planner, source, reader, stage, sinkFactories, sink, archive,
+                planner, source, reader, stage, sinkFactories, sink, archive, bindings,
                 context.CancellationToken);
             await RunDueBindingSchedulesAsync(bindings, profiles, workflows,
                 ledger, resources, vault, planner, source, reader, stage, sinkFactories,
                 sink, archive, context.CancellationToken);
             await RunFileWatchesAsync(workflows, ledger, resources, vault, planner, source,
-                reader, stage, sinkFactories, sink, archive, context.CancellationToken);
+                reader, stage, sinkFactories, sink, archive, bindings, context.CancellationToken);
         });
         await context.EffectAsync(
             () =>
@@ -418,7 +418,7 @@ public sealed class IndustrialElsaComponent : Component
                 api.RegisterCommand("industrial/scheduler-tick", async _ =>
                 {
                     await RunDueSchedulesAsync(workflows, ledger, resources, vault,
-                        planner, source, reader, stage, sinkFactories, sink, archive,
+                        planner, source, reader, stage, sinkFactories, sink, archive, bindings,
                         context.CancellationToken);
                 }, owner);
                 api.RegisterCommand("industrial/binding-scheduler-tick", async _ =>
@@ -911,12 +911,16 @@ public sealed class IndustrialElsaComponent : Component
         ICollectionLedger ledger, IResourceRegistry resources, ICredentialVault vault,
         IHistoricalRangePlanner planner, IFileSource source, IRecordReader reader,
         IStageOutputStore stage, Broker<IRecordSinkFactory> factories,
-        IRecordSink sink, IArchiveSink archive, CancellationToken ct)
+        IRecordSink sink, IArchiveSink archive, ICollectionBindingRegistry bindings,
+        CancellationToken ct)
     {
         try
         {
             var now = DateTimeOffset.UtcNow;
             var allPublished = (await workflows.ListAllPublishedAsync()).ToArray();
+            var boundWorkflows = (await bindings.ListAsync(ct))
+                .Select(binding => binding.WorkflowId)
+                .ToHashSet(StringComparer.Ordinal);
             var latest = allPublished
                 .GroupBy(item => item.WorkflowId, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.Max(item => item.Version),
@@ -928,6 +932,11 @@ public sealed class IndustrialElsaComponent : Component
                          .ThenBy(item => item.Version))
             {
                 ct.ThrowIfCancellationRequested();
+                // Binding is the scheduling authority for every workflow it
+                // deploys. Suppressing the template trigger prevents the same
+                // workflow from running once directly and once through a
+                // machine/profile binding. Manual designer runs remain allowed.
+                if (boundWorkflows.Contains(item.WorkflowId)) continue;
                 var trigger = item.Definition.Trigger;
                 var isSchedule = trigger.Kind == "schedule" &&
                                  CronExpression.TryParse(trigger.Cron ?? string.Empty, out var _);
@@ -1987,12 +1996,17 @@ public sealed class IndustrialElsaComponent : Component
         IWorkflowRegistry workflows, ICollectionLedger ledger, IResourceRegistry resources,
         ICredentialVault vault, IHistoricalRangePlanner planner, IFileSource source,
         IRecordReader reader, IStageOutputStore stage, Broker<IRecordSinkFactory> sinkFactories,
-        IRecordSink sink, IArchiveSink archive, CancellationToken ct)
+        IRecordSink sink, IArchiveSink archive, ICollectionBindingRegistry bindings,
+        CancellationToken ct)
     {
+        var boundWorkflows = (await bindings.ListAsync(ct))
+            .Select(binding => binding.WorkflowId)
+            .ToHashSet(StringComparer.Ordinal);
         var published = (await workflows.ListAllPublishedAsync())
             .GroupBy(item => item.WorkflowId)
             .Select(group => group.OrderByDescending(item => item.Version).First())
             .Where(item => item.Definition.Trigger.Kind == "file")
+            .Where(item => !boundWorkflows.Contains(item.WorkflowId))
             .ToArray();
         // A file trigger is a daily "collect yesterday" shortcut. Never let it
         // process the still-open current business date; each workflow may have

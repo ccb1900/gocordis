@@ -280,11 +280,29 @@ public interface IFileProfileRegistry
     ValueTask<bool> RemoveAsync(string id, CancellationToken ct = default);
 }
 
+public sealed record BindingCount(string Key, int Count);
+
+/// <summary>One server-paged binding window plus whole-registry counts. The
+/// page is filtered in SQL; the summary deliberately covers every binding so
+/// impact counts stay correct even when the table shows only 20 rows.</summary>
+public sealed record BindingPage(
+    IReadOnlyList<CollectionBindingDefinition> Items,
+    int Total,
+    int Page,
+    int PageSize,
+    IReadOnlyList<BindingCount> ByWorkflow,
+    IReadOnlyList<BindingCount> ByFileProfile,
+    IReadOnlyList<BindingCount> ByMachine,
+    int Enabled,
+    int Disabled);
+
 public interface ICollectionBindingRegistry
 {
     ValueTask<CollectionBindingDefinition> RegisterAsync(CollectionBindingDefinition binding, CancellationToken ct = default);
     ValueTask<CollectionBindingDefinition?> GetAsync(string id, CancellationToken ct = default);
     ValueTask<IReadOnlyList<CollectionBindingDefinition>> ListAsync(CancellationToken ct = default);
+    ValueTask<BindingPage> ListPageAsync(
+        int skip, int take, string? filter = null, CancellationToken ct = default);
     ValueTask<BindingPreview> PreviewBulkAsync(
         IReadOnlyList<string> machineIds, IReadOnlyList<string> fileProfileIds,
         string workflowId, int workflowVersion, string sourceResourcePattern,

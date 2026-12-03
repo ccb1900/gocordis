@@ -429,7 +429,9 @@ public sealed class ApiGateway
     public static readonly Key<ApiGateway> Key = new("console-api-gateway");
 
     private readonly object _sync = new();
-    private readonly Dictionary<string, (ContributionOwner Owner, Func<JsonNode?> Handler)> _queries = [];
+    private static readonly IReadOnlyDictionary<string, string> NoQueryParameters =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+    private readonly Dictionary<string, (ContributionOwner Owner, Func<IReadOnlyDictionary<string, string>, JsonNode?> Handler)> _queries = [];
     private readonly Dictionary<string, (ContributionOwner Owner, Func<JsonNode?, ValueTask> Handler)> _commands = [];
 
     public IReadOnlyCollection<string> Queries
@@ -442,7 +444,15 @@ public sealed class ApiGateway
         get { lock (_sync) { return _commands.Keys.ToArray(); } }
     }
 
-    public void RegisterQuery(string name, Func<JsonNode?> handler, ContributionOwner owner)
+    public void RegisterQuery(string name, Func<JsonNode?> handler, ContributionOwner owner) =>
+        RegisterQuery(name, _ => handler(), owner);
+
+    /// <summary>Parameter-aware query. The web transport passes the query
+    /// string as a read-only dictionary; plugins still own their filter
+    /// semantics and remain the only readers of their data.</summary>
+    public void RegisterQuery(
+        string name, Func<IReadOnlyDictionary<string, string>, JsonNode?> handler,
+        ContributionOwner owner)
     {
         lock (_sync)
         {
@@ -464,15 +474,17 @@ public sealed class ApiGateway
         }
     }
 
-    public JsonNode? Query(string name)
+    public JsonNode? Query(string name) => Query(name, NoQueryParameters);
+
+    public JsonNode? Query(string name, IReadOnlyDictionary<string, string> parameters)
     {
-        Func<JsonNode?>? handler;
+        Func<IReadOnlyDictionary<string, string>, JsonNode?>? handler;
         lock (_sync)
         {
             handler = _queries.TryGetValue(name, out var entry) ? entry.Handler : null;
         }
 
-        return handler?.Invoke();
+        return handler?.Invoke(parameters);
     }
 
     public async ValueTask<bool> ExecuteAsync(string name, JsonNode? payload, CancellationToken cancellationToken = default)

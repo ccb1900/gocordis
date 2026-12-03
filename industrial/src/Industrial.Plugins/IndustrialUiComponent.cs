@@ -55,7 +55,6 @@ public sealed class IndustrialUiComponent : Component
     private const int MaxPageSize = 1000;
     private const int MaxPageVariants = 20;
     private JsonObject? _lastImportPreview;
-    private JsonObject? _lastTargetBrowse;
     private JsonObject? _lastBindingPreview;
     private SnapshotCleanupReport? _lastSnapshotReport;
     private string? _snapshotMaintenanceError;
@@ -250,7 +249,7 @@ public sealed class IndustrialUiComponent : Component
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-binding-console",
-                    ["query"] = "industrial/bindings",
+                    ["query"] = "industrial/bindings-query",
                 }),
                 Order: 79, Group: "工业采集"),
             new UiPageDefinition(
@@ -438,6 +437,36 @@ public sealed class IndustrialUiComponent : Component
             return new JsonArray(bindings.ListAsync().GetAwaiter().GetResult()
                 .Skip(skip).Take(take)
                 .Select(binding => JsonSerializer.SerializeToNode(binding, WireJson)).ToArray());
+        }
+
+        JsonNode? BindingPageQuery(IReadOnlyDictionary<string, string> query)
+        {
+            var page = int.TryParse(query.GetValueOrDefault("page"), out var requestedPage)
+                ? Math.Clamp(requestedPage, 0, 100_000) : 0;
+            var pageSize = int.TryParse(query.GetValueOrDefault("pageSize"), out var requestedSize)
+                ? Math.Clamp(requestedSize, 1, 200) : 20;
+            var filter = query.GetValueOrDefault("filter") ?? string.Empty;
+            var result = bindings.ListPageAsync(page * pageSize, pageSize, filter)
+                .GetAwaiter().GetResult();
+            static JsonObject Counts(IReadOnlyList<BindingCount> counts) =>
+                new(counts.Select(count =>
+                    KeyValuePair.Create<string, JsonNode?>(count.Key, JsonValue.Create(count.Count))));
+            return new JsonObject
+            {
+                ["items"] = new JsonArray(result.Items.Select(item =>
+                    (JsonNode?)JsonSerializer.SerializeToNode(item, WireJson)).ToArray()),
+                ["total"] = result.Total,
+                ["page"] = result.Page,
+                ["pageSize"] = result.PageSize,
+                ["summary"] = new JsonObject
+                {
+                    ["byWorkflow"] = Counts(result.ByWorkflow),
+                    ["byFileProfile"] = Counts(result.ByFileProfile),
+                    ["byMachine"] = Counts(result.ByMachine),
+                    ["enabled"] = result.Enabled,
+                    ["disabled"] = result.Disabled,
+                },
+            };
         }
 
         var queries = new (string Name, Func<JsonNode?> Handler)[]
@@ -637,8 +666,6 @@ public sealed class IndustrialUiComponent : Component
                 ? null : (JsonNode)_lastBindingPreview.DeepClone()),
             ("industrial/import-preview", () => _lastImportPreview is null
                 ? null : (JsonNode)_lastImportPreview.DeepClone()),
-            ("industrial/target-browse-result", () => _lastTargetBrowse is null
-                ? null : (JsonNode)_lastTargetBrowse.DeepClone()),
             ("industrial/snapshot-status", () => new JsonObject
             {
                 ["report"] = _lastSnapshotReport is null
@@ -715,6 +742,16 @@ public sealed class IndustrialUiComponent : Component
                 }).OrderBy(node => node!["resourceId"]!.GetValue<string>(), StringComparer.Ordinal).ToArray())),
         };
         foreach (var (name, handler) in queries)
+        {
+            await context.EffectAsync(
+                () => { api.RegisterQuery(name, handler, owner); return ValueTask.CompletedTask; },
+                () => { api.UnregisterQuery(owner, name); return ValueTask.CompletedTask; });
+        }
+        foreach (var (name, handler) in new
+                 (string Name, Func<IReadOnlyDictionary<string, string>, JsonNode?> Handler)[]
+                 {
+                     ("industrial/bindings-query", BindingPageQuery),
+                 })
         {
             await context.EffectAsync(
                 () => { api.RegisterQuery(name, handler, owner); return ValueTask.CompletedTask; },
@@ -1505,6 +1542,15 @@ public sealed class IndustrialUiComponent : Component
         var ids = body["ids"] is JsonArray array
             ? array.Select(node => node?.GetValue<string>()).Where(id => id is not null).ToArray()
             : [];
+        // The page is server-paged; the client cannot send "all ids". A
+        // workflow-scoped upgrade is resolved on the server from the registry.
+        if (ids.Length == 0 && Text(body, "workflowId") is { Length: > 0 } workflowId)
+        {
+            ids = (await bindings.ListAsync())
+                .Where(binding => string.Equals(binding.WorkflowId, workflowId, StringComparison.Ordinal))
+                .Select(binding => binding.Id)
+                .ToArray();
+        }
         foreach (var id in ids)
         {
             var binding = await bindings.GetAsync(id!)
@@ -2125,7 +2171,7 @@ public sealed class IndustrialUiComponent : Component
                 rows.Add(row);
             }
         }
-        _lastTargetBrowse = new JsonObject
+        var report = new JsonObject
         {
             ["resourceId"] = resourceId,
             ["table"] = table,
@@ -2135,6 +2181,9 @@ public sealed class IndustrialUiComponent : Component
             ["offset"] = offset,
             ["limit"] = 200,
         };
+        // Request-scoped result: two operators browsing different targets must
+        // never read each other's rows from a process-global slot.
+        PublishPreview(api, owner, requestId, report);
     }
 
     private static List<FileColumnDefinition> ParseColumns(string json)

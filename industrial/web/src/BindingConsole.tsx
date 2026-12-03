@@ -33,6 +33,10 @@ const previewColumns = [
 
 export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx: Context }) {
   const [bindings, setBindings] = useState<any[]>([]);
+  const [bindingTotal, setBindingTotal] = useState(0);
+  const [bindingPage, setBindingPage] = useState(0);
+  const [bindingSummary, setBindingSummary] = useState<any>({});
+  const [bindingSearchOptions, setBindingSearchOptions] = useState<any[]>([]);
   const [machines, setMachines] = useState<any[]>([]);
   const [profiles, setProfiles] = useState<any[]>([]);
   const [workflows, setWorkflows] = useState<any[]>([]);
@@ -73,12 +77,8 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [busy, setBusy] = useState(false);
   const previewCache = useRef<{ signature: string; report: any } | null>(null);
 
-  const load = useCallback(async () => {
+  const loadReferences = useCallback(async () => {
     try {
-      // 80 x 10 = 800 bindings must be inspectable in one operational view.
-      // The full query returns the complete list; the table keeps its compact
-      // client-side pagination below.
-      setBindings(rows(await ctx.hubQuery(block?.query ?? "industrial/bindings")));
       const loadedMachines = rows(await ctx.hubQuery("industrial/machines"));
       setMachines(loadedMachines);
       setMachineIds((current) =>
@@ -88,8 +88,42 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       setResourceOptions(rows(await ctx.hubQuery("industrial/resources")));
       try { setStatus(await ctx.hubQuery("industrial/binding-status")); } catch { /* diagnostics only */ }
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+  }, [ctx]);
+
+  const loadBindings = useCallback(async (nextPage: number, nextFilter: string) => {
+    try {
+      const raw = await ctx.hubQuery(block?.query ?? "industrial/bindings-query", {
+        page: String(Math.max(0, nextPage)),
+        pageSize: "20",
+        filter: nextFilter,
+      });
+      const data = unwrapData(raw) as any;
+      const items = Array.isArray(data) ? data : data?.items ?? [];
+      setBindings(Array.isArray(items) ? items : []);
+      setBindingTotal(Number(data?.total ?? items.length ?? 0));
+      setBindingPage(Number(data?.page ?? nextPage));
+      setBindingSummary(data?.summary ?? {});
+    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }, [block?.query, ctx]);
-  useEffect(() => { void load(); }, [load]);
+
+  const load = useCallback(async () => {
+    await Promise.all([loadReferences(), loadBindings(0, filter)]);
+  }, [filter, loadBindings, loadReferences]);
+  useEffect(() => { void loadReferences(); }, [loadReferences]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadBindings(0, filter); }, 250);
+    return () => window.clearTimeout(timer);
+  }, [filter, loadBindings]);
+
+  const searchBindings = useCallback(async (needle: string) => {
+    try {
+      const raw = await ctx.hubQuery("industrial/bindings-query", {
+        page: "0", pageSize: "50", filter: needle,
+      });
+      const data = unwrapData(raw) as any;
+      setBindingSearchOptions(Array.isArray(data?.items) ? data.items : []);
+    } catch { /* the maintenance picker keeps the current page on failure */ }
+  }, [ctx]);
 
   // Cross-page handoffs preselect the workflow from the quick wizard and the
   // machine row from the machine console.
@@ -366,14 +400,17 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   }, [ctx, bindingCsv]);
 
   const upgradeVersionAll = useCallback(async () => {
+    if (!workflowId) { setError("请先选择工作流"); return; }
     setBusy(true); setError(null);
     try {
-      const ids = bindings.filter((row) => row.workflowId === workflowId).map((row) => row.id);
-      await ctx.hubCommand("industrial/upgrade-binding-version", { ids, version: upgradeVersion });
+      // The visible table is one server page; the server resolves every
+      // binding of this workflow from the registry, not from this page.
+      await ctx.hubCommand("industrial/upgrade-binding-version",
+        { workflowId, version: upgradeVersion });
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
-  }, [bindings, ctx, load, upgradeVersion, workflowId]);
+  }, [ctx, load, upgradeVersion, workflowId]);
 
   const importCsv = useCallback(async () => {
     setBusy(true); setError(null);
@@ -489,8 +526,9 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         日常配置请使用上方选择器；下方原始 ID 字段保留给批量粘贴与兼容导入。
       </Typography.Text>
       <Typography.Text type="secondary" style={{ display: "block" }}>
-        影响范围：工作流 {workflowId || "未选择"} 当前被 {bindings.filter((row) => row.workflowId === workflowId).length} 条绑定引用；
-        文件格式 {profileIds.length ? profileIds.join(", ") : "未选择"} 当前被 {bindings.filter((row) => profileIds.includes(row.fileProfileId)).length} 条绑定使用。
+        影响范围：工作流 {workflowId || "未选择"} 当前被 {Number(bindingSummary?.byWorkflow?.[workflowId ?? ""] ?? 0)} 条绑定引用；
+        文件格式 {profileIds.length ? profileIds.join(", ") : "未选择"} 当前被 {profileIds.reduce(
+          (sum, profile) => sum + Number(bindingSummary?.byFileProfile?.[profile] ?? 0), 0)} 条绑定使用。
       </Typography.Text>
       <Typography.Title level={5} style={{ margin: 0 }}>2. 设备 × 格式关系（显式组合）</Typography.Title>
       <Typography.Text type="secondary" style={{ display: "block" }}>
@@ -705,16 +743,17 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       </Typography.Text>
       <Input aria-label="绑定筛选" placeholder="按绑定名称/ID筛选" value={filter}
         onChange={(e: any) => setFilter(e.target.value)} />
-      <Table rowKey="id" dataSource={bindings.filter((row) => {
-        const needle = filter.trim().toLocaleLowerCase();
-        if (!needle) return true;
-        // Search every visible column, case-insensitively.
-        return [row.id, row.name, row.machineId, row.fileProfileId, row.workflowId,
-          row.workflowVersion, row.sourceResourceId,
-          ...(row.targetResourceIds ?? []),
-          ...Object.entries(row.parameters ?? {}).flatMap(([key, value]) => [key, String(value)]),
-          row.enabled ? "恢复" : "暂停"].some((value) => String(value ?? "").toLocaleLowerCase().includes(needle));
-      })} pagination={{ pageSize: 20 }}
+      <Typography.Text type="secondary">
+        共 {bindingTotal} 条绑定；当前显示第 {bindingPage + 1} 页（每页 20 条），筛选由服务端执行。
+      </Typography.Text>
+      <Table rowKey="id" dataSource={bindings}
+        pagination={{
+          current: bindingPage + 1,
+          pageSize: 20,
+          total: bindingTotal,
+          showSizeChanger: false,
+          onChange: (page: number) => void loadBindings(page - 1, filter),
+        }}
         columns={[
           { title: "绑定", dataIndex: "name" },
           { title: "机台", dataIndex: "machineId" },
@@ -864,10 +903,13 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         </Typography.Text>
         <Space wrap>
           <Field label="绑定">
-            <Select aria-label="维护绑定" allowClear placeholder="选择绑定"
-              value={maintenanceBinding} style={{ minWidth: 220 }} showSearch optionFilterProp="label"
+            <Select aria-label="维护绑定" allowClear placeholder="搜索绑定（服务端按名称/ID）"
+              value={maintenanceBinding} style={{ minWidth: 220 }} showSearch filterOption={false}
+              onSearch={(value: string) => void searchBindings(value)}
               onChange={(id: string | undefined) => setMaintenanceBinding(id ?? undefined)}
-              options={bindings.map((row) => ({ value: row.id, label: `${row.name} (${row.id})` }))} />
+              options={Array.from(new Map(
+                [...bindings, ...bindingSearchOptions].map((row) => [row.id, row])).values())
+                .map((row) => ({ value: row.id, label: `${row.name} (${row.id})` }))} />
           </Field>
           <Field label="业务日期">
             <Input aria-label="维护日期" placeholder="yyyy-MM-dd" value={maintenanceDate}

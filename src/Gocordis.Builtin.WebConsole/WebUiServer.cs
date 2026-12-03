@@ -264,14 +264,18 @@ public sealed class WebUiServer : IAsyncDisposable
             ["resources"] = ResourceNodes(host.Ui),
         }));
 
-        _app.MapGet("/api/query/{**name}", (string name) =>
+        _app.MapGet("/api/query/{**name}", (string name, HttpContext context) =>
         {
             // Reads stay open in the remote-without-policy mode; an explicit
             // policy may still restrict query access.
             IResult? denial = _accessPolicy is null ? null : Deny(ConsoleAccessScope.Query);
             if (denial is not null) return denial;
 
-            var result = host.Api.Query(name);
+            var parameters = context.Request.Query.ToDictionary(
+                pair => pair.Key,
+                pair => pair.Value.ToString(),
+                StringComparer.Ordinal);
+            var result = host.Api.Query(name, parameters);
             return result is null
                 ? ApiResults.Error(StatusCodes.Status404NotFound, "not_found", $"unknown query '{name}'")
                 : ApiResults.Data(result);

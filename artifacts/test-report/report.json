@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-03T13:28:58.870708+00:00",
+  "generatedAt": "2026-12-03T14:03:53.589005+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "ef5000c1ef4080aa50cf74d08b446432719e7524",
+  "commit": "db97f499b771d48956e1bc6d07020f152b0feaaa",
   "statusVocabulary": [
     "passed",
     "skipped",
@@ -69,7 +69,7 @@
       "exitCode": 0,
       "executionStatus": "passed",
       "countStatus": "parsed",
-      "passed": 263,
+      "passed": 267,
       "skipped": 0,
       "log": "industrial-dotnet.log"
     },
@@ -156,7 +156,7 @@
     }
   ],
   "totals": {
-    "passed": 1169,
+    "passed": 1173,
     "skipped": 24,
     "failedSuites": [],
     "unparsedSuites": [],
@@ -652,7 +652,7 @@
     {
       "requirement": "unified test report",
       "status": "failed",
-      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1169, \"skipped\": 24, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
+      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1173, \"skipped\": 24, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
     },
     {
       "requirement": "run path unification: legacy run-collection command is removed; collections run only through Elsa and the shared ledger",

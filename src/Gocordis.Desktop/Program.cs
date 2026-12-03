@@ -1,0 +1,92 @@
+using System.Runtime.InteropServices;
+
+namespace Gocordis.Desktop;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        var localApplicationData = Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData);
+        var logPath = DesktopPaths.LogPath(localApplicationData);
+        using var log = new DesktopLog(logPath);
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        Console.SetOut(log.Tee(originalOut));
+        Console.SetError(log.Tee(originalError));
+        AppDomain.CurrentDomain.UnhandledException += (_, eventArgs) =>
+        {
+            var exception = eventArgs.ExceptionObject as Exception
+                            ?? new InvalidOperationException("unknown desktop failure");
+            log.Error("unhandled desktop failure", exception);
+        };
+
+        if (args.Any(arg => arg is "--help" or "-h"))
+        {
+            NativeTray.MessageBox(IntPtr.Zero, DesktopOptions.UsageText,
+                "Gocordis Desktop", 0x00000040);
+            return 0;
+        }
+
+        DesktopOptions options;
+        try
+        {
+            options = DesktopOptions.Parse(args, AppContext.BaseDirectory,
+                localApplicationData, Environment.CurrentDirectory);
+        }
+        catch (Exception exception)
+        {
+            log.Error("invalid desktop options", exception);
+            NativeTray.MessageBox(IntPtr.Zero,
+                $"{exception.Message}{Environment.NewLine}{Environment.NewLine}" +
+                DesktopOptions.UsageText,
+                "Gocordis Desktop", 0x00000010);
+            return 1;
+        }
+
+        var environment = new DesktopEnvironment(options, localApplicationData, log);
+        switch (options.Command)
+        {
+            case DesktopCommand.Install:
+                var installed = environment.Install();
+                NativeTray.MessageBox(IntPtr.Zero,
+                    installed
+                        ? "已创建桌面图标并启用当前用户开机启动。"
+                        : $"桌面集成未完全成功，请查看日志：{logPath}",
+                    "Gocordis Desktop", installed ? 0x00000040u : 0x00000030u);
+                return installed ? 0 : 1;
+            case DesktopCommand.Uninstall:
+                environment.Uninstall();
+                NativeTray.MessageBox(IntPtr.Zero,
+                    "已删除桌面图标和开机启动项；数据与插件未删除。",
+                    "Gocordis Desktop", 0x00000040);
+                return 0;
+        }
+
+        using var singleInstance = new SingleInstance();
+        if (!singleInstance.IsOwner)
+        {
+            singleInstance.SignalOpen();
+            return 0;
+        }
+
+        if (options.FirstRunSetup) environment.EnsureFirstRunSetup();
+        using var tray = new TrayHost(options, environment, log);
+        singleInstance.OpenRequested += tray.OpenConsoleWhenReady;
+        singleInstance.StartServing();
+        try
+        {
+            return tray.Run();
+        }
+        catch (Exception exception)
+        {
+            log.Error("tray host failed", exception);
+            NativeTray.MessageBox(IntPtr.Zero,
+                $"Gocordis 桌面壳启动失败：{exception.Message}{Environment.NewLine}" +
+                $"日志：{logPath}",
+                "Gocordis Desktop", 0x00000010);
+            return 1;
+        }
+    }
+}

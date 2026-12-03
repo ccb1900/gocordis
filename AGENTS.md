@@ -10,7 +10,7 @@ Normative words: **MUST** (required), **SHOULD** (expected), **MAY** (permitted)
 
 A **.NET 10 plugin runtime and application platform** implementing the paper *A Programming Paradigm for Spatiotemporal Composability* (`docs/论文.pdf`, C01–C40). Time dimension = reversible effects with LIFO inverses; space dimension = declarative, reactively resolved capabilities. It is no longer a Go project: the Go tree is a frozen baseline, kept only as reference and verification input.
 
-- **Product entry**: `dotnet run --project src/Gocordis.Platform -- --manifest <file> --store <dir> [--address <url>] [--host web] [--validate-only]`. Web is the only runnable UI host; WinForms/Avalonia are render-plan profiles kept for future native hosts and are rejected by the CLI.
+- **Product entry**: `dotnet run --project src/Gocordis.Platform -- --manifest <file> --store <dir> [--address <url>] [--host web] [--validate-only]`. Web is the only runnable UI host; WinForms/Avalonia are render-plan profiles kept for future native hosts and are rejected by the CLI. The optional Windows tray shell (`src/Gocordis.Desktop`) starts that same `PlatformApplication` in-process; it is a presentation shell, not a second UI host or lifecycle authority.
 - **Runnable full loop**: `bash samples/SpatiotemporalShowcase/build-and-run.sh <out>` (build → real `.gocordis-plugin` packages → install → manifest → platform), see its README.
 - **Current state / counts / CI caveats**: `docs/current-status.md` (and `README.md` as pointer). Never treat a historical SHA or CI result as proof for the current HEAD.
 
@@ -52,6 +52,7 @@ Actual `ProjectReference` graph (enforced where noted by `BoundaryTests.cs` / PC
 | UI profiles | `Gocordis.UI.Hosts` | Core, Plugins | Web/WinForms/Avalonia render plans only. |
 | SDK | `Gocordis.Client` | none | Typed console client; does not enter the runtime graph. |
 | Product host | `Gocordis.Platform` | all of the above (not Client) | One Runtime, one Registry, control plane, package store, UI host. **MUST NOT** bypass `UiPackageBinder` by pre-registering raw factories. |
+| Desktop shell | `Gocordis.Desktop` (+ `Gocordis.Desktop.Core`) | Platform, Core (no UI plugin implementation) | Windows tray shell: starts/stops one `PlatformApplication`, opens the Web Console, per-user autostart/shortcut/logs. **MUST NOT** own a Runtime, Registry, page registry or native renderer. |
 | Tooling | `tools/Gocordis.Cli` | Core, Packaging, Plugins, Builtin.WebConsole, Platform | `plugin create/pack/install/...`, `app run`, `doctor`. |
 | Tests | `tests/*` | their subject + allowed samples | Conformance/theorem matrix, boundary gates, product E2E. |
 | Samples | `samples/*`, `samples/SpatiotemporalShowcase` | Core (+Plugins) + own contracts | Plugs must not import each other; share typed contracts via `--shared-assembly`. |

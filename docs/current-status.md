@@ -16,6 +16,8 @@ dotnet run --project src/Gocordis.Platform -- \
 
 Web is the only runnable host; WinForms/Avalonia are render-plan profiles. Console is split into `web/console-runtime` (library), a thin `web/console` shell, and three protected builtin plugin frontends for WebConsole, ControlPlaneUi and InsightUi. Their built ESMs are tracked so a fresh checkout runs without npm.
 
+The Windows desktop shell is `src/Gocordis.Desktop` (+ platform-neutral `Gocordis.Desktop.Core`). It starts the same `PlatformApplication` in-process, exposes a tray menu (open console, restart, data/log folders, per-user autostart, desktop shortcut, exit), writes `%LOCALAPPDATA%\Gocordis\logs\desktop.log`, and uses a per-user mutex/pipe so a second double-click opens the existing console. First run creates `Gocordis.lnk` and the `HKCU\...\Run\GocordisDesktop` value. It does not add a second Runtime, Registry, page table or native UI host. Build with `dotnet build src/Gocordis.Desktop`; publish with `tools/release/publish-desktop.ps1`; acceptance checklist in `docs/guide/desktop.md`.
+
 ## Runnable loops
 
 ```bash
@@ -73,7 +75,7 @@ bash tools/release/test-report.sh artifacts/test-report
 
 ## Known boundaries
 
-- WinForms/Avalonia native hosts, remote plugin marketplace, Koishi runtime features, hot-reload/debug without packing: deferred.
+- WinForms/Avalonia native hosts, remote plugin marketplace, Koishi runtime features, hot-reload/debug without packing: deferred. The Windows tray shell is implemented and compiles, but its real tray/autostart/shortcut behavior still needs Windows runner evidence; macOS cannot execute it.
 - Process/WASM have different boundaries and are not interchangeable “sandboxes”; only `endpoint` value kind is implemented cross-backend.
 - Observation replay can terminate with `SequenceTooOldException`; identity is process-local except for catalog-backed cross-backend keys.
 - The theorem matrices are executable scenario evidence, not mathematical proofs; C38 remains the single accepted paper difference.

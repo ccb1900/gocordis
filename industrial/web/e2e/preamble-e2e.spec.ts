@@ -18,6 +18,10 @@ test("packaged full chain: preamble metadata reaches the target sink", async ({ 
   fs.mkdirSync(e2eSource, { recursive: true });
   fs.writeFileSync(path.join(e2eSource, `${stamp}.csv`),
     "工单号：WO-E2E-9\n设备：CNC-09\n\nrecord_id,reading\n1,42\n2,43\n");
+  // Discovery needs two observations bracketed by the 200 ms quiet period;
+  // on an idle machine the command chain below can beat that window, so
+  // outwait it or the binding runs empty.
+  await page.waitForTimeout(400);
 
   const command = (name: string, data: unknown) =>
     page.request.post(`/api/command/industrial/${name}`, { data });
@@ -66,11 +70,16 @@ test("packaged full chain: preamble metadata reaches the target sink", async ({ 
     layout: {},
   })).ok()).toBe(true);
   expect((await command("publish-workflow", { workflowId: "preamble-flow" })).ok()).toBe(true);
+  // The binding declares its business timezone: the file is named by the
+  // LOCAL yesterday, and the business-date planner defaults to UTC —
+  // without the parameter the run targets UTC's yesterday and finds
+  // nothing between local midnight and 08:00 (+08:00).
   expect((await command("import-bindings", {
     csv: "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
-         "sourceResourceId,targetResourceIds,triggerKind,cron\n" +
+         "sourceResourceId,targetResourceIds,triggerKind,cron,parameters\n" +
          "preamble-binding,Preamble binding,preamble-machine," +
-         "preamble-flow,1,fp-preamble-e2e,source-1,preamble-target,manual,\n",
+         "preamble-flow,1,fp-preamble-e2e,source-1,preamble-target,manual,," +
+         "timezone=Asia/Shanghai\n",
   })).ok()).toBe(true);
   expect((await command("run-binding", {
     bindingId: "preamble-binding", lookbackDays: 1,

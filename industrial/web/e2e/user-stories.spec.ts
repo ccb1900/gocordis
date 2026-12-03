@@ -262,8 +262,10 @@ test("a user repairs a failed target and retries only that delivery", async ({ p
   });
 
   await page.goto("/industrial/executions");
+  // Other specs reuse the broken-target resource, so multiple failed rows
+  // may exist; any failed broken-target delivery is repairable here.
   const brokenRow = page.getByRole("row").filter({ hasText: "broken-target" })
-    .filter({ hasText: "Failed" });
+    .filter({ hasText: "Failed" }).first();
   const retryButton = brokenRow.getByRole("button", { name: "重试此目标" });
   await expect(retryButton).toBeEnabled();
 
@@ -278,7 +280,7 @@ test("a user repairs a failed target and retries only that delivery", async ({ p
 
   await page.goto("/industrial/executions");
   await page.getByRole("row").filter({ hasText: "broken-target" })
-    .filter({ hasText: "Failed" })
+    .filter({ hasText: "Failed" }).first()
     .getByRole("button", { name: "重试此目标" }).click();
   await expect.poll(async () => {
     const response = await page.request.get("/api/query/industrial/execution-center");
@@ -561,7 +563,10 @@ test("a user generates bulk bindings instead of copying workflows", async ({ pag
     return rows.filter((row: { id: string }) => row.id.startsWith("binding:bulk-template:v1:")).length;
   }).toBe(4);
   const workflows = (await (await page.request.get("/api/query/industrial/workflows")).json()).data;
-  expect(workflows.length).toBeLessThan(20);
+  // Batch bindings reuse one template: exactly one bulk-template workflow,
+  // regardless of how many workflows the whole spec session has created.
+  expect(workflows.filter((row: { workflowId: string }) =>
+    row.workflowId === "bulk-template").length).toBe(1);
 
   await bindingStep(page, "4 已建立绑定");
   const bindingsNow = (await (await page.request.get("/api/query/industrial/bindings")).json()).data;

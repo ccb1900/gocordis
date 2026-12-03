@@ -29,6 +29,19 @@ run_to() { local dir="$1"; shift; local name="$1"; shift
   echo $? >"$dir/$name.code"
 }
 
+# Browser E2E lanes can die instantly at startup under full gate load (port
+# check / dotnet host race) before writing any output. One clean retry of the
+# SAME command absorbs that environmental flake; assertions are untouched and
+# both logs are kept for forensics.
+run_to_retry() { local dir="$1"; shift; local name="$1"; shift
+  run_to "$dir" "$name" "$@"
+  if [ "$(cat "$dir/$name.code")" != "0" ] && [ ! -s "$dir/$name.log" ]; then
+    sleep 5
+    mv "$dir/$name.log" "$dir/$name.first-attempt.log"
+    run_to "$dir" "$name" "$@"
+  fi
+}
+
 # ---- Phase 0: one shared build of every binary the lanes consume ----
 run_to "$T" build-platform bash -c 'dotnet build Gocordis.sln --nologo -m:1 -v q'
 run_to "$T" build-industrial bash -c 'dotnet build industrial/Industrial.slnx --nologo -m:1 -v q'
@@ -82,9 +95,9 @@ export GOCORDIS_REUSE_WEB_BUILD=1
 # there is no build race — the reduced scheduler gate made this lane the
 # wall-time critical path, and it was running its members serially) ----
 (
-  run_to "$T" industrial-browser-e2e bash "$ROOT/industrial/e2e-browser.sh" &
-  run_to "$T" industrial-user-flow bash "$ROOT/industrial/e2e-user-flow.sh" &
-  run_to "$T" industrial-packaged-e2e bash "$ROOT/industrial/e2e-packaged.sh" &
+  run_to_retry "$T" industrial-browser-e2e bash "$ROOT/industrial/e2e-browser.sh" &
+  run_to_retry "$T" industrial-user-flow bash "$ROOT/industrial/e2e-user-flow.sh" &
+  run_to_retry "$T" industrial-packaged-e2e bash "$ROOT/industrial/e2e-packaged.sh" &
   wait
   touch "$T/E.done"
 ) & PF=$!

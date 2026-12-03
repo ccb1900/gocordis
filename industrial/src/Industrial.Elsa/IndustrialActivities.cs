@@ -154,6 +154,13 @@ public static class IndustrialNodeActivityFactory
             : ActivityTypes.FirstOrDefault(type =>
                 string.Equals(type.Name, activityType, StringComparison.Ordinal));
 
+    // Single resolution chain for node type -> Elsa Activity, in priority
+    // order: (1) the static built-in map (ByNodeType), (2) the declared node
+    // category substring, (3) the generic CustomNodeActivity for plug-in
+    // node types (dispatch is handler-first, so the registered
+    // IIndustrialNodeHandler owns execution). NodeDescriptor.ActivityType is
+    // NOT part of this chain on purpose: it names the industrial activity
+    // family used by catalogs and UI, not the Elsa activity type.
     private static Type Resolve(string nodeType)
     {
         if (ByNodeType.TryGetValue(nodeType, out var type)) return type;

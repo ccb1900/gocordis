@@ -4,11 +4,23 @@ using Npgsql;
 
 namespace Industrial.Database.Tests;
 
+/// <summary>Skips itself outside a real PostgreSQL environment, matching the
+/// other real-server sink suites; industrial/e2e-database.sh supplies
+/// GOCORDIS_PG_CONNECTION.</summary>
+public sealed class PostgreSqlFactAttribute : FactAttribute
+{
+    public PostgreSqlFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GOCORDIS_PG_CONNECTION")))
+            Skip = "Set GOCORDIS_PG_CONNECTION to a real PostgreSQL instance";
+    }
+}
+
 /// <summary>Opt-in real PostgreSQL integration test. The connection string is
 /// supplied by industrial/e2e-database.sh; no SQLite substitution is accepted.</summary>
 public sealed class PostgreSqlSinkTests
 {
-    [Fact]
+    [PostgreSqlFact]
     public async Task PostgreSqlSinkIsIdempotentAgainstARealServer()
     {
         var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_PG_CONNECTION")
@@ -58,7 +70,7 @@ public sealed class PostgreSqlSinkTests
         }
     }
 
-    [Fact]
+    [PostgreSqlFact]
     public async Task PostgreSqlSinkHonorsConfiguredTable()
     {
         var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_PG_CONNECTION")
@@ -94,7 +106,7 @@ public sealed class PostgreSqlSinkTests
         }
     }
 
-    [Fact]
+    [PostgreSqlFact]
     public async Task PostgreSqlSinkWritesTypedFileKeyRegistryOnARealServer()
     {
         var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_PG_CONNECTION")
@@ -153,7 +165,7 @@ public sealed class PostgreSqlSinkTests
         }
     }
 
-    [Fact]
+    [PostgreSqlFact]
     public async Task PostgreSqlSinkBatchesMoreThanOneStatement()
     {
         var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_PG_CONNECTION")

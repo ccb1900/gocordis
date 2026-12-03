@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-03T07:02:55.011567+00:00",
+  "generatedAt": "2026-12-03T08:06:51.730493+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "f9b9cb8d962db3c5c3d74faf1474a299d29e5af8",
+  "commit": "32a8ec06896b6087a6f6ab0ba2c3100ed39a4c42",
   "statusVocabulary": [
     "passed",
     "skipped",
@@ -59,8 +59,8 @@
       "suite": "industrial-browser-e2e",
       "exitCode": 0,
       "executionStatus": "passed",
-      "countStatus": "unparsed",
-      "passed": null,
+      "countStatus": "parsed",
+      "passed": 46,
       "skipped": 0,
       "log": "industrial-browser-e2e.log"
     },
@@ -69,7 +69,7 @@
       "exitCode": 0,
       "executionStatus": "passed",
       "countStatus": "parsed",
-      "passed": 258,
+      "passed": 259,
       "skipped": 0,
       "log": "industrial-dotnet.log"
     },
@@ -129,10 +129,10 @@
     },
     {
       "suite": "platform-dotnet",
-      "exitCode": 1,
-      "executionStatus": "failed",
+      "exitCode": 0,
+      "executionStatus": "passed",
       "countStatus": "parsed",
-      "passed": 616,
+      "passed": 697,
       "skipped": 1,
       "log": "platform-dotnet.log"
     },
@@ -156,14 +156,10 @@
     }
   ],
   "totals": {
-    "passed": 1037,
+    "passed": 1165,
     "skipped": 21,
-    "failedSuites": [
-      "platform-dotnet"
-    ],
-    "unparsedSuites": [
-      "industrial-browser-e2e"
-    ],
+    "failedSuites": [],
+    "unparsedSuites": [],
     "notExecutedSuites": []
   },
   "environmentBlockers": [],
@@ -552,8 +548,8 @@
     },
     {
       "requirement": "UI interaction audit: staged binding flow with collapsed advanced fields, non-Cartesian relation matrix, itemized source-aware preview with create confirmation, group filter and production-reader trial parsing",
-      "status": "failed",
-      "evidence": "industrial-browser-e2e.log; e2e/ux-audit.spec.ts::relation matrix expresses non-Cartesian bindings through the UI=MISSING; e2e/ux-audit.spec.ts::file profile trial run parses a real sample with the production reader=MISSING; e2e/ux-audit.spec.ts::FTP resource form configures encryption and a safe default port=MISSING; e2e/ux-audit.spec.ts::a single binding can be edited without changing its neighbours=MISSING; e2e/designer-selection.spec.ts::designer supports real multi-selection, group edit and diagram JSON round-trip=passed; e2e/designer-failure.spec.ts::designer marks the failed node and locates it after an in-page run=passed; e2e/designer-usability.spec.ts::designer repairs collapsed layout, auto-arranges and supports history=passed; e2e/designer.spec.ts::industrial product opens on the workflow list and links into a designer=passed"
+      "status": "passed",
+      "evidence": "industrial-browser-e2e.log; e2e/ux-audit.spec.ts::relation matrix expresses non-Cartesian bindings through the UI=passed; e2e/ux-audit.spec.ts::file profile trial run parses a real sample with the production reader=passed; e2e/ux-audit.spec.ts::FTP resource form configures encryption and a safe default port=passed; e2e/ux-audit.spec.ts::a single binding can be edited without changing its neighbours=passed; e2e/designer-selection.spec.ts::designer supports real multi-selection, group edit and diagram JSON round-trip=passed; e2e/designer-failure.spec.ts::designer marks the failed node and locates it after an in-page run=passed; e2e/designer-usability.spec.ts::designer repairs collapsed layout, auto-arranges and supports history=passed; e2e/designer.spec.ts::industrial product opens on the workflow list and links into a designer=passed"
     },
     {
       "requirement": "real packaged-plugin E2E",
@@ -648,7 +644,7 @@
     {
       "requirement": "unified test report",
       "status": "failed",
-      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1037, \"skipped\": 21, \"failedSuites\": [\"platform-dotnet\"], \"unparsedSuites\": [\"industrial-browser-e2e\"], \"notExecutedSuites\": []}"
+      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1165, \"skipped\": 21, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
     },
     {
       "requirement": "run path unification: legacy run-collection command is removed; collections run only through Elsa and the shared ledger",

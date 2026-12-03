@@ -34,8 +34,21 @@ interface ProfileRow {
     extensions?: string[]; skipLines?: number; commentPrefix?: string;
     columnMap?: Record<string, string>;
     contentMetadataRules?: Array<{ pattern: string; key: string; required: boolean }>;
+    preamble?: {
+      enabled?: boolean; maxLines?: number; separators?: string[];
+      keyMap?: Record<string, string>; required?: string[];
+      keepUnmapped?: boolean; endPattern?: string;
+    };
   };
 }
+
+export const preambleSeparatorOptions = [
+  { value: ":", label: "冒号 :" },
+  { value: "：", label: "中文冒号 ：" },
+  { value: "=", label: "等号 =" },
+  { value: "\t", label: "制表符" },
+  { value: ",", label: "逗号 ,（仅已映射键）" },
+];
 
 const rows = (raw: unknown): any[] => {
   const data = unwrapData(raw) as unknown;
@@ -96,6 +109,14 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
   const [commentPrefix, setCommentPrefix] = useState("");
   const [columnMap, setColumnMap] = useState<Record<string, string>>({});
   const [contentRules, setContentRules] = useState<RuleRow[]>([]);
+  const [preambleEnabled, setPreambleEnabled] = useState(false);
+  const [preambleMaxLines, setPreambleMaxLines] = useState("20");
+  const [preambleSeparators, setPreambleSeparators] =
+    useState<string[]>([":", "：", "=", "\t"]);
+  const [preambleEndPattern, setPreambleEndPattern] = useState("");
+  const [preambleKeyMap, setPreambleKeyMap] = useState<Record<string, string>>({});
+  const [preambleRequired, setPreambleRequired] = useState("");
+  const [preambleKeepUnmapped, setPreambleKeepUnmapped] = useState(true);
   const [sampleText, setSampleText] = useState("");
   const [trialReport, setTrialReport] = useState<any>(null);
   const [focusId, setFocusId] = useState(() =>
@@ -161,6 +182,15 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
     setCommentPrefix(reader?.commentPrefix ?? "");
     setColumnMap({ ...(reader?.columnMap ?? {}) });
     setContentRules((reader?.contentMetadataRules ?? []).map((rule) => ({ ...rule })));
+    const preamble = reader?.preamble;
+    setPreambleEnabled(Boolean(preamble?.enabled));
+    setPreambleMaxLines(String(preamble?.maxLines ?? 20));
+    setPreambleSeparators(preamble?.separators?.length
+      ? [...preamble.separators] : [":", "：", "=", "\t"]);
+    setPreambleEndPattern(preamble?.endPattern ?? "");
+    setPreambleKeyMap({ ...(preamble?.keyMap ?? {}) });
+    setPreambleRequired((preamble?.required ?? []).join(","));
+    setPreambleKeepUnmapped(preamble?.keepUnmapped ?? true);
     setError(null);
   }, []);
 
@@ -184,11 +214,41 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
     });
   }, [open]);
 
+  const buildPreamble = useCallback(() => {
+    const keyMap: Record<string, string> = {};
+    for (const [key, value] of Object.entries(preambleKeyMap)) {
+      if (!key.trim() && !value.trim()) continue;
+      if (!key.trim() || !value.trim())
+        throw new Error("前置键值段：每个键都需要对应的字段名");
+      keyMap[key.trim()] = value.trim();
+    }
+    const endPattern = preambleEndPattern.trim();
+    if (endPattern) {
+      try { new RegExp(endPattern); }
+      catch (cause) {
+        throw new Error(`前置键值段结束正则无效：${cause instanceof Error ? cause.message : String(cause)}`);
+      }
+    }
+    if (preambleEnabled && preambleSeparators.length === 0)
+      throw new Error("前置键值段至少需要一个分隔符");
+    return {
+      enabled: preambleEnabled,
+      maxLines: Math.max(1, Math.min(1000, Number.parseInt(preambleMaxLines, 10) || 20)),
+      separators: preambleSeparators,
+      keyMap,
+      required: preambleRequired.split(/[,;]/).map((part) => part.trim()).filter(Boolean),
+      keepUnmapped: preambleKeepUnmapped,
+      endPattern,
+    };
+  }, [preambleEnabled, preambleEndPattern, preambleKeepUnmapped, preambleKeyMap,
+    preambleMaxLines, preambleRequired, preambleSeparators]);
+
   const save = useCallback(async () => {
     if (!draft) return;
     if (!draft.name.trim()) { setError("请输入配置名称"); return; }
     setError(null);
     try {
+      const preamble = buildPreamble();
       const map: Record<string, string> = {};
       for (const [target, source] of Object.entries(mapping)) {
         if (target.trim() && source.trim()) map[target.trim()] = source.trim();
@@ -244,11 +304,12 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
           commentPrefix,
           columnMap: readerColumnMap,
           contentMetadataRules: contentRulesPayload,
+          preamble,
         },
       });
       setDraft(null); await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-  }, [autoColumns, columnMap, columnRows, commentPrefix, contentRules, ctx, draft,
+  }, [autoColumns, buildPreamble, columnMap, columnRows, commentPrefix, contentRules, ctx, draft,
     extensions, headerCheck, load, mapping, metadataRules, required, skipLines]);
 
   const trialParse = useCallback(async () => {
@@ -272,13 +333,13 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
         requestId, sample: sampleText, delimiter: draft.delimiter,
         hasHeader: draft.hasHeader, encoding: draft.encoding,
         skipLines: Math.max(0, Number.parseInt(skipLines, 10) || 0), commentPrefix,
-        columnMap, contentMetadataRules: rules,
+        columnMap, contentMetadataRules: rules, preamble: buildPreamble(),
       });
       setTrialReport(await ctx.hubQuery(`industrial/preview-result/${requestId}`));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, [columnMap, commentPrefix, contentRules, ctx, draft, sampleText, skipLines]);
+  }, [buildPreamble, columnMap, commentPrefix, contentRules, ctx, draft, sampleText, skipLines]);
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
@@ -382,6 +443,47 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
           </div>
 
           <div>
+            <Typography.Title level={5} style={{ margin: "0 0 8px" }}>前置键值段（可选）</Typography.Title>
+            <Typography.Text type="secondary" style={{ display: "block", marginBottom: 6 }}>
+              表格前的工单号、设备、班次等键值行。键值段在空行、第一条非键值行、
+              结束标记或读取上限处结束；表格首行原样交给解析器，不会被吞掉。
+            </Typography.Text>
+            <SwitchField label="启用前置键值段" hint="关闭时整段文件按普通 CSV 解析"
+              checked={preambleEnabled} onChange={setPreambleEnabled} />
+            {preambleEnabled && (
+              <Space direction="vertical" size={12} style={{ width: "100%", marginTop: 12 }}>
+                <div style={formGrid}>
+                  <Field label="最多读取行数" hint="防止异常文件把数据行当成键值">
+                    <Input aria-label="前置键值段最多行数" value={preambleMaxLines}
+                      onChange={(e: any) => setPreambleMaxLines(e.target.value)} />
+                  </Field>
+                  <Field label="结束标记正则" hint="可选；匹配的行会被消费，例如 ^\\[数据\\]$">
+                    <Input aria-label="前置键值段结束正则" placeholder="^\\[数据\\]$"
+                      value={preambleEndPattern}
+                      onChange={(e: any) => setPreambleEndPattern(e.target.value)} />
+                  </Field>
+                  <Field label="必填字段" hint="映射后的字段名，逗号或分号分隔；缺失只告警">
+                    <Input aria-label="前置键值段必填字段" placeholder="work_order,machine"
+                      value={preambleRequired}
+                      onChange={(e: any) => setPreambleRequired(e.target.value)} />
+                  </Field>
+                  <Field label="分隔符" hint="按顺序尝试；逗号只对已映射键生效" full>
+                    <Select mode="multiple" aria-label="前置键值段分隔符"
+                      value={preambleSeparators} options={preambleSeparatorOptions}
+                      onChange={(values: string[]) => setPreambleSeparators(values)} />
+                  </Field>
+                </div>
+                <Field label="键映射" hint="左：文件中的键；右：记录字段名。未映射键默认保留">
+                  <KeyValueEditor value={preambleKeyMap} onChange={setPreambleKeyMap}
+                    keyTitle="文件中的键" valueTitle="字段名" testId="profile-preamble-map" />
+                </Field>
+                <SwitchField label="保留未映射键" hint="关闭后只保留键映射表中的键"
+                  checked={preambleKeepUnmapped} onChange={setPreambleKeepUnmapped} />
+              </Space>
+            )}
+          </div>
+
+          <div>
             <Typography.Title level={5} style={{ margin: "0 0 8px" }}>文件定位</Typography.Title>
             <div style={formGrid}>
               <Field label="日期目录模板" hint="留空则递归扫描来源目录">
@@ -473,6 +575,17 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
                     <Typography.Text type="secondary">
                       推荐列：{(trialReport.columns ?? []).join("、") || "未识别"}
                     </Typography.Text>
+                    {Object.keys(trialReport.preamble ?? {}).length > 0 && (
+                      <Typography.Text type="secondary">
+                        前置键值：{Object.entries(trialReport.preamble as Record<string, string>)
+                          .map(([key, value]) => `${key}=${value}`).join("、")}
+                      </Typography.Text>
+                    )}
+                    {(trialReport.preambleMissing ?? []).length > 0 && (
+                      <Typography.Text type="danger">
+                        缺少前置字段：{(trialReport.preambleMissing as string[]).join("、")}
+                      </Typography.Text>
+                    )}
                     {trialReport.detectedHasHeader !== draft.hasHeader && (
                       <Button size="small" onClick={() =>
                         setDraft({ ...draft, hasHeader: Boolean(trialReport.detectedHasHeader) })}>

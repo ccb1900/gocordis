@@ -1063,12 +1063,12 @@ public sealed class IndustrialElsaComponent : Component
         var targets = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in definition.Nodes)
         {
-            if (node.Type.Contains("archive", StringComparison.OrdinalIgnoreCase))
+            if (IndustrialNodeKinds.IsArchive(node.Type))
             {
                 targets.Add(archive.TargetId);
                 continue;
             }
-            if (!node.Type.Contains("sink", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IndustrialNodeKinds.IsSink(node.Type)) continue;
             var targetResourceId = node.Config.TryGetValue("targetResourceId", out var configured) &&
                                    configured is not null &&
                                    !string.IsNullOrWhiteSpace(configured.ToString())
@@ -2325,8 +2325,14 @@ public sealed class IndustrialElsaComponent : Component
             {
                 var custom = handlers?.Providers.FirstOrDefault(handler =>
                     string.Equals(handler.NodeType, node.Type, StringComparison.Ordinal));
+                // Delivery identity comes from the handler contract first, then
+                // the catalog role. The name check is a legacy fallback for a
+                // descriptor-less node, not the primary rule.
+                var descriptor = _descriptorsByNodeId.GetValueOrDefault(node.Id);
                 if (custom?.Completion == IndustrialNodeCompletion.Delivery ||
-                    IsSink(node.Type) || node.Type.Contains("archive", StringComparison.OrdinalIgnoreCase))
+                    string.Equals(descriptor?.Role, "sink", StringComparison.OrdinalIgnoreCase) ||
+                    IndustrialNodeKinds.IsSink(node.Type) ||
+                    IndustrialNodeKinds.IsArchive(node.Type))
                 {
                     Interlocked.Increment(ref _remainingConsequences);
                 }
@@ -2375,9 +2381,6 @@ public sealed class IndustrialElsaComponent : Component
                     _values.Add(record.Values.GetValueOrDefault("record_id")?.ToString() ?? record.Source.Key);
             }
         }
-
-        private static bool IsSink(string nodeType) =>
-            nodeType.Contains("sink", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Data inputs only. The control input (trigger → node)
         /// orders execution but never carries records or files: edges are
@@ -2513,36 +2516,38 @@ public sealed class IndustrialElsaComponent : Component
                         await FinishRunIfComplete(cancellationToken);
                     return;
                 }
-                if (nodeType.Contains("source", StringComparison.OrdinalIgnoreCase))
+                // nodeType here is the coarse Activity category produced by
+                // IndustrialNodeActivityBase (source/reader/mapping/validate/
+                // archive/sink/trigger/custom), not the catalog node type.
+                // Dispatch is exact so a node type containing "sink" cannot
+                // silently fall into a built-in path; handler-first above owns
+                // plugin execution, and an unhandled custom node fails loudly.
+                switch (nodeType)
                 {
-                    await ExecuteSourceAsync(node, cancellationToken);
-                }
-                else if (nodeType.Contains("reader", StringComparison.OrdinalIgnoreCase))
-                {
-                    await ExecuteReaderAsync(node, cancellationToken);
-                }
-                else if (nodeType.Contains("mapping", StringComparison.OrdinalIgnoreCase))
-                {
-                    await ExecuteMappingAsync(node, cancellationToken);
-                }
-                else if (nodeType.Contains("validate", StringComparison.OrdinalIgnoreCase))
-                {
-                    await ExecuteValidationAsync(node, cancellationToken);
-                }
-                else if (nodeType.Contains("archive", StringComparison.OrdinalIgnoreCase))
-                {
-                    await ExecuteArchiveAsync(node, cancellationToken);
-                }
-                else if (IsSink(nodeType))
-                {
-                    await ExecuteSinkAsync(node, cancellationToken);
-                }
-                else
-                {
-                    // No registered handler and no built-in path: fail loudly
-                    // instead of silently doing nothing.
-                    throw new InvalidOperationException(
-                        $"node '{node.Id}' of type '{node.Type}' has no registered handler and no built-in executor path");
+                    case "trigger":
+                        // The trigger orders the graph; it owns no data work.
+                        break;
+                    case "source":
+                        await ExecuteSourceAsync(node, cancellationToken);
+                        break;
+                    case "reader":
+                        await ExecuteReaderAsync(node, cancellationToken);
+                        break;
+                    case "mapping":
+                        await ExecuteMappingAsync(node, cancellationToken);
+                        break;
+                    case "validate":
+                        await ExecuteValidationAsync(node, cancellationToken);
+                        break;
+                    case "archive":
+                        await ExecuteArchiveAsync(node, cancellationToken);
+                        break;
+                    case "sink":
+                        await ExecuteSinkAsync(node, cancellationToken);
+                        break;
+                    default:
+                        throw new InvalidOperationException(
+                            $"node '{node.Id}' of type '{node.Type}' has no registered handler and no built-in executor path");
                 }
                 if (view.Status == "Running") view.Status = "Succeeded";
             }
@@ -3248,9 +3253,9 @@ public static class WorkflowBinding
         var needsValidation = profile.RequiredFields.Count > 0;
         if (!needsMapping && !needsValidation) return definition;
         var mappings = definition.Nodes.Where(node =>
-            node.Type.Contains("mapping", StringComparison.OrdinalIgnoreCase)).ToArray();
+            IndustrialNodeKinds.IsMapping(node.Type)).ToArray();
         var validations = definition.Nodes.Where(node =>
-            node.Type.Contains("validate", StringComparison.OrdinalIgnoreCase)).ToArray();
+            IndustrialNodeKinds.IsValidation(node.Type)).ToArray();
         if (mappings.Length + validations.Length > 0)
         {
             if (mappings.Length == 1 && (validations.Length == 1 || !needsValidation))
@@ -3261,7 +3266,7 @@ public static class WorkflowBinding
         }
 
         var readers = definition.Nodes.Where(node =>
-            node.Type.Contains("reader", StringComparison.OrdinalIgnoreCase)).ToArray();
+            IndustrialNodeKinds.IsReader(node.Type)).ToArray();
         // Custom node handlers own their own parsing/mapping; the FileProfile
         // profile stages only apply to the standard reader contract.
         if (readers.Length == 0) return definition;
@@ -3270,8 +3275,8 @@ public static class WorkflowBinding
                 "profile mapping/required requires exactly one reader node in the workflow");
         var reader = readers[0];
         var sinks = definition.Nodes.Where(node =>
-            node.Type.Contains("sink", StringComparison.OrdinalIgnoreCase) &&
-            !node.Type.Contains("archive", StringComparison.OrdinalIgnoreCase)).ToArray();
+            IndustrialNodeKinds.IsSink(node.Type) &&
+            !IndustrialNodeKinds.IsArchive(node.Type)).ToArray();
         if (sinks.Length == 0)
             throw new InvalidOperationException("profile mapping/required requires at least one sink node");
         var direct = definition.Edges
@@ -3319,14 +3324,14 @@ public static class WorkflowBinding
 
     private static WorkflowNode ApplyToFile(WorkflowNode node, FileProfileDefinition profile)
     {
-        var type = node.Type.ToLowerInvariant();
+        var type = node.Type;
         var config = new Dictionary<string, object?>(node.Config, StringComparer.Ordinal);
-        if (type.Contains("source"))
+        if (IndustrialNodeKinds.IsSource(type))
         {
             config["fileNamePattern"] = profile.FileNamePattern;
             config["format"] = profile.Format;
         }
-        if (type.Contains("reader"))
+        if (IndustrialNodeKinds.IsReader(type))
         {
             config["delimiter"] = profile.Delimiter;
             config["hasHeaderRecord"] = profile.HasHeader;
@@ -3343,9 +3348,26 @@ public static class WorkflowBinding
                 {
                     ["pattern"] = rule.Pattern, ["key"] = rule.Key, ["required"] = rule.Required,
                 }).ToArray();
+            if (profile.ReaderOptions?.Preamble is { Enabled: true } preamble)
+            {
+                // Plain dictionaries keep the node config JSON-serializable and
+                // identical after a persisted workflow is reloaded.
+                config["preamble"] = new Dictionary<string, object?>
+                {
+                    ["enabled"] = true,
+                    ["maxLines"] = preamble.MaxLines,
+                    ["separators"] = (preamble.Separators ?? CsvPreamble.DefaultSeparators).ToArray(),
+                    ["keyMap"] = preamble.KeyMap?.ToDictionary(
+                        pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)
+                        ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+                    ["required"] = (preamble.Required ?? []).ToArray(),
+                    ["keepUnmapped"] = preamble.KeepUnmapped,
+                    ["endPattern"] = preamble.EndPattern ?? string.Empty,
+                };
+            }
         }
         var columns = profile.Columns ?? [];
-        if (type.Contains("mapping"))
+        if (IndustrialNodeKinds.IsMapping(type))
         {
             config["mapping"] = columns.Count > 0
                 ? columns.ToDictionary(column => column.Target, column => column.Source,
@@ -3364,13 +3386,13 @@ public static class WorkflowBinding
                     ["key"] = rule.Key, ["required"] = rule.Required,
                 }).ToArray();
         }
-        if (type.Contains("validate"))
+        if (IndustrialNodeKinds.IsValidation(type))
         {
             config["required"] = columns.Count > 0
                 ? columns.Where(column => column.Required).Select(column => column.Target).ToArray()
                 : profile.RequiredFields.ToArray();
         }
-        if (type.Contains("sink") && !type.Contains("archive"))
+        if (IndustrialNodeKinds.IsSink(type) && !IndustrialNodeKinds.IsArchive(type))
         {
             // Go parity: each file format writes to its own table, and each
             // business can own a separate file registry table on the same target.
@@ -3551,7 +3573,8 @@ public static class ElsaDefinitionConverter
             {
                 ["id"] = node.Id,
                 ["nodeType"] = node.Type,
-                ["activityType"] = node.Type,
+                // Persisted Activity name is the single execution key; nodeType
+                // remains the business/capability key.
                 ["elsaActivity"] = IndustrialNodeActivityFactory.ElsaActivityName(node.Type),
                 ["edgeSummary"] = string.Join("|", edgesByNode.TryGetValue(node.Id, out var edges)
                     ? edges.Select(edge => $"{edge.SourcePort}->{edge.Target}:{edge.TargetPort}")
@@ -3596,10 +3619,15 @@ public static class ElsaDefinitionConverter
             var nodeType = obj["nodeType"]?.GetValue<string>()
                             ?? obj["activityType"]?.GetValue<string>()
                             ?? string.Empty;
+            // elsaActivity is what publish persisted. activityType is the
+            // pre-convergence field (it held the node type); old graphs still
+            // load through the node-type resolver.
+            var persistedActivity = obj["elsaActivity"]?.GetValue<string>()
+                                    ?? obj["activityType"]?.GetValue<string>();
             var activity = IndustrialNodeActivityFactory.Create(
                 id,
                 nodeType,
-                obj["activityType"]?.GetValue<string>() ?? nodeType,
+                persistedActivity ?? nodeType,
                 obj["edgeSummary"]?.GetValue<string>() ?? string.Empty);
             activities[id] = activity;
             flowchart.Activities.Add(activity);

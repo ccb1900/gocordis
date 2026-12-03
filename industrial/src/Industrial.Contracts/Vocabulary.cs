@@ -209,16 +209,36 @@ public interface ICredentialVault
 /// contain machine identity or connection secrets.</summary>
 public sealed record MetadataRule(string From, string Pattern, string Key, bool Required = true);
 
+/// <summary>Leading key-value block before the table: industrial exports often
+/// put 工单号/设备/班次 on the first lines, then the column header and rows.
+/// The block ends at a blank line, the first line that is not a key-value pair,
+/// <see cref="EndPattern"/>, or <see cref="MaxLines"/>; the terminating line is
+/// the first line of the CSV table and is never swallowed. Separators are tried
+/// in order and only the first occurrence splits key from value, so values may
+/// contain the separator. Comma is opt-in and only accepted for keys listed in
+/// <see cref="KeyMap"/>, because a two-column table row is otherwise
+/// indistinguishable from a comma-separated pair.</summary>
+public sealed record FilePreambleOptions(
+    bool Enabled = false,
+    int MaxLines = 20,
+    IReadOnlyList<string>? Separators = null,
+    IReadOnlyDictionary<string, string>? KeyMap = null,
+    IReadOnlyList<string>? Required = null,
+    bool KeepUnmapped = true,
+    string? EndPattern = null);
+
 /// <summary>Config-driven parsing options. Extensions let a .log/.txt file use
 /// the same delimiter/header rules as CSV without writing a new reader plugin;
-/// columnMap renames positional columns for headerless files, and content rules
-/// extract self-describing fields such as work orders from the raw line.</summary>
+/// columnMap renames positional columns for headerless files, content rules
+/// extract self-describing fields such as work orders from the raw line, and
+/// preamble extracts the key-value block before the table.</summary>
 public sealed record FileReaderOptions(
     IReadOnlyList<string>? Extensions = null,
     int SkipLines = 0,
     string? CommentPrefix = null,
     IReadOnlyDictionary<string, string>? ColumnMap = null,
-    IReadOnlyList<MetadataRule>? ContentMetadataRules = null);
+    IReadOnlyList<MetadataRule>? ContentMetadataRules = null,
+    FilePreambleOptions? Preamble = null);
 
 public sealed record FileColumnDefinition(
     string Target, string Source, string Type = "text",

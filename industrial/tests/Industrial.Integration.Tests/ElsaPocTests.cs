@@ -1,6 +1,8 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Nodes;
+using Elsa.Workflows;
+using Elsa.Workflows.Activities.Flowchart.Activities;
 using Elsa.Workflows.Models;
 using Gocordis.Core;
 using Gocordis.Extensions;
@@ -516,6 +518,36 @@ public sealed class ElsaPocTests
         Assert.Equal("daily", workflow.Identity.DefinitionId);
         Assert.Equal(1, workflow.Identity.Version);
     }
+
+    [Fact]
+    public void PersistedElsaActivityNameWinsOverNodeTypeSniffing()
+    {
+        // A plugin node type containing "sink" must not be silently published
+        // as the built-in SQLite activity when publish persisted a different
+        // Activity name.
+        Assert.IsType<CustomNodeActivity>(IndustrialNodeActivityFactory.Create(
+            "custom", "test.custom.sink", "CustomNodeActivity", ""));
+
+        var graph = new JsonObject
+        {
+            ["kind"] = "flowchart",
+            ["definitionId"] = "activity-key",
+            ["version"] = 1,
+            ["name"] = "activity key",
+            ["activities"] = new JsonArray(new JsonObject
+            {
+                ["id"] = "custom",
+                ["nodeType"] = "test.custom.sink",
+                ["elsaActivity"] = "CustomNodeActivity",
+                ["edgeSummary"] = "",
+            }),
+            ["connections"] = new JsonArray(),
+        };
+        var workflow = ElsaDefinitionConverter.BuildWorkflow(graph, "activity-key");
+        var flowchart = Assert.IsType<Flowchart>(workflow.Root);
+        Assert.IsType<CustomNodeActivity>(Assert.Single(flowchart.Activities));
+    }
+
     [Fact]
     public async Task BackfillPreviewUsesPublishedSinkTargets()
     {

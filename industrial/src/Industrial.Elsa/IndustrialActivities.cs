@@ -145,6 +145,15 @@ public static class IndustrialNodeActivityFactory
 
     public static IReadOnlyList<Type> RegisteredActivityTypes => ActivityTypes;
 
+    /// <summary>The persisted Activity name is the single execution key. A
+    /// name that this host actually registers wins; an unknown/stale name falls
+    /// back to node-type resolution so pre-persist graphs still load.</summary>
+    private static Type? ResolveActivity(string? activityType) =>
+        string.IsNullOrWhiteSpace(activityType)
+            ? null
+            : ActivityTypes.FirstOrDefault(type =>
+                string.Equals(type.Name, activityType, StringComparison.Ordinal));
+
     private static Type Resolve(string nodeType)
     {
         if (ByNodeType.TryGetValue(nodeType, out var type)) return type;
@@ -170,7 +179,7 @@ public static class IndustrialNodeActivityFactory
     public static IndustrialNodeActivityBase Create(
         string nodeId, string nodeType, string activityType, string edgeSummary)
     {
-        var type = Resolve(nodeType);
+        var type = ResolveActivity(activityType) ?? Resolve(nodeType);
         var activity = (IndustrialNodeActivityBase)Activator.CreateInstance(type)!;
         activity.Id = nodeId;
         // Name carries the persisted node type; the serializer round-trips it,

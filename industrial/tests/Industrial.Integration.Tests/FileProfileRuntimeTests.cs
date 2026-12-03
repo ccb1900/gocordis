@@ -40,6 +40,10 @@ public sealed class FileProfileRuntimeTests
             "profile", "Profile", 1, "*.csv", "csv", ",", true, "utf-8",
             new Dictionary<string, object?> { ["value"] = "reading" },
             ["value"], true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            ReaderOptions: new FileReaderOptions(Preamble: new FilePreambleOptions(
+                true, 8, [":", "："],
+                new Dictionary<string, string> { ["工单号"] = "work_order" },
+                ["work_order"])),
             TargetTable: "target", BusinessGroup: "biz", FileTable: "biz_files");
 
         var bound = WorkflowBinding.ApplyFileProfile(definition, profile);
@@ -50,6 +54,58 @@ public sealed class FileProfileRuntimeTests
             node.Type.Contains("sink") && node.Config["fileTable"] as string == "biz_files");
         Assert.Contains(bound.Edges, edge => edge.Source == "read" && edge.Target.Contains("mapping"));
         Assert.Contains(bound.Edges, edge => edge.Target == "store" && edge.Source == "profile-validation");
+        var reader = Assert.Single(bound.Nodes, node => node.Type == "industrial.reader.csv");
+        var preamble = Assert.IsType<Dictionary<string, object?>>(reader.Config["preamble"]);
+        Assert.Equal(true, preamble["enabled"]);
+        Assert.Equal(8, preamble["maxLines"]);
+        Assert.Equal("work_order", Assert.IsAssignableFrom<IReadOnlyDictionary<string, string>>(
+            preamble["keyMap"])["工单号"]);
+    }
+
+    [Fact]
+    public async Task FileProfileApiRoundTripsThePreambleWireShape()
+    {
+        var root = Path.Combine(Path.GetTempPath(),
+            $"industrial-preamble-api-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            await using var runtime = CreateRuntime(root, root, out var api);
+            Assert.True(await api.ExecuteAsync("industrial/save-file-profile", new JsonObject
+            {
+                ["id"] = "fp-preamble", ["name"] = "Preamble profile",
+                ["fileNamePattern"] = "*.csv", ["format"] = "csv", ["delimiter"] = ",",
+                ["hasHeader"] = true, ["encoding"] = "utf-8", ["enabled"] = true,
+                ["reader"] = new JsonObject
+                {
+                    ["preamble"] = new JsonObject
+                    {
+                        ["enabled"] = true,
+                        ["maxLines"] = 7,
+                        ["separators"] = new JsonArray("：", ":"),
+                        ["keyMap"] = new JsonObject { ["工单号"] = "work_order" },
+                        ["required"] = new JsonArray("work_order"),
+                        ["keepUnmapped"] = false,
+                        ["endPattern"] = @"^\[数据\]$",
+                    },
+                },
+            }));
+
+            var profiles = Assert.IsType<JsonArray>(api.Query("industrial/file-profiles"));
+            var row = Assert.Single(profiles, item =>
+                item!["id"]!.GetValue<string>() == "fp-preamble");
+            var preamble = row!["readerOptions"]!["preamble"]!;
+            Assert.True(preamble["enabled"]!.GetValue<bool>());
+            Assert.Equal(7, preamble["maxLines"]!.GetValue<int>());
+            Assert.Equal("work_order", preamble["keyMap"]!["工单号"]!.GetValue<string>());
+            Assert.False(preamble["keepUnmapped"]!.GetValue<bool>());
+            Assert.Equal(@"^\[数据\]$", preamble["endPattern"]!.GetValue<string>());
+            Assert.Equal(2, preamble["separators"]!.AsArray().Count);
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
     }
 
     [Fact]
@@ -295,6 +351,181 @@ public sealed class FileProfileRuntimeTests
             var records = new List<RecordEnvelope>();
             await foreach (var record in reader.ReadAsync(file)) records.Add(record);
             Assert.Equal(2, records.Count);
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task PreambleMetadataRunsThroughThePublishedWorkflowIntoTheTarget()
+    {
+        var root = Path.Combine(Path.GetTempPath(),
+            $"industrial-preamble-workflow-{Guid.NewGuid():N}");
+        var sourceRoot = Path.Combine(root, "source");
+        Directory.CreateDirectory(sourceRoot);
+        var sourceName = $"{DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1):yyyyMMdd}.csv";
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot, sourceName),
+            "工单号：WO-E2E-1\n设备：CNC-01\n\nrecord_id,reading\n1,42\n");
+        var targetDb = Path.Combine(root, "target.db");
+        try
+        {
+            await using var runtime = CreateRuntime(root, sourceRoot, out var api);
+            Assert.True(await api.ExecuteAsync("industrial/save-resource", new JsonObject
+            {
+                ["id"] = "preamble-target", ["name"] = "Preamble target", ["type"] = "sqlite",
+                ["provider"] = "local",
+                ["config"] = new JsonObject { ["database"] = targetDb }, ["enabled"] = true,
+            }));
+            Assert.True(await api.ExecuteAsync("industrial/save-file-profile", new JsonObject
+            {
+                ["id"] = "fp-preamble-e2e", ["name"] = "Preamble E2E",
+                ["fileNamePattern"] = "*.csv", ["format"] = "csv", ["delimiter"] = ",",
+                ["hasHeader"] = true, ["encoding"] = "utf-8", ["enabled"] = true,
+                ["table"] = "records",
+                ["columns"] = new JsonArray(
+                    new JsonObject
+                    {
+                        ["target"] = "work_order", ["source"] = "work_order",
+                        ["type"] = "text", ["required"] = true,
+                    },
+                    new JsonObject
+                    {
+                        ["target"] = "machine", ["source"] = "machine",
+                        ["type"] = "text", ["required"] = true,
+                    },
+                    new JsonObject
+                    {
+                        ["target"] = "reading", ["source"] = "reading",
+                        ["type"] = "int", ["required"] = true,
+                    }),
+                ["reader"] = new JsonObject
+                {
+                    ["preamble"] = new JsonObject
+                    {
+                        ["enabled"] = true,
+                        ["keyMap"] = new JsonObject
+                        {
+                            ["工单号"] = "work_order",
+                            ["设备"] = "machine",
+                        },
+                        ["required"] = new JsonArray("work_order"),
+                    },
+                },
+            }));
+            var definition = new WorkflowDefinition(
+                "preamble-template", "Preamble template", 1,
+                [
+                    new WorkflowNode("src", "industrial.filesystem.local",
+                        new Dictionary<string, object?> { ["resourceId"] = "{{SourceResource}}" }, 0, 0),
+                    new WorkflowNode("read", "industrial.reader.csv", new Dictionary<string, object?>(), 100, 0),
+                    new WorkflowNode("store", "industrial.sink.sqlite",
+                        new Dictionary<string, object?> { ["targetResourceId"] = "{{TargetResource}}" }, 200, 0),
+                ],
+                [
+                    new WorkflowEdge("src", "files", "read", "input"),
+                    new WorkflowEdge("read", "records", "store", "records"),
+                ],
+                new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+                ["{{SourceResource}}"], new Dictionary<string, object?>());
+            Assert.True(await api.ExecuteAsync("industrial/save-workflow",
+                JsonSerializer.SerializeToNode(definition)));
+            Assert.True(await api.ExecuteAsync("industrial/publish-workflow",
+                new JsonObject { ["workflowId"] = "preamble-template" }));
+            Assert.True(await api.ExecuteAsync("industrial/import-bindings", new JsonObject
+            {
+                ["csv"] = "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
+                          "sourceResourceId,targetResourceIds,triggerKind,cron\n" +
+                          "fp-preamble-binding,Preamble binding,preamble-machine," +
+                          "preamble-template,1,fp-preamble-e2e,source-1,preamble-target,manual,\n",
+            }));
+            Assert.True(await api.ExecuteAsync("industrial/run-binding",
+                new JsonObject { ["bindingId"] = "fp-preamble-binding", ["lookbackDays"] = 1 }));
+
+            var deliveries = Assert.IsType<JsonArray>(api.Query("industrial/deliveries"));
+            Assert.True(deliveries.Count > 0,
+                $"no deliveries; binding={api.Query("industrial/binding-status")?.ToJsonString()}; " +
+                $"execution={api.Query("industrial/execution")?.ToJsonString()}");
+            Assert.All(deliveries, row => Assert.True(
+                row!["status"]!.GetValue<string>() == "Succeeded", row.ToJsonString()));
+
+            await using var connection = new SqliteConnection($"Data Source={targetDb}");
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "SELECT \"work_order\", \"machine\", \"reading\" FROM \"records\" LIMIT 1;";
+            await using var reader = await command.ExecuteReaderAsync();
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal("WO-E2E-1", reader.GetString(0));
+            Assert.Equal("CNC-01", reader.GetString(1));
+            Assert.Equal(42L, reader.GetInt64(2));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task TriggerNodeOrdersTheGraphWithoutOwningDataWork()
+    {
+        var root = Path.Combine(Path.GetTempPath(),
+            $"industrial-trigger-graph-{Guid.NewGuid():N}");
+        var sourceRoot = Path.Combine(root, "source");
+        Directory.CreateDirectory(sourceRoot);
+        var stamp = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyyMMdd");
+        var file = Path.Combine(sourceRoot, $"{stamp}.csv");
+        await File.WriteAllTextAsync(file, "record_id,reading\n1,42\n");
+        File.SetLastWriteTimeUtc(file, DateTimeOffset.UtcNow.AddHours(-1).UtcDateTime);
+        var targetDb = Path.Combine(root, "target.db");
+        try
+        {
+            await using var runtime = CreateRuntime(root, sourceRoot, out var api);
+            Assert.True(await api.ExecuteAsync("industrial/save-resource", new JsonObject
+            {
+                ["id"] = "trigger-target", ["name"] = "Trigger target", ["type"] = "sqlite",
+                ["provider"] = "local",
+                ["config"] = new JsonObject { ["database"] = targetDb }, ["enabled"] = true,
+            }));
+            var definition = new WorkflowDefinition(
+                "trigger-graph", "Trigger graph", 1,
+                [
+                    new WorkflowNode("trigger", "industrial.trigger.manual",
+                        new Dictionary<string, object?>(), 0, 0),
+                    new WorkflowNode("src", "industrial.filesystem.local",
+                        new Dictionary<string, object?> { ["resourceId"] = "source-1" }, 100, 0),
+                    new WorkflowNode("read", "industrial.reader.csv",
+                        new Dictionary<string, object?>(), 200, 0),
+                    new WorkflowNode("store", "industrial.sink.sqlite",
+                        new Dictionary<string, object?> { ["targetResourceId"] = "trigger-target" }, 300, 0),
+                ],
+                [
+                    new WorkflowEdge("trigger", "control", "src", "control"),
+                    new WorkflowEdge("src", "files", "read", "input"),
+                    new WorkflowEdge("read", "records", "store", "records"),
+                ],
+                new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+                ["source-1", "trigger-target"], new Dictionary<string, object?>());
+            Assert.True(await api.ExecuteAsync("industrial/save-workflow",
+                JsonSerializer.SerializeToNode(definition)));
+            Assert.True(await api.ExecuteAsync("industrial/publish-workflow",
+                new JsonObject { ["workflowId"] = "trigger-graph" }));
+            Assert.True(await api.ExecuteAsync("industrial/run-workflow", new JsonObject
+            {
+                ["workflowId"] = "trigger-graph", ["resourceId"] = "source-1",
+            }));
+
+            var deliveries = Assert.IsType<JsonArray>(api.Query("industrial/deliveries"));
+            Assert.True(deliveries.Count > 0,
+                $"no deliveries; execution={api.Query("industrial/execution")?.ToJsonString()}");
+            Assert.All(deliveries, row => Assert.True(
+                row!["status"]!.GetValue<string>() == "Succeeded", row.ToJsonString()));
+            await using var connection = new SqliteConnection($"Data Source={targetDb}");
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT \"reading\" FROM \"records\" LIMIT 1;";
+            Assert.Equal(42L, Convert.ToInt64(await command.ExecuteScalarAsync()));
         }
         finally
         {

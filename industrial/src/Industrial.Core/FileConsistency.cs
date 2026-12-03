@@ -128,11 +128,15 @@ public static class CsvFileShapeScanner
         for (var skipped = 0; skipped < skipLines; skipped++)
             if (await reader.ReadLineAsync(ct) is null) return new FileShape(0, 0, 0, []);
 
-        TextReader text = reader;
+        // The shape verdict must describe the table, not the preamble lines:
+        // use the same extractor as the production reader.
+        var preamble = await CsvPreamble.ReadAsync(
+            reader, CsvPreamble.FromConfiguration(configuration), commentPrefix, ct);
+        TextReader text = preamble.Remainder;
         if (!string.IsNullOrWhiteSpace(commentPrefix))
         {
             var kept = new List<string>();
-            while (await reader.ReadLineAsync(ct) is { } line)
+            while (await text.ReadLineAsync(ct) is { } line)
                 if (!line.StartsWith(commentPrefix, StringComparison.Ordinal)) kept.Add(line);
             text = new StringReader(string.Join('\n', kept));
         }

@@ -463,6 +463,76 @@ public sealed class WorkflowValidationTests
         Assert.Contains(errors, error => error.Code == "MULTIPLE_RECORD_OUTPUTS");
     }
 
+    [Fact]
+    public async Task MergingTwoDataProducersIntoOneConsumerIsRejected()
+    {
+        using var fixture = new Fixture();
+        await fixture.Catalog.RegisterAsync(Source());
+        await fixture.Catalog.RegisterAsync(Reader());
+        await fixture.Catalog.RegisterAsync(Sink());
+
+        var definition = new WorkflowDefinition(
+            "merge", "Merge", 1,
+            [
+                new WorkflowNode("source-a", "industrial.filesystem.local", new Dictionary<string, object?>(), 0, 0),
+                new WorkflowNode("source-b", "industrial.filesystem.local", new Dictionary<string, object?>(), 0, 100),
+                new WorkflowNode("reader-a", "industrial.reader.csv", new Dictionary<string, object?>(), 100, 0),
+                new WorkflowNode("reader-b", "industrial.reader.csv", new Dictionary<string, object?>(), 100, 100),
+                new WorkflowNode("sink", "industrial.sink.sqlite", new Dictionary<string, object?>(), 200, 0),
+            ],
+            [
+                new WorkflowEdge("source-a", "files", "reader-a", "input"),
+                new WorkflowEdge("source-b", "files", "reader-b", "input"),
+                new WorkflowEdge("reader-a", "records", "sink", "records"),
+                new WorkflowEdge("reader-b", "records", "sink", "records"),
+            ],
+            new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+            [], new Dictionary<string, object?>());
+
+        var errors = await fixture.Validator.ValidateAsync(definition);
+        // The product shape is a rooted tree: fan-out is legal, a merge is not
+        // (it would make "the input dataset" ambiguous at run time).
+        Assert.Contains(errors, error =>
+            error.Path == "nodes.sink" && error.Code == "MULTIPLE_DATA_INPUTS");
+    }
+
+    [Fact]
+    public async Task DeliveryNodeWithAnOutgoingDataEdgeIsRejected()
+    {
+        using var fixture = new Fixture();
+        await fixture.Catalog.RegisterAsync(Source());
+        await fixture.Catalog.RegisterAsync(Reader());
+        await fixture.Catalog.RegisterAsync(new NodeDescriptor(
+            "custom.delivery", "Delivery", "Delivery with result", "sink.custom", "Database",
+            "1.0.0", [new NodePort("records", PortType.RecordSet, true)],
+            [new NodePort("result", PortType.DeliveryResult, true)],
+            new Dictionary<string, object?>(), IndustrialActivityTypes.All[7], [], "sink"));
+        await fixture.Catalog.RegisterAsync(new NodeDescriptor(
+            "custom.consumer", "Consumer", "Consumes delivery results", "custom", "Box",
+            "1.0.0", [new NodePort("result", PortType.DeliveryResult, true)], [],
+            new Dictionary<string, object?>(), IndustrialActivityTypes.All[7], []));
+
+        var definition = new WorkflowDefinition(
+            "delivery-edge", "Delivery edge", 1,
+            [
+                new WorkflowNode("source", "industrial.filesystem.local", new Dictionary<string, object?>(), 0, 0),
+                new WorkflowNode("reader", "industrial.reader.csv", new Dictionary<string, object?>(), 100, 0),
+                new WorkflowNode("delivery", "custom.delivery", new Dictionary<string, object?>(), 200, 0),
+                new WorkflowNode("consumer", "custom.consumer", new Dictionary<string, object?>(), 300, 0),
+            ],
+            [
+                new WorkflowEdge("source", "files", "reader", "input"),
+                new WorkflowEdge("reader", "records", "delivery", "records"),
+                new WorkflowEdge("delivery", "result", "consumer", "result"),
+            ],
+            new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+            [], new Dictionary<string, object?>());
+
+        var errors = await fixture.Validator.ValidateAsync(definition);
+        Assert.Contains(errors, error =>
+            error.Path == "nodes.delivery" && error.Code == "DELIVERY_MUST_BE_TERMINAL");
+    }
+
     private sealed class Fixture : IDisposable
     {
         public Fixture()

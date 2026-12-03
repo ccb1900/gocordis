@@ -13,7 +13,7 @@
 | PR-05 | 单个文件监听 | 已实现：`file` 触发器由现有 Timer 轮询资源，发现身份变化后运行已发布工作流；幂等 ledger 防重复；**浏览器配置 E2E 与重启重放尚未绑定** | 浏览器配置 E2E 与重启后重放验证 |
 | PR-06 | 多种格式：有/无表头 | CSV 支持 `hasHeaderRecord`；Excel 用 `headerRow`；无表头可通过 `columnMap` 映射 `ColumnN`；`.log/.txt` 已纳入通用 reader broker 并有真实目标表 E2E | 保持；混合格式继续以 FileProfile 为唯一配置权威 |
 | PR-07 | 扩展名 `.log` / `.txt` | 已实现：FileProfile 的 `reader.extensions` 扩展发现集合；通用 broker 路由 `.log/.txt` 到同一个 `CsvRecordReader`，无新插件；真实 `.log` 文件已走完 发布工作流 → 目标表 全链 E2E | 保持；界面引导文案 |
-| PR-08 | 自带元数据（工单等） | 已实现：路径/文件名规则 + `reader.contentMetadataRules` 从原始行正则提取，命名组 `value`；固定头/键值段样例 E2E 未绑定 | 固定头/键值段样例 E2E |
+| PR-08 | 自带元数据（工单等） | 已实现：路径/文件名规则 + `reader.contentMetadataRules`；新增 `reader.preamble` 前置键值段（`:` / `：` / `=` / Tab 分隔、键映射、必填告警、结束标记、逗号仅限已映射键），键值注入每条记录并参与映射/业务时间；试解析返回 `preamble`；`PreambleCsvTests` 覆盖，全链 E2E 未绑定 | 前置键值段全链 E2E |
 | PR-09 | 配置简单、不写代码 | 已实现：文件配置的字段映射/无表头列映射/元数据规则改为结构化表格编辑；真实样本试解析复用生产 reader 并给出列名与表头建议；快速向导发布后直接跳到绑定页并预选工作流；文件配置页直接提供 CSV 模板下载、CSV/Excel 导入和可保存的示例草稿 | 逐行校验定位、复制配置与版本差异；新增协议仍只改配置 |
 | PR-10 | 80 机台 × 10 格式规模 | 已有 800 行绑定注册表（导入/分页/重启持久化证据）与 100 次调度触发门（受限并发、隔离失败）证据；绑定表已改为服务端分页/筛选 + 全量 GROUP BY 摘要，>1000 条不再整表进浏览器。调度门只验证分发语义（并发上限、故障隔离），不追求与注册表同量级的真实执行 | 规模是上界不是强制笛卡尔积；支持子集、机器分组、例外、覆盖；非笛卡尔导入 E2E |
 | PR-11 | 绑定例外与覆盖 | 已实现：显式机台-格式组合、行列批量选择、来源关联优先的逐条预览、创建前确认、分步 UI、单条绑定编辑、文件格式版本锁定；仍缺一等分组与版本影响视图 | 更强的一等分组与版本影响视图、被排除组合明细 |
@@ -23,7 +23,7 @@
 | PR-15 | 迟到/更正文件 | 已实现：`industrial/reopen-date` 显式重开可恢复终态日期，幂等 ledger 防重复；路径日期优先使迟到文件按正确业务日发现；绑定参数 `lateProbeDays` 控制 1–366 天迟到窗口（默认 30），`NoData` 重探测有账本闭环；迟到更正文件全链 E2E 未绑定 | 迟到更正文件全链 E2E |
 | PR-16 | 设计器交互以 draw.io 为标准 | 部分：已有 G6 拖拽/网格/Dagre、多选/组操作、快捷键、属性面板端口校验重连、图 JSON 导入导出；失败节点红边与“定位失败节点”已有 E2E 断言，交付失败现在也标记到对应节点；设计器是工作流子页面，从工作流行进入，不再作为顶层菜单；仍缺画布端点直接重连与折叠分组 | 画布端点直接重连、复杂图分组/折叠 |
 | PR-17 | 多余/无意义按钮 | 已实现：拖拽参考线按当前节点过滤；“适应画布/居中”合并为单一视图菜单；移除全局“已对齐 …”提示；菜单、页面标题和动作中文化；可见交互控件统一 Ant Design；E2E 断言无重复/无误导控件 | 保持 |
-| PR-18 | 执行链唯一 | Elsa 是唯一生产执行链；旧 `CollectionCoordinator` 能力/重试实现已删除，`CollectionCoordinator.cs` 保留且现仅含 `HistoricalRangePlanner` | 保持；不得为新来源/格式新建第二执行引擎 |
+| PR-18 | 执行链唯一 | Elsa 是唯一生产执行链；旧 `CollectionCoordinator` 能力/重试实现已删除，`CollectionCoordinator.cs` 保留且现仅含 `HistoricalRangePlanner`；发布门禁把工作流图形状固定为单 source 有根树：允许 fan-out，禁止 merge（`MULTIPLE_DATA_INPUTS`），delivery 节点必须是叶子（`DELIVERY_MUST_BE_TERMINAL`） | 保持；不得为新来源/格式新建第二执行引擎 |
 | PR-19 | 交付与恢复不变量 | 目标级 ledger、claim/lease、阶段缓存边界、重试恢复已有真实证据 | 保持；新来源/格式必须走同一 FileIdentity → Stage → Delivery → Ledger 链 |
 | PR-20 | 秘密不落盘到定义 | 工作流与导入包侧已守秘密；日志侧仅样本预览脱敏，缺少通用日志扫描证据 | 保持；新增 FTP 同样适用 |
 | PR-21 | 目标库建表与 Go 版本一致 | 已实现：SQLite/SQL Server 配置文件登记表时使用 Go 的 file_key 模式——数据表 `file_key, row_number` + 映射业务列，主键 `(file_key, row_number)`；`file_key` 为 Go 雪花布局（41 位毫秒，2026-01-01 纪元，16 位节点，6 位序号），节点号可配置、注册表唯一索引兜底；登记表含 `file_key` 唯一索引、`collection_date`/`source_id` 索引与 `business_group` 分组；每个业务可在 FileProfile 声明独立文件登记表（同一目标资源下不同业务不共用），每格式独立数据表；FileProfile 支持结构化 typed columns（text/int/bigint/float/bool/timestamp/date）、required/optional、aliases、occurrence、headerCheck=strict/warn、autoColumns；PostgreSQL/MySQL/Oracle 现已支持同一 file_key 模式与类型化参数（Oracle 为大写引号标识 + MERGE 窗口，append 回放零行）；未配置文件登记表时使用四列身份骨架。写入身份固定为 file_key/row_number 或四键骨架，没有独立 businessKey 索引 | 保持；SQL Server 2022 本机真实容器已验证 append/file_key/登记表/索引/列类型/replace/8 路并发；PostgreSQL 16、MySQL 8.4 与 Oracle XE 11g 本机真实容器已验证 typed file_key、批量写与 replace；Oracle CI 证据待首次运行 |

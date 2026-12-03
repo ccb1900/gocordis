@@ -29,6 +29,16 @@ public sealed class CsvRecordReader : IRecordReader
     /// runtime contract; the UI can offer it as an explicit suggestion.</summary>
     public bool DetectedHasHeader { get; private set; }
 
+    /// <summary>Key-value metadata extracted before the table. The same values
+    /// are seeded into every record's Values, so mapping/validation/sinks see
+    /// them like any other field.</summary>
+    public IReadOnlyDictionary<string, string> PreambleValues { get; private set; } =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Required preamble keys that were not present. The file still
+    /// parses; the missing keys are surfaced as warnings by the trial parse.</summary>
+    public IReadOnlyList<string> MissingPreambleKeys { get; private set; } = [];
+
     private static IReadOnlyList<(Regex Pattern, string Key, bool Required)> ContentRules(
         IReadOnlyDictionary<string, object?> config)
     {
@@ -102,11 +112,16 @@ public sealed class CsvRecordReader : IRecordReader
         await using var stream = File.OpenRead(file.FullPath);
         using var reader = new StreamReader(stream, encoding);
         for (var skipped = 0; skipped < skipLines; skipped++) await reader.ReadLineAsync();
-        TextReader textReader = reader;
+        var preamble = await CsvPreamble.ReadAsync(
+            reader, CsvPreamble.FromConfiguration(_config), commentPrefix, ct);
+        PreambleValues = preamble.Values;
+        MissingPreambleKeys = preamble.MissingRequired;
+        Warnings += preamble.MissingRequired.Count;
+        TextReader textReader = preamble.Remainder;
         if (!string.IsNullOrWhiteSpace(commentPrefix))
         {
             var kept = new List<string>();
-            while (await reader.ReadLineAsync() is { } line)
+            while (await textReader.ReadLineAsync() is { } line)
             {
                 if (!line.StartsWith(commentPrefix, StringComparison.Ordinal)) kept.Add(line);
             }
@@ -135,18 +150,25 @@ public sealed class CsvRecordReader : IRecordReader
         {
             ct.ThrowIfCancellationRequested();
             var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            // Preamble metadata is seeded first so a real table column of the
+            // same name (more specific, per-row) can override it below.
+            foreach (var (key, value) in PreambleValues) values[key] = value;
             // Always read by position. With HasHeaderRecord=false there is no
             // header row for CsvHelper to resolve "Column1" by name, so the
             // synthetic labels stay dictionary keys only.
+            var tableKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var column = 0; column < headers.Length; column++)
             {
                 if (csv.TryGetField<string>(column, out var field))
                 {
                     var key = headers[column];
-                    if (values.ContainsKey(key))
+                    // Only duplicate TABLE headers are suffixed. A table
+                    // column must override a same-named preamble key, not be
+                    // renamed to "key__2".
+                    if (!tableKeys.Add(key))
                     {
                         var suffix = 2;
-                        while (values.ContainsKey($"{key}__{suffix}")) suffix++;
+                        while (!tableKeys.Add($"{key}__{suffix}")) suffix++;
                         key = $"{key}__{suffix}";
                     }
                     values[key] = field;

@@ -113,6 +113,16 @@ test("file profile round-trip accepts comma and semicolon lists and locates bad 
     [["record_id", "Column1"], ["reading", "Column2"]]);
   await fillRuleRows(page, "profile-content-rules", "内容元数据规则",
     [{ pattern: "(?<value>WO-\\d+)", key: "work_order" }]);
+  await page.getByRole("switch", { name: "启用前置键值段" }).click();
+  await page.getByLabel("前置键值段最多行数").fill("5");
+  const preambleMap = page.getByTestId("profile-preamble-map");
+  await preambleMap.getByRole("button", { name: "添加字段" }).click();
+  await preambleMap.getByLabel("文件中的键 1").fill("工单号");
+  await preambleMap.getByLabel("字段名 1").fill("work_order");
+  await page.getByLabel("前置键值段必填字段").fill("work_order");
+  await page.getByLabel("文件样本").fill("# skipped line\n工单号: WO-1\n\nvalue\n42\n");
+  await page.getByRole("button", { name: "试解析样本" }).click();
+  await expect(page.getByTestId("profile-trial-result")).toContainText("work_order=WO-1");
   await page.getByRole("button", { name: "保存配置" }).click();
 
   const profile = async (name: string) => {
@@ -129,6 +139,11 @@ test("file profile round-trip accepts comma and semicolon lists and locates bad 
   expect(saved.readerOptions.commentPrefix).toBe("#");
   expect(saved.readerOptions.columnMap.record_id).toBe("Column1");
   expect(saved.readerOptions.contentMetadataRules[0].key).toBe("work_order");
+  expect(saved.readerOptions.preamble.enabled).toBe(true);
+  expect(saved.readerOptions.preamble.maxLines).toBe(5);
+  expect(saved.readerOptions.preamble.keyMap["工单号"]).toBe("work_order");
+  expect(saved.readerOptions.preamble.required).toEqual(["work_order"]);
+  expect(saved.readerOptions.preamble.separators).toEqual([":", "：", "=", "\t"]);
   expect(saved.targetTable).toBe("t_collector_audit");
   expect(saved.businessGroup).toBe("audit");
 

@@ -77,7 +77,11 @@ public sealed class ConfigDrivenFormatTests
             SkipLines: 2,
             CommentPrefix: "#",
             ColumnMap: new Dictionary<string, string> { ["record_id"] = "Column1" },
-            ContentMetadataRules: [new MetadataRule("content", "WO-(?<value>\\d+)", "work_order")]);
+            ContentMetadataRules: [new MetadataRule("content", "WO-(?<value>\\d+)", "work_order")],
+            Preamble: new FilePreambleOptions(
+                true, 12, [":", "："],
+                new Dictionary<string, string> { ["工单号"] = "work_order" },
+                ["work_order"], false, @"^\[数据\]$"));
         var profile = Profile("log-profile", options);
 
         try
@@ -91,6 +95,15 @@ public sealed class ConfigDrivenFormatTests
             Assert.Equal("#", loaded.ReaderOptions.CommentPrefix);
             Assert.Equal("Column1", loaded.ReaderOptions.ColumnMap!["record_id"]);
             Assert.Equal("work_order", Assert.Single(loaded.ReaderOptions.ContentMetadataRules!).Key);
+            var preamble = loaded.ReaderOptions.Preamble;
+            Assert.NotNull(preamble);
+            Assert.True(preamble!.Enabled);
+            Assert.Equal(12, preamble.MaxLines);
+            Assert.Equal([":", "："], preamble.Separators);
+            Assert.Equal("work_order", preamble.KeyMap!["工单号"]);
+            Assert.Equal(["work_order"], preamble.Required);
+            Assert.False(preamble.KeepUnmapped);
+            Assert.Equal(@"^\[数据\]$", preamble.EndPattern);
         }
         finally
         {

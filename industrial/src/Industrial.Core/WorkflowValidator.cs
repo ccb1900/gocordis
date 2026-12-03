@@ -27,8 +27,8 @@ public sealed class WorkflowValidator : IWorkflowValidator
     [
         "node-exists", "node-version", "required-config", "resource-exists", "resource-type",
         "credential-ref", "port-exists", "port-type", "required-input", "graph-cycle",
-        "data-source-reachable", "single-data-root", "trigger", "plugin-dependencies",
-        "activity-registrable",
+        "data-source-reachable", "single-data-root", "single-data-input",
+        "delivery-terminal", "trigger", "plugin-dependencies", "activity-registrable",
     ];
 
     public void UseActivityCatalog(IElsaActivityCatalog catalog) => _activities = catalog;
@@ -238,6 +238,7 @@ public sealed class WorkflowValidator : IWorkflowValidator
 
         AddDataSourceReachabilityGate(definition, descriptors, errors);
         AddSingleDataRootGate(definition, descriptors, errors);
+        AddCanonicalShapeGates(definition, descriptors, errors);
 
         if (definition.Trigger.Kind is not ("manual" or "schedule" or "event" or "file"))
         {
@@ -376,6 +377,45 @@ public sealed class WorkflowValidator : IWorkflowValidator
             errors.Add(new($"nodes.{node.Id}", "MULTIPLE_RECORD_OUTPUTS",
                 $"node '{node.Id}' ({node.Type}) declares more than one RecordSet output; " +
                 "a node publishes one record output per stage entry, so split it into separate nodes"));
+        }
+    }
+
+    /// <summary>The product graph is a rooted tree: fan-out from one producer is
+    /// legal, merging two producers into one consumer is not, and a delivery
+    /// node is a leaf. These are product-shape constraints, not Elsa limits:
+    /// they keep inbound data resolution unambiguous (one predecessor per data
+    /// input) and prevent a delivery target from being used as an intermediate
+    /// stage. Fan-out to several sinks/archives stays covered by the existing
+    /// multi-target delivery tests.</summary>
+    private static void AddCanonicalShapeGates(
+        WorkflowDefinition definition,
+        IReadOnlyDictionary<string, NodeDescriptor> descriptors,
+        List<WorkflowValidationError> errors)
+    {
+        var dataEdges = definition.Edges
+            .Where(edge => !IsControlEdge(edge, descriptors.GetValueOrDefault(edge.Target)))
+            .ToArray();
+
+        foreach (var group in dataEdges.GroupBy(edge => edge.Target, StringComparer.Ordinal))
+        {
+            var sources = group.Select(edge => edge.Source)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(source => source, StringComparer.Ordinal)
+                .ToArray();
+            if (sources.Length <= 1) continue;
+            errors.Add(new($"nodes.{group.Key}", "MULTIPLE_DATA_INPUTS",
+                $"node '{group.Key}' has data inputs from multiple nodes ({string.Join(", ", sources)}); " +
+                "the workflow shape is a rooted tree — fan out to separate nodes instead of merging streams"));
+        }
+
+        var outgoing = dataEdges.ToLookup(edge => edge.Source, StringComparer.Ordinal);
+        foreach (var node in definition.Nodes)
+        {
+            if (!descriptors.TryGetValue(node.Id, out var descriptor)) continue;
+            if (!string.Equals(descriptor.Role, "sink", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!outgoing[node.Id].Any()) continue;
+            errors.Add(new($"nodes.{node.Id}", "DELIVERY_MUST_BE_TERMINAL",
+                $"delivery node '{node.Id}' has an outgoing data edge; delivery nodes are leaves in the canonical workflow shape"));
         }
     }
 

@@ -2089,6 +2089,9 @@ public sealed class IndustrialUiComponent : Component
                             return rule;
                         }).ToArray()
                     : [],
+                ["preamble"] = body["preamble"] is JsonObject preamble
+                    ? ParsePreamble(preamble)
+                    : null,
             };
             var reader = new CsvRecordReader(config);
             var records = new List<JsonObject>();
@@ -2100,6 +2103,9 @@ public sealed class IndustrialUiComponent : Component
                     row[key] = value is null ? null : JsonValue.Create(value.ToString());
                 records.Add(row);
             }
+            var preambleValues = new JsonObject();
+            foreach (var (key, value) in reader.PreambleValues)
+                preambleValues[key] = value;
             var report = new JsonObject
             {
                 ["count"] = records.Count,
@@ -2107,6 +2113,9 @@ public sealed class IndustrialUiComponent : Component
                 ["columns"] = new JsonArray(reader.Columns
                     .Select(column => (JsonNode?)JsonValue.Create(column)).ToArray()),
                 ["detectedHasHeader"] = reader.DetectedHasHeader,
+                ["preamble"] = preambleValues,
+                ["preambleMissing"] = new JsonArray(reader.MissingPreambleKeys
+                    .Select(key => (JsonNode?)JsonValue.Create(key)).ToArray()),
                 ["records"] = new JsonArray(records.Select(row => (JsonNode?)row).ToArray()),
             };
             PublishPreview(api, owner, requestId, report);
@@ -2321,12 +2330,68 @@ public sealed class IndustrialUiComponent : Component
         for (var index = 0; index < (contentRules?.Count ?? 0); index++)
             ValidateMetadataPattern(contentRules![index].Pattern,
                 $"file profile content metadata rule #{index + 1}");
+        var preamble = reader["preamble"] is JsonObject preambleBody
+            ? ParsePreamble(preambleBody)
+            : existing?.Preamble;
         return new FileReaderOptions(
             extensions,
             reader["skipLines"] is JsonValue skip && skip.TryGetValue<int>(out var lines) ? Math.Max(0, lines) : 0,
             Text(reader, "commentPrefix") ?? string.Empty,
             columnMap,
-            contentRules);
+            contentRules,
+            preamble);
+    }
+
+    /// <summary>Wire shape for the leading key-value block. Validation happens
+    /// here so a profile can never store a separator-less or empty-target map;
+    /// an invalid endPattern is rejected instead of failing every file later.</summary>
+    private static FilePreambleOptions ParsePreamble(JsonObject node)
+    {
+        var enabled = node["enabled"] is JsonValue flag &&
+                      flag.TryGetValue<bool>(out var on) && on;
+        var maxLines = node["maxLines"] is JsonValue max && max.TryGetValue<int>(out var lines)
+            ? Math.Clamp(lines, 1, 1000)
+            : 20;
+        var separators = node["separators"] is JsonArray separatorArray
+            ? separatorArray.Select(item => item?.GetValue<string>() ?? string.Empty)
+                .Where(item => item.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray()
+            : null;
+        if (separators is { Length: 0 }) separators = null;
+
+        var keyMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (node["keyMap"] is JsonObject map)
+        {
+            foreach (var (key, value) in map)
+            {
+                var source = key.Trim();
+                var target = value is JsonValue json
+                    ? json.TryGetValue<string>(out var text) ? text.Trim() : json.ToString().Trim()
+                    : string.Empty;
+                if (source.Length == 0) continue;
+                if (target.Length == 0)
+                    throw new InvalidOperationException(
+                        $"preamble keyMap entry '{source}' needs a target field name");
+                keyMap[source] = target;
+            }
+        }
+
+        var required = node["required"] is JsonArray requiredArray
+            ? requiredArray.Select(item => item?.GetValue<string>()?.Trim())
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Select(item => item!).ToArray()
+            : null;
+        if (required is { Length: 0 }) required = null;
+
+        var endPattern = Text(node, "endPattern") ?? string.Empty;
+        if (endPattern.Length > 0)
+            ValidateMetadataPattern(endPattern, "file profile preamble endPattern");
+        var keepUnmapped = node["keepUnmapped"] is JsonValue keep &&
+                           keep.TryGetValue<bool>(out var unmapped) ? unmapped : true;
+        return new FilePreambleOptions(enabled, maxLines,
+            separators, keyMap.Count == 0 ? null : keyMap, required, keepUnmapped,
+            endPattern.Length == 0 ? null : endPattern);
     }
 
     private static BindingRequest ReadBindingRequest(JsonObject body)

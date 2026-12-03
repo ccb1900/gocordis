@@ -1,4 +1,4 @@
-import { r as a, r as s } from "./module-BuFv1oo6.js";
+import { r as a, r as s } from "./module--E53LDzQ.js";
 export {
   a as default,
   s as register

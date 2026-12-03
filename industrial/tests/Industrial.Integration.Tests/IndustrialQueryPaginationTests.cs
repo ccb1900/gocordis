@@ -136,6 +136,28 @@ public sealed class IndustrialQueryPaginationTests
                 }));
             Assert.Equal(1, filteredPage["total"]!.GetValue<int>());
             Assert.Equal("binding-3", filteredPage["items"]![0]!["id"]!.GetValue<string>());
+
+            // Deep links resolve exact rows on the server: one fileId returns
+            // one file (wrong runId → empty), one runId returns only that
+            // run's files. The browser never loads the whole ledger.
+            var deepFile = Assert.IsType<JsonArray>(api.Query("industrial/file-details-query",
+                new Dictionary<string, string>
+                {
+                    ["fileId"] = fullFiles[0]!["id"]!.GetValue<string>(),
+                    ["runId"] = fullFiles[0]!["runId"]!.GetValue<string>(),
+                }));
+            Assert.Single(deepFile);
+            var wrongRun = Assert.IsType<JsonArray>(api.Query("industrial/file-details-query",
+                new Dictionary<string, string>
+                {
+                    ["fileId"] = fullFiles[0]!["id"]!.GetValue<string>(),
+                    ["runId"] = "run-does-not-exist",
+                }));
+            Assert.Empty(wrongRun);
+            var firstRunFiles = Assert.IsType<JsonArray>(api.Query("industrial/file-details-query",
+                new Dictionary<string, string> { ["runId"] = fullRuns[0]!["id"]!.GetValue<string>() }));
+            Assert.Equal(firstRunFiles.Count,
+                (await ledger.ListFilesAsync(fullRuns[0]!["id"]!.GetValue<string>())).Count);
             Assert.Equal(5, (await ledger.ListRunsAsync()).Count);
             Assert.Equal(3, (await ledger.ListAllFilesAsync()).Count);
             Assert.Equal(4, (await bindings.ListAsync()).Count);

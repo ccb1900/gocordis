@@ -530,6 +530,22 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         文件格式 {profileIds.length ? profileIds.join(", ") : "未选择"} 当前被 {profileIds.reduce(
           (sum, profile) => sum + Number(bindingSummary?.byFileProfile?.[profile] ?? 0), 0)} 条绑定使用。
       </Typography.Text>
+      {(() => {
+        const overrideProfiles = profileIds.map((id) =>
+          profiles.find((profile) => profile.id === id)).filter((profile) => {
+            if (!profile) return false;
+            return (Array.isArray(profile.requiredFields) && profile.requiredFields.length > 0) ||
+              (Array.isArray(profile.columns) && profile.columns.length > 0) ||
+              (profile.mapping && Object.keys(profile.mapping).length > 0);
+          });
+        if (overrideProfiles.length === 0) return null;
+        const names = overrideProfiles.map((profile) => profile!.name).join("、");
+        return (
+          <Alert type="info" showIcon data-testid="profile-override-notice"
+            message={`绑定运行时「${names}」的映射/校验/目标表/登记表配置会覆盖工作流节点同名配置`}
+            description="设计器里的同名节点配置仅用于调试运行；生产语义以 FileProfile 为准。如需更改请在文件配置中修改。" />
+        );
+      })()}
       <Typography.Title level={5} style={{ margin: 0 }}>2. 设备 × 格式关系（显式组合）</Typography.Title>
       <Typography.Text type="secondary" style={{ display: "block" }}>
         勾选表示“该设备使用该格式”并生成一条绑定；取消勾选等同于例外规则。关系会同步到下方例外字段，复用现有批量创建逻辑。

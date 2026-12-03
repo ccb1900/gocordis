@@ -37,14 +37,17 @@ export function FileDetails({ block, ctx }: { block?: { query?: string }; ctx: C
 
   const load = useCallback(async () => {
     try {
-      // Deep links must locate the file across the whole history, not just the
-      // first page. Hub queries are name-only, so the detail link deliberately
-      // reads the full projection and filters it here.
+      // Deep links filter on the server: the hub passes runId/fileId as query
+      // parameters and the ledger resolves exact rows. The browser never loads
+      // the whole projection to locate one file.
       const linked = Boolean(chain.runId || chain.fileId);
-      const query = linked
-        ? (block?.query ?? "industrial/file-details")
-        : pagedQuery(block?.query ?? "industrial/file-details", page);
-      setRows(parseFileDetails(await ctx.hubQuery(query)));
+      const raw = linked
+        ? await ctx.hubQuery("industrial/file-details-query", {
+            runId: chain.runId,
+            fileId: chain.fileId,
+          })
+        : await ctx.hubQuery(pagedQuery(block?.query ?? "industrial/file-details", page));
+      setRows(parseFileDetails(raw));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -52,9 +55,8 @@ export function FileDetails({ block, ctx }: { block?: { query?: string }; ctx: C
 
   useEffect(() => { void load(); }, [load]);
 
-  const visible = rows.filter((row) =>
-    (!chain.runId || row.runId === chain.runId) &&
-    (!chain.fileId || row.id === chain.fileId));
+  // The server already applied runId/fileId; rows are the visible set.
+  const visible = rows;
   const filtered = Boolean(chain.runId || chain.fileId);
 
   const expanded = (row: FileDetailRow) => (

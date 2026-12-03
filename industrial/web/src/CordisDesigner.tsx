@@ -3,7 +3,7 @@
 // facade. WorkflowDefinition is the single editable source of truth.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Drawer, Dropdown, InputNumber, Layout, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Drawer, Dropdown, InputNumber, Layout, Select, Space, Spin, Table, Tag, Tooltip, Typography, message } from "antd";
 import { GraphCanvas } from "./GraphCanvas";
 import { NodePalette } from "./NodePalette";
 import { PropertyEditor } from "./PropertyEditor";
@@ -60,6 +60,7 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
   const importRef = useRef<HTMLInputElement>(null);
   const [execution, setExecution] = useState<ExecutionStateView | null>(null);
   const [samples, setSamples] = useState<Record<string, string[]>>({});
+  const [bindingUsage, setBindingUsage] = useState(0);
   const [triggerOpen, setTriggerOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const idRef = useRef(1);
@@ -165,6 +166,15 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
       setPropertiesOpen(false);
       setIssues([]);
       setDirty(false);
+      // Usage evidence decides whether the debug-run notice is shown. One
+      // bounded server query; the count comes from the registry, not the page.
+      try {
+        const usage = await ctx.hubQuery("industrial/bindings-query", {
+          workflowId, page: "0", pageSize: "1",
+        });
+        const data = (unwrapData(usage) ?? {}) as { total?: number };
+        setBindingUsage(Number(data?.total ?? 0));
+      } catch { setBindingUsage(0); }
     } catch (error) {
       messageApi.error(`加载工作流失败: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -223,7 +233,7 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
       return;
     }
     if (await command("industrial/run-workflow",
-      { workflowId: definition.workflowId, resourceId }, "采集已启动")) {
+      { workflowId: definition.workflowId, resourceId }, "调试运行已启动")) {
       await refreshExecution();
     }
   }, [command, definition.workflowId, dirty, messageApi, refreshExecution, resourceId]);
@@ -611,8 +621,18 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
             <Button size="small" loading={busy} onClick={() => void save()}>保存</Button>
             <Button size="small" onClick={validate}>校验</Button>
             <Button size="small" loading={busy} onClick={() => void publish()}>发布</Button>
-            <Button size="small" type="primary" loading={busy} onClick={() => void run()}>运行</Button>
+            <Tooltip title="调试运行：直接按模板运行一次，用于验证图结构与节点配置；生产运行请在采集绑定中执行（含机台、文件配置与业务日期语义）。">
+              <Button size="small" type="primary" loading={busy}
+                onClick={() => void run()}>调试运行</Button>
+            </Tooltip>
           </Space>
+          {bindingUsage > 0 && (
+            <Tooltip title="该模板已被采集绑定引用。绑定运行会应用绑定自身的 FileProfile 映射/校验/目标表配置并覆盖节点同名配置；这里的调试运行不应用 FileProfile。">
+              <Tag data-testid="designer-binding-usage" color="blue" style={{ cursor: "help" }}>
+                被 {bindingUsage} 条绑定引用
+              </Tag>
+            </Tooltip>
+          )}
           <Select
             className="industrial-resource-select"
             size="small"

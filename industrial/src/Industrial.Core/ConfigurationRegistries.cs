@@ -198,16 +198,25 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
     }
 
     public async ValueTask<BindingPage> ListPageAsync(
-        int skip, int take, string? filter = null, CancellationToken ct = default)
+        int skip, int take, string? filter = null, string? workflowId = null,
+        CancellationToken ct = default)
     {
         await using var context = db();
         take = Math.Clamp(take, 1, 1000);
         skip = Math.Max(0, skip);
-        var where = new List<string>();
+        var conjunction = new List<string>();
         var arguments = new List<object>();
+        // Exact workflow scope (designer usage view) ANDs with the free-text
+        // filter so one query serves both the console page and the designer.
+        if (!string.IsNullOrWhiteSpace(workflowId))
+        {
+            conjunction.Add($"WorkflowId = {{{arguments.Count}}}");
+            arguments.Add(workflowId);
+        }
         var needle = (filter ?? string.Empty).Trim();
         if (needle.Length > 0)
         {
+            var where = new List<string>();
             void Like(string column)
             {
                 where.Add($"{column} LIKE {{{arguments.Count}}}");
@@ -225,8 +234,11 @@ public sealed class CollectionBindingRegistry(Func<IndustrialDbContext> db) : IC
             Like("TriggerJson");
             where.Add($"CASE WHEN Enabled = 1 THEN '恢复' ELSE '暂停' END LIKE {{{arguments.Count}}}");
             arguments.Add($"%{needle}%");
+            conjunction.Add("(" + string.Join(" OR ", where) + ")");
         }
-        var predicate = where.Count == 0 ? string.Empty : " WHERE " + string.Join(" OR ", where);
+        var predicate = conjunction.Count == 0
+            ? string.Empty
+            : " WHERE " + string.Join(" AND ", conjunction);
 
         var totalSql = "SELECT COUNT(*) AS Value FROM CollectionBindings" + predicate;
         var total = (await context.Database.SqlQueryRaw<CountRow>(

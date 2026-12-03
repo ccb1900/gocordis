@@ -302,7 +302,8 @@ public interface ICollectionBindingRegistry
     ValueTask<CollectionBindingDefinition?> GetAsync(string id, CancellationToken ct = default);
     ValueTask<IReadOnlyList<CollectionBindingDefinition>> ListAsync(CancellationToken ct = default);
     ValueTask<BindingPage> ListPageAsync(
-        int skip, int take, string? filter = null, CancellationToken ct = default);
+        int skip, int take, string? filter = null, string? workflowId = null,
+        CancellationToken ct = default);
     ValueTask<BindingPreview> PreviewBulkAsync(
         IReadOnlyList<string> machineIds, IReadOnlyList<string> fileProfileIds,
         string workflowId, int workflowVersion, string sourceResourcePattern,

@@ -40,6 +40,7 @@ export const Spin = component("Spin");
 export const Switch = component("Switch");
 export const Table = component("Table");
 export const Tag = component("Tag");
+export const Tooltip = component("Tooltip");
 export const Upload = component("Upload");
 export const Typography = Object.assign(component("Typography"), {
   Title: component("Typography.Title"),

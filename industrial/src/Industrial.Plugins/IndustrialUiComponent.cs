@@ -348,29 +348,14 @@ public sealed class IndustrialUiComponent : Component
             };
         }
 
-        JsonNode? FileDetails(int? limit = null, int? offset = null)
+        JsonNode? FileDetailRows(IReadOnlyList<CollectionFile> files)
         {
-            var (skip, take) = PageWindow(limit, offset);
-            IReadOnlyList<CollectionFile> files;
-            IReadOnlyDictionary<string, FileDelivery[]> byFile;
-            if (limit is null)
-            {
-                files = ledger.ListAllFilesAsync().GetAwaiter().GetResult()
-                    .Skip(skip).Take(take).ToArray();
-                // Full query keeps its historical single lookup; page variants
-                // below read only deliveries belonging to the page's files.
-                byFile = ledger.ListAllDeliveriesAsync().GetAwaiter().GetResult()
+            var fileIds = files.Select(file => file.Id).ToArray();
+            var byFile = fileIds.Length == 0
+                ? new Dictionary<string, FileDelivery[]>(StringComparer.Ordinal)
+                : ledger.ListDeliveriesByFilesAsync(fileIds).GetAwaiter().GetResult()
                     .GroupBy(delivery => delivery.CollectionFileId, StringComparer.Ordinal)
                     .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
-            }
-            else
-            {
-                files = ledger.ListFilesPageAsync(skip, take).GetAwaiter().GetResult();
-                var fileIds = files.Select(file => file.Id).ToArray();
-                byFile = ledger.ListDeliveriesByFilesAsync(fileIds).GetAwaiter().GetResult()
-                    .GroupBy(delivery => delivery.CollectionFileId, StringComparer.Ordinal)
-                    .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
-            }
             var checks = fileChecks.ListAsync(new FileCheckFilter(Limit: 2000))
                 .GetAwaiter().GetResult()
                 .GroupBy(check => check.CollectionFileId, StringComparer.Ordinal)
@@ -431,6 +416,48 @@ public sealed class IndustrialUiComponent : Component
             }).ToArray());
         }
 
+        JsonNode? FileDetails(int? limit = null, int? offset = null)
+        {
+            var (skip, take) = PageWindow(limit, offset);
+            IReadOnlyList<CollectionFile> files = limit is null
+                ? ledger.ListAllFilesAsync().GetAwaiter().GetResult()
+                    .Skip(skip).Take(take).ToArray()
+                : ledger.ListFilesPageAsync(skip, take).GetAwaiter().GetResult();
+            return FileDetailRows(files);
+        }
+
+        /// <summary>Deep links filter on the server: `fileId` resolves one file
+        /// directly, `runId` scopes that file (or the page window) to its run.
+        /// The browser never loads the whole ledger to locate one row.</summary>
+        JsonNode? FileDetailsQuery(IReadOnlyDictionary<string, string> query)
+        {
+            var fileId = (query.GetValueOrDefault("fileId") ?? string.Empty).Trim();
+            var runId = (query.GetValueOrDefault("runId") ?? string.Empty).Trim();
+            var (skip, take) = PageWindow(
+                int.TryParse(query.GetValueOrDefault("pageSize"), out var size)
+                    ? size : null,
+                int.TryParse(query.GetValueOrDefault("offset"), out var offset)
+                    ? offset : null);
+            if (fileId.Length > 0)
+            {
+                var file = ledger.GetFileAsync(fileId).GetAwaiter().GetResult();
+                var matched = file is not null &&
+                              (runId.Length == 0 || file.CollectionId == runId);
+                IReadOnlyList<CollectionFile> single = matched
+                    ? new[] { file! } : Array.Empty<CollectionFile>();
+                return FileDetailRows(single);
+            }
+            if (runId.Length > 0)
+            {
+                // Run-scoped files are a bounded per-run list (one run's files),
+                // paged here so a pathological run still cannot flood the view.
+                var runFiles = ledger.ListFilesAsync(runId).GetAwaiter().GetResult()
+                    .OrderBy(file => file.CollectedAt).ToArray();
+                return FileDetailRows(runFiles.Skip(skip).Take(take).ToArray());
+            }
+            return FileDetails(take, skip);
+        }
+
         JsonNode? Bindings(int? limit = null, int? offset = null)
         {
             var (skip, take) = PageWindow(limit, offset);
@@ -446,7 +473,8 @@ public sealed class IndustrialUiComponent : Component
             var pageSize = int.TryParse(query.GetValueOrDefault("pageSize"), out var requestedSize)
                 ? Math.Clamp(requestedSize, 1, 200) : 20;
             var filter = query.GetValueOrDefault("filter") ?? string.Empty;
-            var result = bindings.ListPageAsync(page * pageSize, pageSize, filter)
+            var workflowId = query.GetValueOrDefault("workflowId") ?? string.Empty;
+            var result = bindings.ListPageAsync(page * pageSize, pageSize, filter, workflowId)
                 .GetAwaiter().GetResult();
             static JsonObject Counts(IReadOnlyList<BindingCount> counts) =>
                 new(counts.Select(count =>
@@ -751,6 +779,7 @@ public sealed class IndustrialUiComponent : Component
                  (string Name, Func<IReadOnlyDictionary<string, string>, JsonNode?> Handler)[]
                  {
                      ("industrial/bindings-query", BindingPageQuery),
+                     ("industrial/file-details-query", FileDetailsQuery),
                  })
         {
             await context.EffectAsync(

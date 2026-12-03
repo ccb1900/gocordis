@@ -76,11 +76,16 @@ export GOCORDIS_REUSE_WEB_BUILD=1
   touch "$T/D.done"
 ) & PD=$!
 
-# ---- Lane E: real-browser/product E2E triplet (ports 8188 / 8190 / 8189) ----
+# ---- Lane E: real-browser/product E2E triplet, all three concurrently
+# (ports 8188 / 8190 / 8189; browser and user-flow exec the prebuilt
+# PackagedHost DLL and the packaged lane builds its own packed output, so
+# there is no build race — the reduced scheduler gate made this lane the
+# wall-time critical path, and it was running its members serially) ----
 (
-  run_to "$T" industrial-browser-e2e bash "$ROOT/industrial/e2e-browser.sh"
-  run_to "$T" industrial-user-flow bash "$ROOT/industrial/e2e-user-flow.sh"
-  run_to "$T" industrial-packaged-e2e bash "$ROOT/industrial/e2e-packaged.sh"
+  run_to "$T" industrial-browser-e2e bash "$ROOT/industrial/e2e-browser.sh" &
+  run_to "$T" industrial-user-flow bash "$ROOT/industrial/e2e-user-flow.sh" &
+  run_to "$T" industrial-packaged-e2e bash "$ROOT/industrial/e2e-packaged.sh" &
+  wait
   touch "$T/E.done"
 ) & PF=$!
 

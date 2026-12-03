@@ -49,9 +49,10 @@ React/antd instance and no frontend-owned page registry.
   now have live integration tests here. SQL Server append/file_key/replace and
   8-way concurrent allocation passed against a real local SQL Server 2022
   container; PostgreSQL typed file_key and MySQL typed file_key passed against
-  local 16/8.4 containers. Writes use bounded multi-row INSERT batches (200 rows;
-  SQL Server 100) and real tests exercise more than one batch. Oracle is still
-  not implemented.
+  local 16/8.4 containers. Writes use bounded multi-row windows (200 rows; SQL Server 100; Oracle 100-row MERGE)
+  and real tests exercise more than one batch. Oracle is implemented via
+  Oracle.ManagedDataAccess (11g-compatible identifiers, file_key registry) with local
+  real-server evidence; its CI evidence row awaits the first workflow run.
 - The G6 designer has a jsdom integration test using G6's SVG renderer plus a
   real Chromium E2E (`bash industrial/e2e-browser.sh`) covering resource edit
   preservation, triggered/backfill UIs, file diagnosis and a real failed-target

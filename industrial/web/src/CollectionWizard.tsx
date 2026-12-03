@@ -16,7 +16,7 @@ interface Context {
 
 const sourceTypes = ["filesystem.local", "filesystem.unc"];
 const readerTypes = ["reader.csv", "reader.excel", "reader.json"];
-const sinkTypes = ["sink.sqlite", "sink.sqlserver", "sink.postgresql", "sink.mysql"];
+const sinkTypes = ["sink.sqlite", "sink.sqlserver", "sink.postgresql", "sink.mysql", "sink.oracle"];
 
 export function CollectionWizard({ block, ctx }: {
   block?: { query?: string; nodesQuery?: string }; ctx: Context;

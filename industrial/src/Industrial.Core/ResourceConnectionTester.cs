@@ -75,6 +75,13 @@ public sealed class ResourceConnectionTester(
                     await connection.OpenAsync(ct);
                     return new ResourceTestResult(true, "MySQL 连接成功");
                 }
+                case "oracle":
+                {
+                    var connectionString = await OracleSinkFactory.BuildConnectionStringAsync(resource, vault, ct);
+                    await using var connection = new Oracle.ManagedDataAccess.Client.OracleConnection(connectionString);
+                    await connection.OpenAsync(ct);
+                    return new ResourceTestResult(true, "Oracle 连接成功");
+                }
                 case "sqlite":
                 {
                     var database = ResourceConnection.Require(resource, "database", "path");

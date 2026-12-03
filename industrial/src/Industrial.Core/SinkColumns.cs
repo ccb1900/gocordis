@@ -8,7 +8,7 @@ namespace Industrial.Core;
 /// <summary>Business fields become real target columns. The record identity
 /// columns are fixed metadata; a legacy payload column is never populated with
 /// record data again.</summary>
-internal static class SinkColumns
+public static partial class SinkColumns
 {
     private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
     {

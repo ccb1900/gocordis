@@ -129,6 +129,9 @@ public sealed class IndustrialNodesComponent : Component
         yield return Node("industrial.sink.mysql", "MySQL", "Delivery", "sink", "Database", types[10],
             WithControl(new NodePort("records", PortType.RecordSet, true)), [new NodePort("result", PortType.DeliveryResult, true)],
             TargetSchema("mysql"), "sink");
+        yield return Node("industrial.sink.oracle", "Oracle", "Delivery", "sink", "Database", types[11],
+            WithControl(new NodePort("records", PortType.RecordSet, true)), [new NodePort("result", PortType.DeliveryResult, true)],
+            TargetSchema("oracle"), "sink");
         yield return Node("industrial.sink.archive", "Archive", "Delivery", "sink", "Archive", types[8],
             WithControl(new NodePort("files", PortType.FileBatch, false)), [new NodePort("result", PortType.DeliveryResult, false)],
             new Dictionary<string, object?>

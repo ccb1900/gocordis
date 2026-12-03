@@ -95,6 +95,11 @@ public sealed class MySqlSinkActivity : IndustrialNodeActivityBase
     public MySqlSinkActivity() : this(null, null) { }
     public MySqlSinkActivity([CallerFilePath] string? source = null, [CallerLineNumber] int? line = null) : base(source, line) { }
 }
+public sealed class OracleSinkActivity : IndustrialNodeActivityBase
+{
+    public OracleSinkActivity() : this(null, null) { }
+    public OracleSinkActivity([CallerFilePath] string? source = null, [CallerLineNumber] int? line = null) : base(source, line) { }
+}
 
 /// <summary>Maps an industrial node type to its real Elsa Activity type. The
 /// mapping is persisted at publish time, so a later plugin change cannot alter
@@ -116,6 +121,7 @@ public static class IndustrialNodeActivityFactory
         ["industrial.sink.archive"] = typeof(ArchiveSinkActivity),
         ["industrial.sink.postgresql"] = typeof(PostgreSqlSinkActivity),
         ["industrial.sink.mysql"] = typeof(MySqlSinkActivity),
+        ["industrial.sink.oracle"] = typeof(OracleSinkActivity),
         ["industrial.reader.json"] = typeof(CsvReaderActivity),
     };
 
@@ -125,6 +131,7 @@ public static class IndustrialNodeActivityFactory
         typeof(CsvReaderActivity), typeof(ExcelReaderActivity), typeof(MappingActivity),
         typeof(ValidationActivity), typeof(SqlServerSinkActivity), typeof(SqliteSinkActivity),
         typeof(ArchiveSinkActivity), typeof(PostgreSqlSinkActivity), typeof(MySqlSinkActivity),
+        typeof(OracleSinkActivity),
     ];
 
     public static IReadOnlyList<Type> RegisteredActivityTypes => ActivityTypes;

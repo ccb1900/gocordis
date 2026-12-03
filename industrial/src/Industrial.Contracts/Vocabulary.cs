@@ -79,6 +79,7 @@ public static class IndustrialActivityTypes
         "Industrial.Activities.Sink.Archive",
         "Industrial.Activities.Sink.PostgreSql",
         "Industrial.Activities.Sink.MySql",
+        "Industrial.Activities.Sink.Oracle",
     ];
 }
 

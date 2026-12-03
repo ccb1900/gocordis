@@ -177,6 +177,38 @@ public sealed class MySqlSinkFactory : IRecordSinkFactory
     }
 }
 
+public sealed class OracleSinkFactory : IRecordSinkFactory
+{
+    public string ResourceType => "oracle";
+
+    public static async ValueTask<string> BuildConnectionStringAsync(
+        ResourceDefinition resource, ICredentialVault vault, CancellationToken ct = default)
+    {
+        var (user, password) = await ResourceConnection.CredentialsAsync(resource, vault, ct);
+        var host = ResourceConnection.Require(resource, "host", "server");
+        var service = ResourceConnection.Require(resource, "service", "database");
+        var builder = new Oracle.ManagedDataAccess.Client.OracleConnectionStringBuilder
+        {
+            DataSource = host.Contains('/', StringComparison.Ordinal)
+                ? host
+                : $"{host}:{ResourceConnection.Value(resource, "port") ?? "1521"}/{service}",
+            UserID = user,
+            Password = password,
+        };
+        return builder.ConnectionString;
+    }
+
+    public async ValueTask<IRecordSink> CreateAsync(
+        ResourceDefinition resource, ICredentialVault vault,
+        IReadOnlyDictionary<string, object?>? nodeConfig = null, CancellationToken ct = default)
+    {
+        var options = ResourceConnection.SinkOptions(resource, nodeConfig);
+        return new OracleRecordSink(
+            await BuildConnectionStringAsync(resource, vault, ct), resource.Id,
+            options, string.IsNullOrWhiteSpace(options.Table) ? "records" : options.Table);
+    }
+}
+
 public sealed class SqliteSinkFactory(Func<string> fallback) : IRecordSinkFactory
 {
     public string ResourceType => "sqlite";

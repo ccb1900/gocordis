@@ -302,7 +302,7 @@ function Qv(e) {
     const N = m.current;
     if (!N || T.current) return;
     let Z = !1;
-    return import("./esm-C5eTP5uJ.js").then(({ Graph: he }) => {
+    return import("./esm-l_cAETcg.js").then(({ Graph: he }) => {
       if (Z || !m.current || T.current) return;
       const ye = Kv(z.current, N), D = new he({
         ...ye,
@@ -7681,6 +7681,7 @@ const at = {
   { value: "sqlserver", label: "SQL Server" },
   { value: "postgresql", label: "PostgreSQL" },
   { value: "mysql", label: "MySQL" },
+  { value: "oracle", label: "Oracle" },
   { value: "sqlite", label: "SQLite" }
 ], At = {
   "filesystem.local": "local",
@@ -7689,12 +7690,14 @@ const at = {
   sqlserver: "sqlserver",
   postgresql: "postgresql",
   mysql: "mysql",
+  oracle: "oracle",
   sqlite: "sqlite"
 }, $p = {
   sqlserver: { table: "records" },
   ftp: { port: "21", root: "/" },
   postgresql: { port: "5432" },
-  mysql: { port: "3306" }
+  mysql: { port: "3306" },
+  oracle: { port: "1521" }
 };
 function AI(e) {
   const r = { ...e.config }, t = (n, a) => {
@@ -7710,6 +7713,7 @@ function AI(e) {
       break;
     case "postgresql":
     case "mysql":
+    case "oracle":
       t("host", e.host), t("database", e.database), t("port", e.port), t("table", e.table || "records"), t("fileTable", e.fileTable), t("fileKeyNode", e.fileKeyNode);
       break;
     case "ftp":
@@ -7976,7 +7980,7 @@ function OI({ block: e, ctx: r }) {
               /* @__PURE__ */ u($.Text, { children: "允许无效证书（仅受控测试环境）" })
             ] })
           ] }),
-          (l.type === "sqlserver" || l.type === "postgresql" || l.type === "mysql") && /* @__PURE__ */ S(G, { direction: "vertical", style: { width: "100%" }, children: [
+          (l.type === "sqlserver" || l.type === "postgresql" || l.type === "mysql" || l.type === "oracle") && /* @__PURE__ */ S(G, { direction: "vertical", style: { width: "100%" }, children: [
             /* @__PURE__ */ u(J, { label: "主机 / 服务器", children: /* @__PURE__ */ u(
               K,
               {
@@ -8817,7 +8821,7 @@ function zI({ block: e, ctx: r }) {
     )
   ] });
 }
-const Lp = ["filesystem.local", "filesystem.unc"], jp = ["sink.sqlite", "sink.sqlserver", "sink.postgresql", "sink.mysql"];
+const Lp = ["filesystem.local", "filesystem.unc"], jp = ["sink.sqlite", "sink.sqlserver", "sink.postgresql", "sink.mysql", "sink.oracle"];
 function BI({ block: e, ctx: r }) {
   const [t, n] = C([]), [a, s] = C([]), [i, o] = C(""), [l, d] = C(""), [c, f] = C("csv"), [p, v] = C([]), [y, g] = C([]), [m, P] = C(""), [T, M] = C("*.csv"), [B, I] = C("records"), [b, q] = C(""), [O, Y] = C(""), [H, z] = C(null), [se, ve] = C(!1);
   $e(() => {
@@ -11104,7 +11108,7 @@ function JI({ block: e, ctx: r }) {
     ] })
   ] });
 }
-const XI = ["sqlite", "sqlserver", "postgresql", "mysql"];
+const XI = ["sqlite", "sqlserver", "postgresql", "mysql", "oracle"];
 function ZI({ ctx: e }) {
   const [r, t] = C([]), [n, a] = C(""), [s, i] = C([]), [o, l] = C(""), [d, c] = C([]), [f, p] = C([]), [v, y] = C(0), [g, m] = C(null), [P, T] = C(!1);
   $e(() => {

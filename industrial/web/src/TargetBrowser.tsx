@@ -13,7 +13,7 @@ interface Context {
   navigate?: (route: string) => void;
 }
 
-const databaseTypes = ["sqlite", "sqlserver", "postgresql", "mysql"];
+const databaseTypes = ["sqlite", "sqlserver", "postgresql", "mysql", "oracle"];
 
 export function TargetBrowser({ ctx }: { ctx: Context }) {
   const [resources, setResources] = useState<ResourceOption[]>([]);

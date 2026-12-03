@@ -97,7 +97,11 @@ unc_evidence = load_evidence("windows-unc-result.json", "artifacts/windows-unc-b
 sqlserver_evidence = load_evidence("sqlserver-result.json", "artifacts/sqlserver-blocker.md")
 mysql_evidence = load_evidence("mysql-result.json", "artifacts/mysql-blocker.md")
 unc_browser_evidence = load_evidence("windows-unc-browser-result.json", "artifacts/windows-unc-browser-blocker.md")
+if not pathlib.Path(out.parent / "oracle-blocker.md").exists():
+    (out.parent / "oracle-blocker.md").write_text(
+        "Oracle real-server evidence has not been produced yet.\n", encoding="utf-8")
 multi_target_evidence = load_evidence("multi-target-result.json", "artifacts/multi-target-blocker.md")
+oracle_evidence = load_evidence("oracle-result.json", "artifacts/oracle-blocker.md")
 expected_suites = re.findall(r"^run (\S+)", (root / "tools/release/test-report.sh").read_text(), re.M)
 not_executed = [name for name in expected_suites if not (out / f"{name}.code").exists()]
 
@@ -350,6 +354,7 @@ report = {
         {"requirement": "SQL Server real-server integration", "status": sqlserver_evidence.get("status", "not-executed"), "passingResult": sqlserver_evidence.get("url") if sqlserver_evidence.get("status") == "passed" else None, "evidence": "artifacts/sqlserver-result.json; " + sqlserver_evidence.get("url", "artifacts/sqlserver-blocker.md"), "runner": "ubuntu-latest", "script": ".github/workflows/database-evidence.yml"},
         {"requirement": "MySQL real-server integration", "status": mysql_evidence.get("status", "not-executed"), "passingResult": mysql_evidence.get("url") if mysql_evidence.get("status") == "passed" else None, "evidence": "artifacts/mysql-result.json; " + mysql_evidence.get("url", "artifacts/mysql-blocker.md"), "runner": "ubuntu-latest", "script": ".github/workflows/database-evidence.yml"},
         {"requirement": "Windows UNC/SMB integration", "status": unc_evidence.get("status", "blocked"), "passingResult": unc_evidence.get("url") if unc_evidence.get("status") == "passed" else None, "evidence": "artifacts/windows-unc-result.json; " + unc_evidence.get("url", "artifacts/windows-unc-blocker.md"), "runner": "windows-latest", "script": "industrial/e2e-windows-unc.ps1"},
+        {"requirement": "Oracle real-server integration", "status": oracle_evidence.get("status", "not-executed"), "passingResult": oracle_evidence.get("url") if oracle_evidence.get("status") == "passed" else None, "evidence": "artifacts/oracle-result.json; " + oracle_evidence.get("url", "artifacts/oracle-blocker.md"), "runner": "ubuntu-latest", "script": ".github/workflows/database-evidence.yml"},
         {"requirement": "real OS process kill mid-write resumes original instance and retries only incomplete delivery", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log; industrial/tests/Industrial.ProcessCrashFixture"},
         {"requirement": "two-target mid-write crash resumes original instance and retries only incomplete delivery", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log"},
         {"requirement": "concurrent claims, lease renewal and staged-file identity guard", "status": "passed" if next(s for s in suites if s["suite"] == "industrial-dotnet")["exitCode"] == 0 else "failed", "evidence": "industrial-dotnet.log"},

@@ -44,6 +44,7 @@ const TYPES = [
   { value: "sqlserver", label: "SQL Server" },
   { value: "postgresql", label: "PostgreSQL" },
   { value: "mysql", label: "MySQL" },
+  { value: "oracle", label: "Oracle" },
   { value: "sqlite", label: "SQLite" },
 ];
 
@@ -56,6 +57,7 @@ const PROVIDER: Record<string, string> = {
   sqlserver: "sqlserver",
   postgresql: "postgresql",
   mysql: "mysql",
+  oracle: "oracle",
   sqlite: "sqlite",
 };
 
@@ -66,6 +68,7 @@ const DEFAULTS: Record<string, Partial<Draft>> = {
   ftp: { port: "21", root: "/" },
   postgresql: { port: "5432" },
   mysql: { port: "3306" },
+  oracle: { port: "1521" },
 };
 
 function configOf(draft: Draft): Record<string, unknown> {
@@ -89,6 +92,7 @@ function configOf(draft: Draft): Record<string, unknown> {
       break;
     case "postgresql":
     case "mysql":
+    case "oracle":
       put("host", draft.host);
       put("database", draft.database);
       put("port", draft.port);
@@ -346,7 +350,7 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
               </Space>
             </Space>
           )}
-          {(draft.type === "sqlserver" || draft.type === "postgresql" || draft.type === "mysql") && (
+          {(draft.type === "sqlserver" || (draft.type === "postgresql" || draft.type === "mysql" || draft.type === "oracle")) && (
             <Space direction="vertical" style={{ width: "100%" }}>
               <Field label="主机 / 服务器">
                 <Input aria-label="主机或服务器" placeholder="主机 / 服务器" value={draft.host}

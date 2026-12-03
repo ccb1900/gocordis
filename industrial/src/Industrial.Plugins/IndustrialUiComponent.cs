@@ -1002,7 +1002,7 @@ public sealed class IndustrialUiComponent : Component
     private static string ProviderFor(string type) => type switch
     {
         "filesystem.local" or "filesystem.unc" => "local",
-        "sqlserver" or "postgresql" or "mysql" or "sqlite" => type,
+        "sqlserver" or "postgresql" or "mysql" or "sqlite" or "oracle" => type,
         _ => "manual",
     };
 
@@ -1014,6 +1014,7 @@ public sealed class IndustrialUiComponent : Component
         "filesystem.local" or "filesystem.unc" => ["root", "path"],
         "sqlserver" => ["server", "host", "database", "initialCatalog", "initial_catalog", "table"],
         "postgresql" or "mysql" => ["host", "database", "port"],
+        "oracle" => ["host", "service", "database", "port"],
         "sqlite" => ["database", "path", "port"],
         _ => [],
     };
@@ -2141,6 +2142,8 @@ public sealed class IndustrialUiComponent : Component
                 await PostgreSqlSinkFactory.BuildConnectionStringAsync(resource, vault, ct)),
             "mysql" => new MySqlConnection(
                 await MySqlSinkFactory.BuildConnectionStringAsync(resource, vault, ct)),
+            "oracle" => new Oracle.ManagedDataAccess.Client.OracleConnection(
+                await OracleSinkFactory.BuildConnectionStringAsync(resource, vault, ct)),
             _ => throw new InvalidOperationException(
                 $"resource type '{resource.Type}' is not a browsable database"),
         };
@@ -2174,6 +2177,7 @@ public sealed class IndustrialUiComponent : Component
             {
                 "sqlserver" => $"[{name}]",
                 "mysql" => $"`{name}`",
+                "oracle" => SinkColumns.Oracle(name),
                 _ => $"\"{name}\"",
             };
             await using var command = connection.CreateCommand();
@@ -2181,6 +2185,10 @@ public sealed class IndustrialUiComponent : Component
             {
                 "sqlserver" => $"SELECT * FROM {quoted} ORDER BY (SELECT NULL) "
                                + $"OFFSET {offset} ROWS FETCH NEXT 200 ROWS ONLY;",
+                // Oracle 11g has no OFFSET/FETCH: bound ROWNUM pagination.
+                "oracle" => $"SELECT * FROM (SELECT x.*, ROWNUM AS GOCORDIS_RN FROM "
+                            + $"(SELECT * FROM {quoted} ORDER BY 1) x "
+                            + $"WHERE ROWNUM <= {offset + 200}) WHERE GOCORDIS_RN > {offset}",
                 _ => $"SELECT * FROM {quoted} LIMIT 200 OFFSET {offset};",
             };
             await using var reader = await command.ExecuteReaderAsync(ct);

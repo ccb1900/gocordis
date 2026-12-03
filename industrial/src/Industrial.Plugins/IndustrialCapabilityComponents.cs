@@ -208,6 +208,7 @@ public sealed class IndustrialCollectionComponent : IndustrialCapabilityComponen
             "sqlserver" => new SqlServerRecordSink(Setting("connectionString", string.Empty)),
             "postgresql" => new PostgreSqlRecordSink(Setting("connectionString", string.Empty)),
             "mysql" => new MySqlRecordSink(Setting("connectionString", string.Empty)),
+            "oracle" => new OracleRecordSink(Setting("connectionString", string.Empty)),
             _ => new SqliteRecordSink(TargetPath),
         };
         var archive = new FileArchiveSink(Path.Combine(Root, "archive"));
@@ -240,6 +241,7 @@ public sealed class IndustrialCollectionComponent : IndustrialCapabilityComponen
                 sinkRoutes.Add(sinkFactories.Register("sqlserver", new SqlServerSinkFactory()));
                 sinkRoutes.Add(sinkFactories.Register("postgresql", new PostgreSqlSinkFactory()));
                 sinkRoutes.Add(sinkFactories.Register("mysql", new MySqlSinkFactory()));
+                sinkRoutes.Add(sinkFactories.Register("oracle", new OracleSinkFactory()));
                 sinkRoutes.Add(sinkFactories.Register("sqlite", new SqliteSinkFactory(() => TargetPath)));
                 return ValueTask.CompletedTask;
             },

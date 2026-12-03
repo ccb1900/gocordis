@@ -12,13 +12,17 @@ using Industrial.Plugins;
 
 namespace Industrial.Tests;
 
-/// <summary>Scale gate for the single binding scheduler: 800 independently
-/// scheduled bindings, a hard concurrency ceiling, and one bad binding that
-/// must fail without stopping the other 799.</summary>
+/// <summary>Scale gate for the single binding scheduler: one hundred
+/// independently scheduled bindings, a hard concurrency ceiling, and one bad
+/// binding that must fail without stopping the other 99. The 800-row registry
+/// scale stays covered cheaply by
+/// CollectionBindingTests.BulkBindingsCreateEightHundredRowsWithoutCopyingWorkflows
+/// and the browser scale spec; this gate proves dispatch semantics, not row
+/// volume.</summary>
 public sealed class BindingSchedulerTests
 {
     [Fact]
-    public async Task EightHundredBindingsScheduleWithBoundedConcurrencyAndIsolatedFailure()
+    public async Task HundredBindingsScheduleWithBoundedConcurrencyAndIsolatedFailure()
     {
         var root = Path.Combine(Path.GetTempPath(), $"industrial-binding-scheduler-{Guid.NewGuid():N}");
         var sourceRoot = Path.Combine(root, "source");
@@ -32,7 +36,7 @@ public sealed class BindingSchedulerTests
             await using var runtime = CreateRuntime(root, sourceRoot, concurrency: 16,
                 out var api, out var nodes, out var ledger, out var bindings);
             // Keep each run long enough for the semaphore's real concurrency
-            // to be observable; otherwise 800 trivial runs can serialize.
+            // to be observable; otherwise a hundred trivial runs can serialize.
             await runtime.LoadAsync(new SlowSinkHandlerComponent());
             await nodes.RegisterAsync(new NodeDescriptor(
                 "sched.source", "Source", "Source", "source", "Folder", "1.0.0", [],
@@ -64,21 +68,21 @@ public sealed class BindingSchedulerTests
                 ["csv"] = "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required\n" +
                           "p-sched,Profile,*.csv,csv,,true,utf-8,value=reading,value\n",
             }));
-            const string failingBinding = "b-sched-417";
+            const string failingBinding = "b-sched-17";
             var csv = "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
                       "sourceResourceId,targetResourceIds,triggerKind,cron,parameters\n" +
-                      string.Join("\n", Enumerable.Range(0, 800).Select(index =>
+                      string.Join("\n", Enumerable.Range(0, 100).Select(index =>
                           $"b-sched-{index},Binding {index},machine-{index},sched-template,1," +
-                          $"p-sched,{(index == 417 ? "missing-source" : "source-1")}," +
+                          $"p-sched,{(index == 17 ? "missing-source" : "source-1")}," +
                           $"target-sched-{index},schedule,0 0 1 1 *,catchUpDays=1")) + "\n";
             Assert.True(await api.ExecuteAsync("industrial/import-bindings",
                 new JsonObject { ["csv"] = csv }));
-            Assert.Equal(800, (await bindings.ListAsync()).Count);
+            Assert.Equal(100, (await bindings.ListAsync()).Count);
 
             // First tick only installs scan positions; it must not replay history.
             Assert.True(await api.ExecuteAsync("industrial/binding-scheduler-tick", null));
             var initial = Assert.IsType<JsonObject>(api.Query("industrial/binding-scheduler-status"));
-            Assert.Equal(800, initial["scanned"]!.GetValue<int>());
+            Assert.Equal(100, initial["scanned"]!.GetValue<int>());
             Assert.Equal(0, initial["fired"]!.GetValue<int>());
 
             // Move every scan position just before the latest minute boundary:
@@ -96,9 +100,9 @@ public sealed class BindingSchedulerTests
 
             Assert.True(await api.ExecuteAsync("industrial/binding-scheduler-tick", null));
             var tick = Assert.IsType<JsonObject>(api.Query("industrial/binding-scheduler-status"));
-            Assert.Equal(800, tick["scanned"]!.GetValue<int>());
-            Assert.Equal(800, tick["fired"]!.GetValue<int>());
-            Assert.Equal(799, tick["succeeded"]!.GetValue<int>());
+            Assert.Equal(100, tick["scanned"]!.GetValue<int>());
+            Assert.Equal(100, tick["fired"]!.GetValue<int>());
+            Assert.Equal(99, tick["succeeded"]!.GetValue<int>());
             Assert.Equal(1, tick["failed"]!.GetValue<int>());
             var peak = tick["peakInFlight"]!.GetValue<int>();
             Assert.InRange(peak, 2, 16);
@@ -106,8 +110,8 @@ public sealed class BindingSchedulerTests
             var fires = (await ledger.ListScheduleFiresAsync())
                 .Where(fire => BindingSchedule.BindingIdFromFireWorkflowId(fire.WorkflowId) is not null)
                 .ToArray();
-            Assert.Equal(800, fires.Length);
-            Assert.Equal(799, fires.Count(fire => fire.Status == ScheduleFireStatus.Succeeded));
+            Assert.Equal(100, fires.Length);
+            Assert.Equal(99, fires.Count(fire => fire.Status == ScheduleFireStatus.Succeeded));
             var failed = Assert.Single(fires, fire => fire.Status == ScheduleFireStatus.Failed);
             Assert.Equal(failingBinding,
                 BindingSchedule.BindingIdFromFireWorkflowId(failed.WorkflowId));
@@ -125,13 +129,13 @@ public sealed class BindingSchedulerTests
                 new JsonObject { ["id"] = "b-sched-0", ["enabled"] = false }));
             Assert.True(await api.ExecuteAsync("industrial/binding-scheduler-tick", null));
             tick = Assert.IsType<JsonObject>(api.Query("industrial/binding-scheduler-status"));
-            Assert.Equal(799, tick["scanned"]!.GetValue<int>());
+            Assert.Equal(99, tick["scanned"]!.GetValue<int>());
 
             Assert.True(await api.ExecuteAsync("industrial/set-binding-enabled",
                 new JsonObject { ["id"] = "b-sched-0", ["enabled"] = true }));
             Assert.True(await api.ExecuteAsync("industrial/binding-scheduler-tick", null));
             tick = Assert.IsType<JsonObject>(api.Query("industrial/binding-scheduler-status"));
-            Assert.Equal(800, tick["scanned"]!.GetValue<int>());
+            Assert.Equal(100, tick["scanned"]!.GetValue<int>());
 
             // Explicit backfill still works for a healthy binding, and the bad
             // binding stays independently diagnosable.

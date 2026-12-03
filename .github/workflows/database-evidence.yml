@@ -67,6 +67,37 @@ jobs:
           done
           echo "SQL Server integration failed after bounded retries" >&2
           exit 1
+      - name: Record SQL Server evidence
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const passed = '${{ steps.sqlserver_test.outcome }}' === 'success';
+            const evidence = {
+              status: passed ? 'passed' : 'failed',
+              runner: 'ubuntu-latest',
+              workflow: 'database-evidence',
+              job: 'SQL Server real-server integration',
+              runId: context.runId,
+              jobId: context.job,
+              url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              startedAt: new Date().toISOString(),
+              completedAt: new Date().toISOString(),
+              headSha: context.sha,
+              conclusion: passed ? 'success' : 'failure',
+              test: 'Industrial.Database.Tests.SqlServerSinkTests',
+              command: 'GOCORDIS_SQLSERVER_CONNECTION=<real server> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~SqlServerSink',
+              note: 'Emitted by the workflow from context.sha; commit the downloaded artifact unchanged.'
+            };
+            fs.mkdirSync('artifacts', { recursive: true });
+            fs.writeFileSync('artifacts/sqlserver-result.json',
+              JSON.stringify(evidence, null, 2) + '\n');
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sqlserver-evidence
+          path: artifacts/sqlserver-result.json
   multi-target-recovery:
     name: SQL Server + MySQL partial-failure recovery E2E
     runs-on: ubuntu-latest
@@ -108,6 +139,7 @@ jobs:
           echo "SQL Server did not become ready" >&2
           exit 1
       - name: Full Elsa multi-target partial-failure E2E
+        id: multi_target_test
         env:
           GOCORDIS_SQLSERVER_CONNECTION: Server=127.0.0.1,1433;Database=master;User Id=sa;Password=Gocordis!2026Sql;TrustServerCertificate=True;Encrypt=False
           GOCORDIS_MYSQL_CONNECTION: Server=127.0.0.1;Port=3306;Database=gocordis;Uid=root;Pwd=Gocordis!2026MySql;AllowUserVariables=True
@@ -140,6 +172,30 @@ jobs:
                 text: tail,
               },
             });
+            const passed = '${{ steps.multi_target_test.outcome }}' === 'success';
+            const evidence = {
+              status: passed ? 'passed' : 'failed',
+              runner: 'ubuntu-latest',
+              workflow: 'database-evidence',
+              job: 'SQL Server + MySQL partial-failure recovery E2E',
+              runId: context.runId,
+              url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              startedAt: new Date().toISOString(),
+              completedAt: new Date().toISOString(),
+              headSha: context.sha,
+              conclusion: passed ? 'success' : 'failure',
+              test: 'Industrial.Tests.CrashRecoveryTests.MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase',
+              command: 'GOCORDIS_SQLSERVER_CONNECTION=<real SQL Server> GOCORDIS_MYSQL_CONNECTION=<real MySQL> dotnet test industrial/tests/Industrial.Integration.Tests --filter FullyQualifiedName~MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase',
+              note: 'Emitted by the workflow from context.sha; commit the downloaded artifact unchanged.'
+            };
+            fs.mkdirSync('artifacts', { recursive: true });
+            fs.writeFileSync('artifacts/multi-target-result.json',
+              JSON.stringify(evidence, null, 2) + '\n');
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: multi-target-evidence
+          path: artifacts/multi-target-result.json
   mysql:
     name: MySQL real-server integration
     runs-on: ubuntu-latest
@@ -163,7 +219,38 @@ jobs:
         with:
           global-json-file: global.json
       - name: MySqlSinkTests against a real server
+        id: mysql_test
         run: |
           GOCORDIS_MYSQL_CONNECTION="Server=127.0.0.1;Port=3306;Database=gocordis;Uid=root;Pwd=Gocordis!2026MySql;AllowUserVariables=True" \
             dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj \
               --nologo -m:1 --filter FullyQualifiedName~MySqlSink
+      - name: Record MySQL evidence
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const passed = '${{ steps.mysql_test.outcome }}' === 'success';
+            const evidence = {
+              status: passed ? 'passed' : 'failed',
+              runner: 'ubuntu-latest',
+              workflow: 'database-evidence',
+              job: 'MySQL real-server integration',
+              runId: context.runId,
+              url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              startedAt: new Date().toISOString(),
+              completedAt: new Date().toISOString(),
+              headSha: context.sha,
+              conclusion: passed ? 'success' : 'failure',
+              test: 'Industrial.Database.Tests.MySqlSinkTests',
+              command: 'GOCORDIS_MYSQL_CONNECTION=<real MySQL> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~MySqlSink',
+              note: 'Emitted by the workflow from context.sha; commit the downloaded artifact unchanged.'
+            };
+            fs.mkdirSync('artifacts', { recursive: true });
+            fs.writeFileSync('artifacts/mysql-result.json',
+              JSON.stringify(evidence, null, 2) + '\n');
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mysql-evidence
+          path: artifacts/mysql-result.json

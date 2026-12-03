@@ -40,6 +40,7 @@ jobs:
           global-json-file: global.json
 
       - name: Run WindowsUncIntegrationTests
+        id: unc_test
         shell: pwsh
         run: |
           try {
@@ -56,3 +57,36 @@ jobs:
             Write-Host "::error::$message"
             throw
           }
+
+      - name: Record Windows UNC evidence
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const passed = '${{ steps.unc_test.outcome }}' === 'success';
+            const evidence = {
+              status: passed ? 'passed' : 'failed',
+              runner: 'windows-latest',
+              workflow: 'windows-unc',
+              job: 'unc-integration',
+              runId: context.runId,
+              url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              startedAt: new Date().toISOString(),
+              completedAt: new Date().toISOString(),
+              headSha: context.sha,
+              conclusion: passed ? 'success' : 'failure',
+              test: 'Industrial.Database.Tests.WindowsUncIntegrationTests.UncSourceDiscoversFilesThroughARealSessionLease',
+              command: 'pwsh ./industrial/e2e-windows-unc.ps1',
+              share: 'ephemeral real SMB share provisioned on the Windows runner by industrial/e2e-windows-unc.ps1',
+              note: 'Emitted by the workflow from context.sha; commit the downloaded artifact unchanged.'
+            };
+            fs.mkdirSync('artifacts', { recursive: true });
+            fs.writeFileSync('artifacts/windows-unc-result.json',
+              JSON.stringify(evidence, null, 2) + '\n');
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-unc-evidence
+          path: artifacts/windows-unc-result.json

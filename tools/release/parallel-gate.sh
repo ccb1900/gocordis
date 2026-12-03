@@ -84,11 +84,10 @@ export GOCORDIS_REUSE_WEB_BUILD=1
   touch "$T/E.done"
 ) & PF=$!
 
-# ---- Lane G: database suites (sequential inside the lane; the full
-# Database.Tests run replicates what the serial industrial-dotnet suite sees,
-# the filtered suites are the serial named rows) ----
+# ---- Lane G: database suites (the serial named rows; Database.Tests itself
+# is not a member of Industrial.slnx, so — exactly like the serial gate — the
+# sink suites run only as these opt-in named rows against real servers) ----
 (
-  run_to "$T" database-full bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --no-build --nologo -m:1 --logger "console;verbosity=normal"'
   run_to "$T" industrial-sqlserver bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~SqlServerSink'
   run_to "$T" industrial-mysql bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~MySqlSink'
   run_to "$T" windows-unc bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~WindowsUnc'
@@ -104,10 +103,10 @@ cat "$T/build-platform.code" "$T/platform-test.code" | grep -qv '^0$' \
   && echo 1 >"$OUT/platform-dotnet.code" || echo 0 >"$OUT/platform-dotnet.code"
 
 { cat "$T/build-industrial.log" "$T/integration-heavy.log" "$T/integration-fast.log" \
-    "$T/database-full.log" "$T/unit-tests.log" "$T/e2e-dotnet-tests.log" "$T/contract-tests.log"; } \
+    "$T/unit-tests.log" "$T/e2e-dotnet-tests.log" "$T/contract-tests.log"; } \
   >"$OUT/industrial-dotnet.log"
 cat "$T/build-industrial.code" "$T/integration-heavy.code" "$T/integration-fast.code" \
-    "$T/database-full.code" "$T/unit-tests.code" "$T/e2e-dotnet-tests.code" "$T/contract-tests.code" \
+    "$T/unit-tests.code" "$T/e2e-dotnet-tests.code" "$T/contract-tests.code" \
   | grep -qv '^0$' && echo 1 >"$OUT/industrial-dotnet.code" || echo 0 >"$OUT/industrial-dotnet.code"
 
 { cat "$T/build-web.log" "$T/frontend-test.log"; } >"$OUT/industrial-frontend.log"

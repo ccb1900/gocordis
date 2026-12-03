@@ -4,7 +4,6 @@
 import { Alert, Button, Checkbox, Collapse, Input, InputNumber, Modal, Select, Space, Table, Typography, Upload } from "./facade-antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { unwrapData } from "./dto";
-import { PageControls, pagedQuery } from "./PageControls";
 import { Field } from "./FormField";
 
 interface Context {
@@ -63,7 +62,6 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [upgradeVersion, setUpgradeVersion] = useState(1);
   const [step, setStep] = useState(0);
   const [filter, setFilter] = useState("");
-  const [bindingPage, setBindingPage] = useState(0);
   const [editingBinding, setEditingBinding] = useState<any>(null);
   const [pendingCreate, setPendingCreate] = useState<{ payload: any; report: any } | null>(null);
   const [bindingParamsText, setBindingParamsText] = useState("");
@@ -77,12 +75,10 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
 
   const load = useCallback(async () => {
     try {
-      // A typed filter needs the whole list to stay meaningful; the default
-      // unfiltered view remains bounded to one named page window.
-      const query = filter.trim()
-        ? (block?.query ?? "industrial/bindings")
-        : pagedQuery(block?.query ?? "industrial/bindings", bindingPage);
-      setBindings(rows(await ctx.hubQuery(query)));
+      // 80 x 10 = 800 bindings must be inspectable in one operational view.
+      // The full query returns the complete list; the table keeps its compact
+      // client-side pagination below.
+      setBindings(rows(await ctx.hubQuery(block?.query ?? "industrial/bindings")));
       const loadedMachines = rows(await ctx.hubQuery("industrial/machines"));
       setMachines(loadedMachines);
       setMachineIds((current) =>
@@ -92,7 +88,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       setResourceOptions(rows(await ctx.hubQuery("industrial/resources")));
       try { setStatus(await ctx.hubQuery("industrial/binding-status")); } catch { /* diagnostics only */ }
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-  }, [block?.query, bindingPage, ctx, filter]);
+  }, [block?.query, ctx]);
   useEffect(() => { void load(); }, [load]);
 
   // Cross-page handoffs preselect the workflow from the quick wizard and the
@@ -449,7 +445,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
       <Typography.Title level={4} style={{ margin: 0 }}>
-        采集任务绑定
+        采集绑定
         <Button type="link" href="/industrial/wizard" style={{ marginLeft: 12, fontSize: 13 }}>
           快速创建采集任务
         </Button>
@@ -460,12 +456,12 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           onClick={() => setStep(0)}>1 配置与关系</Button>
         <Button size="small" type={step === 1 ? "primary" : "default"}
           onClick={() => setStep(1)}>2 预览并创建</Button>
-        <Button size="small" type={step === 3 ? "primary" : "default"}
-          onClick={() => setStep(3)}>3 批量导入</Button>
         <Button size="small" type={step === 2 ? "primary" : "default"}
-          onClick={() => setStep(2)}>4 已建立绑定</Button>
+          onClick={() => setStep(2)}>3 批量导入</Button>
+        <Button size="small" type={step === 3 ? "primary" : "default"}
+          onClick={() => setStep(3)}>4 已建立绑定</Button>
         <Button size="small" type={step === 4 ? "primary" : "default"}
-          onClick={() => setStep(4)}>业务日期</Button>
+          onClick={() => setStep(4)}>5 业务日期</Button>
       </Space>
       <div hidden={step !== 0}>
       <Typography.Title level={5} style={{ margin: 0 }}>1. 选择采集配置</Typography.Title>
@@ -592,7 +588,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       }]} />
       </div>
       <div hidden={step !== 1}>
-      <Typography.Title level={5} style={{ margin: 0 }}>4. 预览并创建</Typography.Title>
+      <Typography.Title level={5} style={{ margin: 0 }}>2. 预览并创建</Typography.Title>
       <Space wrap>
         <Button size="small" onClick={() => {
           setMachineIds(machines.map((item) => item.id));
@@ -630,14 +626,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       )}
       </div>
       <div hidden={step !== 2}>
-      <Space wrap>
-        <InputNumber aria-label="升级到模板版本" min={1} value={upgradeVersion}
-          onChange={(value: number | null) => setUpgradeVersion(Number(value) || 1)} />
-        <Button loading={busy} onClick={() => void upgradeVersionAll()}>升级当前工作流绑定版本</Button>
-      </Space>
-      </div>
-      <div hidden={step !== 3}>
-      <Typography.Title level={5} style={{ margin: 0 }}>批量导入机台（CSV）</Typography.Title>
+      <Typography.Title level={5} style={{ margin: 0 }}>3. 批量导入机台（CSV）</Typography.Title>
       <Input.TextArea aria-label="机台 CSV" rows={4} value={csv}
         placeholder="id,name,endpoint,credentialId,group" onChange={(e: any) => setCsv(e.target.value)} />
       <Button loading={busy} onClick={() => void importCsv()}>导入机台</Button>
@@ -702,17 +691,20 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         ),
       }]} />
       </div>
-      <div hidden={step !== 2}>
-      <Typography.Title level={5} style={{ margin: 0 }}>5. 已建立的采集配置</Typography.Title>
+      <div hidden={step !== 3}>
+      <Typography.Title level={5} style={{ margin: 0 }}>4. 已建立的采集配置</Typography.Title>
+      <Space wrap>
+        <InputNumber aria-label="升级到模板版本" min={1} value={upgradeVersion}
+          onChange={(value: number | null) => setUpgradeVersion(Number(value) || 1)} />
+        <Button loading={busy} onClick={() => void upgradeVersionAll()}>升级当前工作流绑定版本</Button>
+      </Space>
       <Typography.Text type="secondary">
         全局诊断：最近 {status?.runs?.length ?? 0} 次运行，
         失败交付 {(status?.deliveries ?? []).filter((delivery: any) =>
           delivery.status === "Failed").length} 条（不按绑定归属拆分）
       </Typography.Text>
-      <PageControls page={bindingPage} hasNext={!filter.trim() && bindings.length > 0}
-        onPage={setBindingPage} />
       <Input aria-label="绑定筛选" placeholder="按绑定名称/ID筛选" value={filter}
-        onChange={(e: any) => { setFilter(e.target.value); setBindingPage(0); }} />
+        onChange={(e: any) => setFilter(e.target.value)} />
       <Table rowKey="id" dataSource={bindings.filter((row) => {
         const needle = filter.trim().toLocaleLowerCase();
         if (!needle) return true;
@@ -730,6 +722,13 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           { title: "格式版本", dataIndex: "fileProfileVersion",
             render: (value: number) => value > 0 ? `v${value}` : "跟随当前" },
           { title: "模板版本", dataIndex: "workflowVersion" },
+          { title: "触发", key: "trigger", render: (_: unknown, row: any) => {
+            const trigger = row.trigger;
+            if (!trigger) return "—";
+            if (trigger.kind === "schedule") return `定时 ${trigger.cron ?? ""}`.trim();
+            if (trigger.kind === "file") return "监听文件";
+            return "手动";
+          } },
           { title: "运行参数", key: "parameters", render: (_: unknown, row: any) =>
             <span data-testid={`binding-parameters-${row.id}`}>
               {Object.entries(row.parameters ?? {}).map(([key, value]) => `${key}=${value}`).join(";") || "—"}
@@ -859,7 +858,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         </Space>}
       </Modal>
       <div hidden={step !== 4}>
-        <Typography.Title level={5} style={{ margin: 0 }}>维护与重开日期</Typography.Title>
+        <Typography.Title level={5} style={{ margin: 0 }}>5. 业务日期（维护与重开）</Typography.Title>
         <Typography.Text type="secondary" style={{ display: "block" }}>
           机台停机或上游没有文件时，把该业务日标记为维护而不是失败；迟到文件到达后可重开该日期。
         </Typography.Text>

@@ -164,7 +164,7 @@ public sealed class IndustrialExecutionComponent : IndustrialCapabilityComponent
     public override string Name => "industrial-execution";
     public override IReadOnlyList<ICapabilityKey> Provide() =>
         [IndustrialKeys.CollectionLedger, IndustrialKeys.HistoricalRangePlanner,
-         IndustrialKeys.StageOutputStore];
+         IndustrialKeys.StageOutputStore, IndustrialKeys.FileChecks];
 
     public override ValueTask<Cleanup?> ApplyAsync(Context context)
     {
@@ -172,6 +172,7 @@ public sealed class IndustrialExecutionComponent : IndustrialCapabilityComponent
         context.Provide(IndustrialKeys.HistoricalRangePlanner, new HistoricalRangePlanner());
         context.Provide(IndustrialKeys.StageOutputStore,
             new StageOutputStore(() => IndustrialStore.CreateStages(Root), Root));
+        context.Provide(IndustrialKeys.FileChecks, new FileCheckStore(LedgerDb));
         return ValueTask.FromResult<Cleanup?>(null);
     }
 }

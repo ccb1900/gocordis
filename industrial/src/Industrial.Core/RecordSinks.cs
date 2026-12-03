@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Industrial.Contracts;
@@ -11,7 +14,7 @@ namespace Industrial.Core;
 /// <summary>Idempotent SQLite target matching the Go collector schema.
 /// With a file table it uses the production file_key backbone: data rows are
 /// (file_key, row_number) and every other identity lives in the registry.</summary>
-public sealed class SqliteRecordSink : IRecordSink
+public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
 {
     private readonly string _connectionString;
     private readonly string _table;
@@ -71,7 +74,6 @@ public sealed class SqliteRecordSink : IRecordSink
             : 0L;
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        var commands = new Dictionary<string, SqliteCommand>(StringComparer.Ordinal);
         await using var delete = connection.CreateCommand();
         delete.Transaction = (SqliteTransaction)transaction;
         var replacedFile = false;
@@ -81,8 +83,19 @@ public sealed class SqliteRecordSink : IRecordSink
         var processed = 0;
         var inserted = 0;
         RecordEnvelope? first = firstRecord;
+        var pending = new List<PendingRow>();
+        var pendingSignature = string.Empty;
 
-        try
+        async ValueTask FlushAsync()
+        {
+            if (pending.Count == 0) return;
+            var business = SinkColumns.Business(pending[0].Record.Values);
+            await using var command = BuildBatchInsert(connection, transaction,
+                business, fileKeyMode, pending, fileKey);
+            inserted += await command.ExecuteNonQueryAsync(ct);
+            pending.Clear();
+        }
+
         {
             await foreach (var record in RecordStream.WithFirst(firstRecord, enumerator, ct))
             {
@@ -95,6 +108,7 @@ public sealed class SqliteRecordSink : IRecordSink
                     if (fileKeyMode)
                         throw new InvalidOperationException(
                             "a single delivery must contain exactly one file in file_key mode");
+                    await FlushAsync();
                     fileTuple = tuple;
                     replacedFile = false;
                     seenRows.Clear();
@@ -106,6 +120,7 @@ public sealed class SqliteRecordSink : IRecordSink
 
                 if (_options.WriteMode == "replace" && !replacedFile)
                 {
+                    await FlushAsync();
                     replacedFile = true;
                     delete.Parameters.Clear();
                     if (fileKeyMode)
@@ -127,24 +142,14 @@ public sealed class SqliteRecordSink : IRecordSink
                 var business = SinkColumns.Business(record.Values);
                 await EnsureColumnsAsync(connection, transaction, business, known, ct);
                 var signature = string.Join('\u001f', business.Select(column => column.Name));
-                if (!commands.TryGetValue(signature, out var command))
-                {
-                    command = BuildInsert(connection, transaction, business, fileKeyMode);
-                    commands[signature] = command;
-                }
-                if (fileKeyMode)
-                    command.Parameters["@filekey"].Value = fileKey;
-                else
-                {
-                    command.Parameters["@source"].Value = sourceId;
-                    command.Parameters["@date"].Value = date;
-                    command.Parameters["@file"].Value = fileId;
-                }
-                command.Parameters["@row"].Value = rowNumber;
-                for (var index = 0; index < business.Count; index++)
-                    command.Parameters[$"@c{index}"].Value = business[index].Value ?? (object)DBNull.Value;
-                inserted += await command.ExecuteNonQueryAsync(ct);
+                if (pending.Count > 0 &&
+                    (!string.Equals(signature, pendingSignature, StringComparison.Ordinal) ||
+                     pending.Count >= 200))
+                    await FlushAsync();
+                pendingSignature = signature;
+                pending.Add(new PendingRow(record, rowNumber, sourceId, date, fileId));
             }
+            await FlushAsync();
 
             if (processed > 0)
             {
@@ -183,11 +188,37 @@ public sealed class SqliteRecordSink : IRecordSink
 
             await transaction.CommitAsync(ct);
         }
-        finally
-        {
-            foreach (var command in commands.Values) await command.DisposeAsync();
-        }
         return new DeliveryResultRef(idempotencyKey, TargetId, inserted);
+    }
+
+    public async ValueTask<IReadOnlyDictionary<string, long>> CountFileRowsAsync(
+        string sourceId, DateOnly sourceDate, CancellationToken ct = default)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(ct);
+        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+        var date = sourceDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        await using var command = connection.CreateCommand();
+        command.CommandText = _fileTable.Length > 0
+            ? $"SELECT f.file_id, COUNT(d.row_number) FROM {Quote(_fileTable)} f "
+              + $"LEFT JOIN {Quote(_table)} d ON d.file_key = f.file_key "
+              + "WHERE f.source_id = @source AND f.collection_date = @date GROUP BY f.file_id;"
+            : $"SELECT file_id, COUNT(*) FROM {Quote(_table)} "
+              + "WHERE source_id = @source AND collection_date = @date GROUP BY file_id;";
+        command.Parameters.Add("@source", SqliteType.Text).Value = sourceId;
+        command.Parameters.Add("@date", SqliteType.Text).Value = date;
+        try
+        {
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                counts[reader.GetString(0)] = reader.GetInt64(1);
+        }
+        catch (SqliteException exception) when (exception.Message.Contains(
+            "no such table", StringComparison.OrdinalIgnoreCase))
+        {
+            // A run that failed before the first insert has no target table yet.
+        }
+        return counts;
     }
 
     private async ValueTask EnsureSchemaAsync(SqliteConnection connection,
@@ -365,48 +396,66 @@ public sealed class SqliteRecordSink : IRecordSink
         await command.ExecuteNonQueryAsync(ct);
     }
 
-    private SqliteCommand BuildInsert(SqliteConnection connection,
+    private SqliteCommand BuildBatchInsert(SqliteConnection connection,
         System.Data.Common.DbTransaction transaction,
-        IReadOnlyList<(string Name, string? Value)> business, bool fileKeyMode)
+        IReadOnlyList<(string Name, string? Value)> business, bool fileKeyMode,
+        IReadOnlyList<PendingRow> rows, long fileKey)
     {
         var command = connection.CreateCommand();
         command.Transaction = (SqliteTransaction)transaction;
         var columns = fileKeyMode
             ? new List<string> { "file_key", "row_number" }
             : new List<string> { "source_id", "collection_date", "file_id", "row_number" };
-        var values = fileKeyMode
-            ? new List<string> { "@filekey", "@row" }
-            : new List<string> { "@source", "@date", "@file", "@row" };
-        for (var index = 0; index < business.Count; index++)
+        foreach (var column in business) columns.Add(SinkColumns.Sqlite(column.Name));
+        var tuples = new List<string>(rows.Count);
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
-            columns.Add(SinkColumns.Sqlite(business[index].Name));
-            values.Add($"@c{index}");
+            var row = rows[rowIndex];
+            var names = new List<string>(columns.Count);
+            if (fileKeyMode)
+            {
+                names.Add($"@filekey{rowIndex}");
+                command.Parameters.Add($"@filekey{rowIndex}", SqliteType.Integer).Value = fileKey;
+            }
+            else
+            {
+                names.Add($"@source{rowIndex}");
+                names.Add($"@date{rowIndex}");
+                names.Add($"@file{rowIndex}");
+                command.Parameters.Add($"@source{rowIndex}", SqliteType.Text).Value = row.SourceId;
+                command.Parameters.Add($"@date{rowIndex}", SqliteType.Text).Value = row.Date;
+                command.Parameters.Add($"@file{rowIndex}", SqliteType.Text).Value = row.FileId;
+            }
+            names.Add($"@row{rowIndex}");
+            command.Parameters.Add($"@row{rowIndex}", SqliteType.Integer).Value = row.RowNumber;
+            var values = SinkColumns.Business(row.Record.Values);
+            for (var index = 0; index < values.Count; index++)
+            {
+                names.Add($"@c{rowIndex}_{index}");
+                command.Parameters.Add($"@c{rowIndex}_{index}", SqliteType.Text).Value =
+                    values[index].Value ?? (object)DBNull.Value;
+            }
+            tuples.Add($"({string.Join(",", names)})");
         }
         var conflict = fileKeyMode
             ? "file_key, row_number" : "source_id, collection_date, file_id, row_number";
         var sql = $"INSERT INTO {Quote(_table)} ({string.Join(",", columns)}) "
-                  + $"VALUES ({string.Join(",", values)})";
+                  + $"VALUES {string.Join(",", tuples)}";
         sql += _options.WriteMode switch
         {
             "upsert" => $" ON CONFLICT({conflict}) DO UPDATE SET "
                         + string.Join(",", business.Select(column =>
-                            $"{SinkColumns.Sqlite(column.Name)}=excluded.{SinkColumns.Sqlite(column.Name)}").DefaultIfEmpty("row_number=excluded.row_number")),
+                            $"{SinkColumns.Sqlite(column.Name)}=excluded.{SinkColumns.Sqlite(column.Name)}")
+                            .DefaultIfEmpty("row_number=excluded.row_number")),
             "append" => $" ON CONFLICT({conflict}) DO NOTHING",
             _ => string.Empty,
         };
         command.CommandText = sql;
-        if (fileKeyMode) command.Parameters.Add("@filekey", SqliteType.Integer);
-        else
-        {
-            command.Parameters.Add("@source", SqliteType.Text);
-            command.Parameters.Add("@date", SqliteType.Text);
-            command.Parameters.Add("@file", SqliteType.Text);
-        }
-        command.Parameters.Add("@row", SqliteType.Integer);
-        for (var index = 0; index < business.Count; index++)
-            command.Parameters.Add($"@c{index}", SqliteType.Text);
         return command;
     }
+
+    private sealed record PendingRow(
+        RecordEnvelope Record, long RowNumber, string SourceId, string Date, string FileId);
 
     private async ValueTask EnsureColumnsAsync(SqliteConnection connection,
         System.Data.Common.DbTransaction transaction,
@@ -417,8 +466,10 @@ public sealed class SqliteRecordSink : IRecordSink
             if (!known.Add(column.Name)) continue;
             await using var alter = connection.CreateCommand();
             alter.Transaction = (SqliteTransaction)transaction;
+            var configured = _options.ColumnTypes is not null &&
+                             _options.ColumnTypes.TryGetValue(column.Name, out var type) ? type : null;
             alter.CommandText = $"ALTER TABLE {Quote(_table)} ADD COLUMN "
-                                + $"{SinkColumns.Sqlite(column.Name)} TEXT;";
+                                + $"{SinkColumns.Sqlite(column.Name)} {SinkColumns.SqliteType(configured)};";
             try { await alter.ExecuteNonQueryAsync(ct); }
             catch (SqliteException exception) when (
                 exception.Message.Contains("duplicate column name", StringComparison.OrdinalIgnoreCase))
@@ -433,7 +484,7 @@ public sealed class SqliteRecordSink : IRecordSink
 /// <summary>SQL Server target with the Go collector schema. With a file
 /// table it uses the production file_key backbone; without one it keeps the
 /// four-key fallback.</summary>
-public sealed class SqlServerRecordSink : IRecordSink
+public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
 {
     private readonly string _connectionString;
     private readonly string _table;
@@ -498,11 +549,15 @@ public sealed class SqlServerRecordSink : IRecordSink
         var fileKey = fileKeyMode
             ? await ResolveFileKeyAsync(connection, null, firstRecord, ct)
             : 0L;
+        // Establish the first record's columns before any replace transaction
+        // starts. DDL inside that transaction holds schema locks while the
+        // transaction already holds row/table locks, which can deadlock with
+        // another source adding the same columns.
+        await EnsureColumnsAsync(connection, null, SinkColumns.Business(firstRecord.Values), known, ct);
         await using System.Data.Common.DbTransaction? transaction = _writeMode == "replace"
             ? await connection.BeginTransactionAsync(ct)
             : null;
 
-        var commands = new Dictionary<string, SqlCommand>(StringComparer.Ordinal);
         await using var delete = connection.CreateCommand();
         delete.Transaction = (SqlTransaction?)transaction;
         var replacedFile = false;
@@ -512,7 +567,19 @@ public sealed class SqlServerRecordSink : IRecordSink
         var processed = 0;
         var inserted = 0;
         RecordEnvelope? first = firstRecord;
-        try
+        var pending = new List<PendingRow>();
+        var pendingSignature = string.Empty;
+
+        async ValueTask FlushAsync()
+        {
+            if (pending.Count == 0) return;
+            var business = SinkColumns.Business(pending[0].Record.Values);
+            await using var command = BuildBatchInsert(connection, transaction,
+                business, fileKeyMode, pending, fileKey);
+            inserted += await command.ExecuteNonQueryAsync(ct);
+            pending.Clear();
+        }
+
         {
             await foreach (var record in RecordStream.WithFirst(firstRecord, enumerator, ct))
             {
@@ -525,6 +592,7 @@ public sealed class SqlServerRecordSink : IRecordSink
                     if (fileKeyMode)
                         throw new InvalidOperationException(
                             "a single delivery must contain exactly one file in file_key mode");
+                    await FlushAsync();
                     fileTuple = tuple;
                     replacedFile = false;
                     seenRows.Clear();
@@ -535,6 +603,7 @@ public sealed class SqlServerRecordSink : IRecordSink
                 first ??= record;
                 if (_writeMode == "replace" && !replacedFile)
                 {
+                    await FlushAsync();
                     replacedFile = true;
                     delete.Parameters.Clear();
                     if (fileKeyMode)
@@ -555,23 +624,14 @@ public sealed class SqlServerRecordSink : IRecordSink
                 var business = SinkColumns.Business(record.Values);
                 await EnsureColumnsAsync(connection, transaction, business, known, ct);
                 var signature = string.Join('\u001f', business.Select(column => column.Name));
-                if (!commands.TryGetValue(signature, out var command))
-                {
-                    command = BuildInsert(connection, transaction, business, fileKeyMode);
-                    commands[signature] = command;
-                }
-                if (fileKeyMode) command.Parameters["@filekey"].Value = fileKey;
-                else
-                {
-                    command.Parameters["@source"].Value = sourceId;
-                    command.Parameters["@date"].Value = date;
-                    command.Parameters["@file"].Value = fileId;
-                }
-                command.Parameters["@row"].Value = rowNumber;
-                for (var index = 0; index < business.Count; index++)
-                    command.Parameters[$"@c{index}"].Value = business[index].Value ?? (object)DBNull.Value;
-                inserted += await command.ExecuteNonQueryAsync(ct);
+                if (pending.Count > 0 &&
+                    (!string.Equals(signature, pendingSignature, StringComparison.Ordinal) ||
+                     pending.Count >= 100))
+                    await FlushAsync();
+                pendingSignature = signature;
+                pending.Add(new PendingRow(record, rowNumber, sourceId, date, fileId));
             }
+            await FlushAsync();
 
             if (processed > 0)
             {
@@ -596,22 +656,68 @@ public sealed class SqlServerRecordSink : IRecordSink
                     throw new InvalidOperationException(
                         $"target verification failed: wrote {processed} rows but found {stored}");
                 if (fileKeyMode && first is not null)
-                {
                     await UpdateFileRegistryAsync(connection, transaction, first, fileKey, processed, ct);
-                    if (known.Contains("biz_date") && known.Contains("biz_time"))
-                        await EnsureDateIndexAsync(connection, transaction, ct);
-                }
             }
             if (transaction is not null) await transaction.CommitAsync(ct);
-        }
-        finally
-        {
-            foreach (var command in commands.Values) await command.DisposeAsync();
+            // Create the date index after the data transaction commits: a
+            // replace transaction holds IX locks while it runs, and taking
+            // schema DDL inside it can deadlock with another source's schema
+            // check. The index is an optimization; the rows are already
+            // committed, and a retry is idempotent.
+            if (fileKeyMode && processed > 0 && first is not null
+                && known.Contains("biz_date") && known.Contains("biz_time"))
+                await EnsureDateIndexAsync(connection, null, ct);
         }
         return new DeliveryResultRef(idempotencyKey, TargetId, inserted);
     }
 
+    public async ValueTask<IReadOnlyDictionary<string, long>> CountFileRowsAsync(
+        string sourceId, DateOnly sourceDate, CancellationToken ct = default)
+    {
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync(ct);
+        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+        await using var command = connection.CreateCommand();
+        command.CommandText = _fileTable.Length > 0
+            ? $"SELECT f.file_id, COUNT(d.row_number) FROM dbo.[{_fileTable}] f "
+              + $"LEFT JOIN {_table} d ON d.file_key = f.file_key "
+              + "WHERE f.source_id = @source AND f.collection_date = @date GROUP BY f.file_id;"
+            : $"SELECT file_id, COUNT(*) FROM {_table} "
+              + "WHERE source_id = @source AND collection_date = @date GROUP BY file_id;";
+        command.Parameters.Add("@source", System.Data.SqlDbType.NVarChar, 100).Value = sourceId;
+        command.Parameters.Add("@date", System.Data.SqlDbType.Date).Value = sourceDate;
+        try
+        {
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                counts[reader.GetString(0)] = Convert.ToInt64(reader.GetValue(1), CultureInfo.InvariantCulture);
+        }
+        catch (SqlException exception) when (exception.Number == 208)
+        {
+            // Invalid object name: no target table/registry was created.
+        }
+        return counts;
+    }
+
     private async ValueTask EnsureSchemaAsync(SqlConnection connection,
+        System.Data.Common.DbTransaction? transaction, HashSet<string> known,
+        bool fileKeyMode, CancellationToken ct)
+    {
+        // Every delivery checks/evolves the schema. Two first deliveries from
+        // different sources can otherwise deadlock while creating the same
+        // file-table indexes; one session owns schema work at a time.
+        await AcquireSchemaLockAsync(connection, (SqlTransaction?)transaction, ct);
+        try
+        {
+            await EnsureSchemaCoreAsync(connection, transaction, known, fileKeyMode, ct);
+        }
+        finally
+        {
+            await ReleaseSchemaLockAsync(connection, (SqlTransaction?)transaction);
+        }
+    }
+
+    private async ValueTask EnsureSchemaCoreAsync(SqlConnection connection,
         System.Data.Common.DbTransaction? transaction, HashSet<string> known,
         bool fileKeyMode, CancellationToken ct)
     {
@@ -637,7 +743,16 @@ public sealed class SqlServerRecordSink : IRecordSink
                         PRIMARY KEY (source_id, collection_date, file_id, row_number)
                     );
                     """;
-            await setup.ExecuteNonQueryAsync(ct);
+            try
+            {
+                await setup.ExecuteNonQueryAsync(ct);
+            }
+            catch (SqlException ex) when (ex.Number == 2714)
+            {
+                // Another source created the table between OBJECT_ID and
+                // CREATE. The winner committed, so the catalogue read below
+                // sees the real shape.
+            }
         }
         await using (var columns = connection.CreateCommand())
         {
@@ -662,10 +777,60 @@ public sealed class SqlServerRecordSink : IRecordSink
                              + $"N'{Literal(_schemaTable)}')) CREATE INDEX "
                              + $"[IX_{_rawTable}_fk] ON {_table}(file_key);";
             // The index name above is intentionally simple; the guard keeps
-            // this idempotent on repeated deliveries.
-            await fk.ExecuteNonQueryAsync(ct);
+            // this idempotent on repeated deliveries. A concurrent first
+            // delivery can still win between the guard and CREATE.
+            try
+            {
+                await fk.ExecuteNonQueryAsync(ct);
+            }
+            catch (SqlException ex) when (ex.Number is 1913 or 2714)
+            {
+                // Another session won the CREATE INDEX race.
+            }
             await EnsureFileTableAsync(connection, transaction, ct);
         }
+    }
+
+    private async ValueTask AcquireSchemaLockAsync(
+        SqlConnection connection, SqlTransaction? transaction, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandTimeout = 130; // let @LockTimeout actually wait
+        command.CommandText = "DECLARE @result int; "
+                              + "EXEC @result = sp_getapplock @Resource=@resource, @LockMode=N'Exclusive', "
+                              + "@LockOwner=N'Session', @LockTimeout=120000; SELECT @result;";
+        command.Parameters.Add("@resource", System.Data.SqlDbType.NVarChar, 255).Value = SchemaLockResource();
+        var result = await command.ExecuteScalarAsync(ct);
+        var code = result is null or DBNull ? int.MinValue : Convert.ToInt32(result);
+        if (code < 0)
+            throw new InvalidOperationException(
+                $"could not acquire the SQL Server schema lock for '{_schemaTable}' (code {code})");
+    }
+
+    private async ValueTask ReleaseSchemaLockAsync(SqlConnection connection, SqlTransaction? transaction)
+    {
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "EXEC sp_releaseapplock @Resource=@resource, @LockOwner=N'Session';";
+            command.Parameters.Add("@resource", System.Data.SqlDbType.NVarChar, 255).Value = SchemaLockResource();
+            await command.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+        catch (SqlException)
+        {
+            // A broken connection releases its session-owned app lock anyway.
+        }
+    }
+
+    private string SchemaLockResource()
+    {
+        var database = new SqlConnectionStringBuilder(_connectionString).InitialCatalog;
+        if (string.IsNullOrWhiteSpace(database)) database = "master";
+        var identity = $"{database}|{_schemaTable}|{_fileSchemaTable}".ToLowerInvariant();
+        return "gocordis-schema-" + Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
     }
 
     private async ValueTask EnsureFileTableAsync(SqlConnection connection,
@@ -690,7 +855,14 @@ public sealed class SqlServerRecordSink : IRecordSink
                 PRIMARY KEY (source_id, collection_date, file_id)
             );
             """;
-        await create.ExecuteNonQueryAsync(ct);
+        try
+        {
+            await create.ExecuteNonQueryAsync(ct);
+        }
+        catch (SqlException ex) when (ex.Number == 2714)
+        {
+            // Another source won the CREATE TABLE race.
+        }
         await using (var alter = connection.CreateCommand())
         {
             alter.Transaction = (SqlTransaction?)transaction;
@@ -698,7 +870,14 @@ public sealed class SqlServerRecordSink : IRecordSink
                                 + $"ALTER TABLE {ft} ADD file_key BIGINT NULL; "
                                 + $"IF COL_LENGTH(N'{Literal(_fileSchemaTable)}', N'business_group') IS NULL "
                                 + $"ALTER TABLE {ft} ADD business_group NVARCHAR(255) NULL;";
-            await alter.ExecuteNonQueryAsync(ct);
+            try
+            {
+                await alter.ExecuteNonQueryAsync(ct);
+            }
+            catch (SqlException ex) when (ex.Number == 2705)
+            {
+                // A concurrent delivery added the same column after the test.
+            }
         }
         await using var indexes = connection.CreateCommand();
         indexes.Transaction = (SqlTransaction?)transaction;
@@ -713,7 +892,14 @@ public sealed class SqlServerRecordSink : IRecordSink
                 AND object_id=OBJECT_ID(N'{Literal(_fileSchemaTable)}'))
             CREATE INDEX [IX_{_fileTable}_source] ON {ft}(source_id) INCLUDE(file_key);
             """;
-        await indexes.ExecuteNonQueryAsync(ct);
+        try
+        {
+            await indexes.ExecuteNonQueryAsync(ct);
+        }
+        catch (SqlException ex) when (ex.Number is 1913 or 2714)
+        {
+            // Concurrent delivery created the same index.
+        }
     }
 
     private async ValueTask<long> ResolveFileKeyAsync(SqlConnection connection,
@@ -757,7 +943,15 @@ public sealed class SqlServerRecordSink : IRecordSink
             insert.Parameters.Add("@header", System.Data.SqlDbType.NVarChar, 4000).Value = SinkColumns.FileHeader(record);
             insert.Parameters.Add("@collected", System.Data.SqlDbType.DateTime2).Value = DateTimeOffset.UtcNow.UtcDateTime;
             insert.Parameters.Add("@group", System.Data.SqlDbType.NVarChar, 255).Value = _businessGroup;
-            await insert.ExecuteNonQueryAsync(ct);
+            try
+            {
+                await insert.ExecuteNonQueryAsync(ct);
+            }
+            catch (SqlException ex) when (ex.Number is 2601 or 2627)
+            {
+                // A concurrent delivery registered the same file first; the
+                // lookup below adopts its key instead of failing the payload.
+            }
         }
         if (await LookupAsync(ct) is { } inserted) return inserted;
         await using (var backfill = connection.CreateCommand())
@@ -771,7 +965,14 @@ public sealed class SqlServerRecordSink : IRecordSink
             backfill.Parameters.Add("@file", System.Data.SqlDbType.NVarChar, 255).Value = fileId;
             await backfill.ExecuteNonQueryAsync(ct);
         }
-        return await LookupAsync(ct) ?? next;
+        // A duplicate-key failure can be the registry primary key (another
+        // session registered the same file; adopted above) or the unique
+        // file_key index (two processes chose the same snowflake). Never fall
+        // back to `next` here: that would silently attach these rows to a
+        // different file's key.
+        return await LookupAsync(ct)
+               ?? throw new InvalidOperationException(
+                   $"file_key allocation for '{sourceId}/{date}/{fileId}' collided with an existing registry row");
     }
 
     private async ValueTask UpdateFileRegistryAsync(SqlConnection connection,
@@ -797,82 +998,168 @@ public sealed class SqlServerRecordSink : IRecordSink
         System.Data.Common.DbTransaction? transaction, CancellationToken ct)
     {
         var name = "IX_" + _rawTable + "_date_ord";
-        await using var command = connection.CreateCommand();
-        command.Transaction = (SqlTransaction?)transaction;
-        command.CommandText = $"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'{Literal(name)}' "
-                              + $"AND object_id=OBJECT_ID(N'{Literal(_schemaTable)}')) "
-                              + $"CREATE INDEX [{name}] ON {_table}(biz_date, biz_time, file_key, row_number);";
-        await command.ExecuteNonQueryAsync(ct);
+        // CREATE INDEX is schema DDL; serialize it with the schema/column
+        // lock so it cannot deadlock against another source's ALTER TABLE.
+        await AcquireSchemaLockAsync(connection, (SqlTransaction?)transaction, ct);
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = (SqlTransaction?)transaction;
+            command.CommandText = $"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'{Literal(name)}' "
+                                  + $"AND object_id=OBJECT_ID(N'{Literal(_schemaTable)}')) "
+                                  + $"CREATE INDEX [{name}] ON {_table}(biz_date, biz_time, file_key, row_number);";
+            try
+            {
+                await command.ExecuteNonQueryAsync(ct);
+            }
+            catch (SqlException ex) when (ex.Number is 1913 or 2714)
+            {
+                // Concurrent delivery created the same index.
+            }
+        }
+        finally
+        {
+            await ReleaseSchemaLockAsync(connection, (SqlTransaction?)transaction);
+        }
     }
 
-    private SqlCommand BuildInsert(SqlConnection connection,
+    private SqlCommand BuildBatchInsert(SqlConnection connection,
         System.Data.Common.DbTransaction? transaction,
-        IReadOnlyList<(string Name, string? Value)> business, bool fileKeyMode)
+        IReadOnlyList<(string Name, string? Value)> business, bool fileKeyMode,
+        IReadOnlyList<PendingRow> rows, long fileKey)
     {
         var columns = fileKeyMode
             ? new List<string> { "file_key", "row_number" }
             : new List<string> { "source_id", "collection_date", "file_id", "row_number" };
-        var values = fileKeyMode
-            ? new List<string> { "@filekey", "@row" }
-            : new List<string> { "@source", "@date", "@file", "@row" };
-        for (var index = 0; index < business.Count; index++)
+        foreach (var column in business) columns.Add(SinkColumns.SqlServer(column.Name));
+        var valueRows = new List<string>(rows.Count);
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
-            columns.Add(SinkColumns.SqlServer(business[index].Name));
-            values.Add($"@c{index}");
+            var row = rows[rowIndex];
+            var names = new List<string>(columns.Count);
+            if (fileKeyMode)
+            {
+                names.Add($"@filekey{rowIndex}");
+                names.Add($"@row{rowIndex}");
+            }
+            else
+            {
+                names.Add($"@source{rowIndex}");
+                names.Add($"@date{rowIndex}");
+                names.Add($"@file{rowIndex}");
+                names.Add($"@row{rowIndex}");
+            }
+            for (var index = 0; index < business.Count; index++)
+                names.Add($"@c{rowIndex}_{index}");
+            valueRows.Add($"({string.Join(",", names)})");
         }
-        var columnList = string.Join(",", columns);
-        var valueList = string.Join(",", values);
-        var conflict = fileKeyMode ? "file_key, row_number"
-            : "source_id, collection_date, file_id, row_number";
+        var aliases = string.Join(",", columns.Select(SinkColumns.SqlServer));
+        var conflict = fileKeyMode
+            ? new[] { "file_key", "row_number" }
+            : new[] { "source_id", "collection_date", "file_id", "row_number" };
+        var match = string.Join(" AND ", conflict.Select(key =>
+            $"target.{SinkColumns.SqlServer(key)}=src.{SinkColumns.SqlServer(key)}"));
+        var appendMatch = string.Join(" AND ", conflict.Select(key =>
+            $"{SinkColumns.SqlServer(key)}=src.{SinkColumns.SqlServer(key)}"));
         var sql = _writeMode switch
         {
             "upsert" => $"""
                 MERGE {_table} AS target
-                USING (SELECT {string.Join(", ", columns.Select((column, index) =>
-                    $"{values[index]} AS {column}"))}) AS source
-                ON {string.Join(" AND ", conflict.Split(", ").Select(key => $"target.{key}=source.{key}"))}
+                USING (VALUES {string.Join(",", valueRows)}) AS src ({aliases})
+                ON {match}
                 WHEN MATCHED THEN UPDATE SET
-                    {string.Join(",", business.Select((column, index) =>
-                        $"{SinkColumns.SqlServer(column.Name)}=@c{index}").DefaultIfEmpty("row_number=source.row_number"))}
-                WHEN NOT MATCHED THEN INSERT({columnList}) VALUES ({valueList});
+                    {string.Join(",", business.Select(column =>
+                        $"{SinkColumns.SqlServer(column.Name)}=src.{SinkColumns.SqlServer(column.Name)}")
+                        .DefaultIfEmpty($"{SinkColumns.SqlServer("row_number")}=src.{SinkColumns.SqlServer("row_number")}"))}
+                WHEN NOT MATCHED THEN INSERT ({string.Join(",", columns)})
+                    VALUES ({string.Join(",", columns.Select(column => $"src.{SinkColumns.SqlServer(column)}"))});
                 """,
-            "replace" => $"INSERT INTO {_table}({columnList}) VALUES ({valueList});",
+            "replace" => $"INSERT INTO {_table}({string.Join(",", columns)}) "
+                         + $"VALUES {string.Join(",", valueRows)};",
             _ => $"""
-                INSERT INTO {_table}({columnList})
-                SELECT {valueList}
-                WHERE NOT EXISTS (SELECT 1 FROM {_table}
-                    WHERE {string.Join(" AND ", conflict.Split(", ").Select(key => $"{key}={values[columns.IndexOf(key)]}"))});
+                INSERT INTO {_table}({string.Join(",", columns)})
+                SELECT {string.Join(",", columns.Select(column => $"src.{SinkColumns.SqlServer(column)}"))}
+                FROM (VALUES {string.Join(",", valueRows)}) AS src ({aliases})
+                WHERE NOT EXISTS (SELECT 1 FROM {_table} WHERE {appendMatch});
                 """,
         };
         var command = connection.CreateCommand();
         command.Transaction = (SqlTransaction?)transaction;
         command.CommandText = sql;
-        if (fileKeyMode) command.Parameters.Add("@filekey", System.Data.SqlDbType.BigInt);
-        else
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
-            command.Parameters.Add("@source", System.Data.SqlDbType.NVarChar, 100);
-            command.Parameters.Add("@date", System.Data.SqlDbType.Date);
-            command.Parameters.Add("@file", System.Data.SqlDbType.NVarChar, 255);
+            var row = rows[rowIndex];
+            if (fileKeyMode)
+            {
+                command.Parameters.Add($"@filekey{rowIndex}", System.Data.SqlDbType.BigInt).Value = fileKey;
+            }
+            else
+            {
+                command.Parameters.Add($"@source{rowIndex}", System.Data.SqlDbType.NVarChar, 100).Value = row.SourceId;
+                command.Parameters.Add($"@date{rowIndex}", System.Data.SqlDbType.Date).Value = row.Date;
+                command.Parameters.Add($"@file{rowIndex}", System.Data.SqlDbType.NVarChar, 255).Value = row.FileId;
+            }
+            command.Parameters.Add($"@row{rowIndex}", System.Data.SqlDbType.BigInt).Value = row.RowNumber;
+            var values = SinkColumns.Business(row.Record.Values);
+            for (var index = 0; index < values.Count; index++)
+            {
+                var type = _options.ColumnTypes is not null &&
+                           _options.ColumnTypes.TryGetValue(values[index].Name, out var configured)
+                    ? configured : null;
+                command.Parameters.Add($"@c{rowIndex}_{index}", System.Data.SqlDbType.NVarChar, 4000).Value =
+                    SinkColumns.SqlServerValue(type, values[index].Value) ?? (object)DBNull.Value;
+            }
         }
-        command.Parameters.Add("@row", System.Data.SqlDbType.BigInt);
-        for (var index = 0; index < business.Count; index++)
-            command.Parameters.Add($"@c{index}", System.Data.SqlDbType.NVarChar, 4000);
         return command;
     }
+
+    private sealed record PendingRow(
+        RecordEnvelope Record, long RowNumber, string SourceId, string Date, string FileId);
 
     private async ValueTask EnsureColumnsAsync(SqlConnection connection,
         System.Data.Common.DbTransaction? transaction,
         IReadOnlyList<(string Name, string? Value)> business, HashSet<string> known, CancellationToken ct)
     {
-        foreach (var column in business)
+        var missing = business.Where(column => !known.Contains(column.Name)).ToList();
+        if (missing.Count == 0) return;
+        foreach (var column in missing) known.Add(column.Name);
+        // Business-column DDL is schema DDL too. Without the same app lock,
+        // an ALTER here can deadlock with another source's CREATE INDEX on the
+        // data table (both need sys catalog locks in opposite order).
+        await AcquireSchemaLockAsync(connection, (SqlTransaction?)transaction, ct);
+        try
         {
-            if (!known.Add(column.Name)) continue;
-            await using var alter = connection.CreateCommand();
-            alter.Transaction = (SqlTransaction?)transaction;
-            alter.CommandText = $"IF COL_LENGTH(N'{Literal(_schemaTable)}', N'{Literal(column.Name)}') "
-                                + $"IS NULL ALTER TABLE {_table} ADD "
-                                + $"{SinkColumns.SqlServer(column.Name)} NVARCHAR(4000) NULL;";
-            await alter.ExecuteNonQueryAsync(ct);
+            foreach (var column in missing)
+            {
+                // Declared types win; the legacy name heuristic keeps
+                // biz_date/biz_time indexable when an old profile has no types.
+                var type = _options.ColumnTypes is not null &&
+                           _options.ColumnTypes.TryGetValue(column.Name, out var configured)
+                    ? SinkColumns.SqlServerType(configured)
+                    : column.Name.ToLowerInvariant() switch
+                    {
+                        "biz_date" => "DATE",
+                        "biz_time" => "TIME",
+                        _ => "NVARCHAR(4000)",
+                    };
+                await using var alter = connection.CreateCommand();
+                alter.Transaction = (SqlTransaction?)transaction;
+                alter.CommandText = $"IF COL_LENGTH(N'{Literal(_schemaTable)}', N'{Literal(column.Name)}') "
+                                    + $"IS NULL ALTER TABLE {_table} ADD "
+                                    + $"{SinkColumns.SqlServer(column.Name)} {type} NULL;";
+                try
+                {
+                    await alter.ExecuteNonQueryAsync(ct);
+                }
+                catch (SqlException ex) when (ex.Number == 2705)
+                {
+                    // Another source added the column after the catalogue read.
+                }
+            }
+        }
+        finally
+        {
+            await ReleaseSchemaLockAsync(connection, (SqlTransaction?)transaction);
         }
     }
 

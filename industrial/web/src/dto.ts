@@ -441,6 +441,23 @@ export function parseFileDetails(raw: unknown): FileDetailRow[] {
           diagnosis: diagnosisOf(pick(d, "diagnosis")),
         };
       }),
+      checks: asArray(pick(o, "checks")).map((entry) => {
+        const c = asObj(entry);
+        return {
+          id: text(pick(c, "id"), "—"),
+          targetId: text(pick(c, "targetId"), "—"),
+          status: text(pick(c, "status"), "—"),
+          fileRows: number(pick(c, "fileRows")),
+          parsedRows: number(pick(c, "parsedRows")),
+          databaseRows: number(pick(c, "databaseRows")),
+          fileColumns: number(pick(c, "fileColumns")),
+          storedColumns: number(pick(c, "storedColumns")),
+          raggedRows: number(pick(c, "raggedRows")),
+          unmapped: asArray(pick(c, "unmapped")).map((name) => text(name, "")).filter(Boolean),
+          note: text(pick(c, "note"), ""),
+          checkedAt: text(pick(c, "checkedAt"), ""),
+        };
+      }),
     };
   });
 }

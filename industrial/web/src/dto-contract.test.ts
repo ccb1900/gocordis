@@ -27,5 +27,10 @@ describe("industrial wire contract shared with C#", () => {
       id: "delivery-1", collectionFileId: "file-1", runId: "run-1",
       targetId: "target-1", accepted: 1, rejected: 0, warnings: 0,
     });
+    expect(files[0].checks[0]).toMatchObject({
+      id: "check-file-1-target-1", targetId: "target-1", status: "OK",
+      fileRows: 1, parsedRows: 1, databaseRows: 1,
+      fileColumns: 2, storedColumns: 2,
+    });
   });
 });

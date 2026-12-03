@@ -100,10 +100,27 @@ public static class ElsaPersistedExecution
 
         instanceId ??= $"industrial-{Guid.NewGuid():N}";
         var definitionId = DefinitionId(published);
-        var envelope = JsonNode.Parse(published.ElsaDefinitionJson) as JsonObject
-                       ?? throw new InvalidOperationException("published Elsa definition is not an object");
-        var graph = envelope["elsa"] as JsonObject
+        // A bound run may carry an effective definition with profile-owned
+        // transform nodes that are not in the published template. Elsa must
+        // execute that exact graph, not the template JSON.
+        JsonObject graph;
+        if (!string.IsNullOrWhiteSpace(definitionJson))
+        {
+            var effective = JsonSerializer.Deserialize<WorkflowDefinition>(definitionJson, WebJson)
+                            ?? throw new InvalidOperationException("bound definition is not valid JSON");
+            var effectiveEnvelope = JsonNode.Parse(
+                ElsaDefinitionConverter.ToElsaJson(effective).GetAwaiter().GetResult()) as JsonObject
+                ?? throw new InvalidOperationException("bound definition cannot be converted to Elsa");
+            graph = effectiveEnvelope["elsa"] as JsonObject
+                    ?? throw new InvalidOperationException("bound definition has no Elsa graph");
+        }
+        else
+        {
+            var envelope = JsonNode.Parse(published.ElsaDefinitionJson) as JsonObject
+                           ?? throw new InvalidOperationException("published Elsa definition is not an object");
+            graph = envelope["elsa"] as JsonObject
                     ?? throw new InvalidOperationException("published Elsa definition has no graph");
+        }
         var workflow = ElsaDefinitionConverter.BuildWorkflow(graph, definitionId);
 
         await using var provider = ElsaRuntime.CreateProvider(executor, databasePath);

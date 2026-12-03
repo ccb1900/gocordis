@@ -32,6 +32,7 @@ export function CollectionWizard({ block, ctx }: {
   const [fileNamePattern, setFileNamePattern] = useState("*.csv");
   const [targetTable, setTargetTable] = useState("records");
   const [businessGroup, setBusinessGroup] = useState("");
+  const [fileTable, setFileTable] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -96,6 +97,7 @@ export function CollectionWizard({ block, ctx }: {
           metadataRules: [],
           table: targetTable.trim() || "records",
           businessGroup: businessGroup.trim(),
+          fileTable: fileTable.trim(),
         });
       }
       const sourceResource = resources.find((resource) => resource.id === sourceId)!;
@@ -111,13 +113,20 @@ export function CollectionWizard({ block, ctx }: {
       };
       const nodes: WorkflowNode[] = [
         node("src", sourceType, 80, 120, { resourceId: sourceId }),
-        node("read", readerType, 280, 120, {}),
+        node("read", readerType, 260, 120, {}),
+        node("map", "industrial.transform.mapping", 420, 120,
+          { mapping: {}, dropUnmapped: true }),
+        node("check", "industrial.transform.validate", 540, 120,
+          { required: [], types: {}, onInvalid: "drop" }),
         ...targetIds.map((targetId, index) =>
           node(`sink${index + 1}`, `industrial.sink.${resources.find((r) => r.id === targetId)!.type}`,
-            500, 80 + index * 120, { targetResourceId: targetId })),
+            680, 80 + index * 120, { targetResourceId: targetId })),
       ];
       const nodeMap: Record<string, string> = Object.fromEntries(nodes.map((item) => [item.id, item.type]));
-      const edges: WorkflowEdge[] = [edge("src", "read"), ...targetIds.map((_, index) => edge("read", `sink${index + 1}`))];
+      const edges: WorkflowEdge[] = [
+        edge("src", "read"), edge("read", "map"), edge("map", "check"),
+        ...targetIds.map((_, index) => edge("check", `sink${index + 1}`)),
+      ];
       const definition: WorkflowDefinition = {
         ...emptyWorkflow(workflowId),
         name: name.trim(),
@@ -136,7 +145,7 @@ export function CollectionWizard({ block, ctx }: {
     } finally {
       setBusy(false);
     }
-  }, [businessGroup, ctx, fileNamePattern, format, lookup, name, profileId, resources,
+  }, [businessGroup, ctx, fileNamePattern, fileTable, format, lookup, name, profileId, resources,
     sourceId, targetIds, targetTable]);
 
   const field = (label: string, hint: string, children: any) => (

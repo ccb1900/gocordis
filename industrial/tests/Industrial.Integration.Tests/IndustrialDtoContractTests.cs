@@ -59,6 +59,15 @@ public sealed class IndustrialDtoContractTests
                 DateTimeOffset.UtcNow, "source-1"));
             await ledger.StartDeliveryAsync(discovered.Id, "target-1", "contract-key",
                 runId: run.Id);
+            await runtime.RequireCapability(IndustrialKeys.FileChecks).RecordAsync(
+            [
+                new FileCheck("check-file-1-target-1", run.Id, discovered.Id, "target-1",
+                    "source-1", "2026-11-28", discovered.Identity.Key, discovered.Identity.RelativePath,
+                    FileCheckStatus.Ok, 1, 1, 1, 2, 2, 0, [], string.Empty, DateTimeOffset.UtcNow),
+            ]);
+            var directChecks = await runtime.RequireCapability(IndustrialKeys.FileChecks)
+                .ListAsync(new FileCheckFilter(Limit: 10));
+            Assert.Single(directChecks);
 
             var fixture = Fixture("file-details.json")!["data"];
             AssertShape(fixture, api.Query("industrial/file-details"), "file-details");
@@ -84,6 +93,7 @@ public sealed class IndustrialDtoContractTests
         if (expected is JsonArray expectedArray)
         {
             var actualArray = Assert.IsType<JsonArray>(actual);
+            if (expectedArray.Count == 0) return;
             Assert.NotEmpty(actualArray);
             AssertShape(expectedArray[0], actualArray[0], $"{path}[0]");
         }

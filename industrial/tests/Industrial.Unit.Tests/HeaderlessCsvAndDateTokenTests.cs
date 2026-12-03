@@ -43,6 +43,44 @@ public sealed class HeaderlessCsvAndDateTokenTests
         }
     }
 
+    [Fact]
+    public async Task Gb18030IsResolvedInsteadOfSilentlyFallingBackToUtf8()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "industrial-gb18030-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var path = Path.Combine(root, "20260101.csv");
+            await File.WriteAllBytesAsync(path,
+                Industrial.Core.EncodingCatalog.Resolve("gb18030")
+                    .GetBytes("record_id,温度\n1,42\n"));
+            var identity = FileIdentityFactory.Create(path, root, "source-1");
+            var file = new DiscoveredFile(identity, path, DateTimeOffset.UtcNow, "source-1");
+            var reader = new CsvRecordReader(new Dictionary<string, object?>
+            {
+                ["encoding"] = "gb18030",
+            });
+
+            var records = new List<RecordEnvelope>();
+            await foreach (var record in reader.ReadAsync(file)) records.Add(record);
+
+            Assert.Single(records);
+            Assert.Equal("42", records[0].Values["温度"]);
+            Assert.Contains("温度", reader.Columns);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void UnknownEncodingFailsInsteadOfFallingBack()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            Industrial.Core.EncodingCatalog.Resolve("not-a-real-encoding"));
+    }
+
     [Theory]
     [InlineData("250101", "yyMMdd", 2025, 1, 1)]
     [InlineData("991231", "YYMMdd", 1999, 12, 31)]

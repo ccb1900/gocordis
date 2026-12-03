@@ -72,6 +72,11 @@ test("80 machines x 10 profiles generates 800 bindings with policy, restart and 
   expect(workflows.filter((row: { workflowId: string }) => row.workflowId === "scale-template").length).toBe(1);
 
   await bindingStep(page, "4 已建立绑定");
+  // The last imported binding (row 800) must be reachable without a second
+  // server-side page window; this catches the old 200-row truncation.
+  await page.getByLabel("绑定筛选").fill("Scale 79 / Scale profile 9");
+  await expect(page.getByRole("row").filter({ hasText: "Scale 79 / Scale profile 9" }).first())
+    .toBeVisible();
   await page.getByLabel("绑定筛选").fill("Scale 0 / Scale profile 0");
   const row = page.getByRole("row").filter({ hasText: "Scale 0 / Scale profile 0" }).first();
   await row.getByRole("button", { name: /暂\s*停/ }).click();

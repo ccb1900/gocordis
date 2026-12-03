@@ -39,6 +39,8 @@ public static class IndustrialKeys
         new("industrial.reader.broker");
     public static readonly Key<IStageOutputStore> StageOutputStore =
         new("industrial.execution.stage-output-store");
+    public static readonly Key<IFileCheckStore> FileChecks =
+        new("industrial.execution.file-checks");
     public static readonly Key<IResourceConnectionTester> ResourceConnectionTester =
         new("industrial.resource.connection-tester");
 }
@@ -217,6 +219,11 @@ public sealed record FileReaderOptions(
     IReadOnlyDictionary<string, string>? ColumnMap = null,
     IReadOnlyList<MetadataRule>? ContentMetadataRules = null);
 
+public sealed record FileColumnDefinition(
+    string Target, string Source, string Type = "text",
+    bool Required = false, bool Optional = false,
+    IReadOnlyList<string>? Aliases = null, int Occurrence = 0);
+
 public sealed record FileProfileDefinition(
     string Id, string Name, int Version,
     string FileNamePattern, string Format, string Delimiter,
@@ -228,7 +235,15 @@ public sealed record FileProfileDefinition(
     IReadOnlyList<MetadataRule>? MetadataRules = null,
     FileReaderOptions? ReaderOptions = null,
     string TargetTable = "records",
-    string BusinessGroup = "");
+    string BusinessGroup = "",
+    /// <summary>Optional per-business file registry table. Different business
+    /// groups on one target resource must not share this table.</summary>
+    string FileTable = "",
+    /// <summary>Structured typed column contract. When present it is the
+    /// authoritative mapping; Mapping/RequiredFields remain the legacy view.</summary>
+    IReadOnlyList<FileColumnDefinition>? Columns = null,
+    string HeaderCheck = "warn",
+    bool AutoColumns = false);
 
 /// <summary>Binds a machine + file profile + workflow template version to the
 /// concrete resources used at runtime. A binding never stores a copied workflow
@@ -570,7 +585,67 @@ public sealed record CollectionFile(
     DateTimeOffset SourceDate,
     DateTimeOffset CollectedAt,
     string Status,
-    string? SnapshotPath = null);
+    string? SnapshotPath = null,
+    long ParsedRows = 0);
+
+/// <summary>One file's stored-versus-source evidence. A mismatch is never
+/// repaired automatically and never changes the collection outcome: it is an
+/// operator-facing fact. The file (or its immutable snapshot) is the only
+/// source of truth for rows and header width.</summary>
+public static class FileCheckStatus
+{
+    public const string Ok = "OK";
+    public const string Mismatch = "Mismatch";
+    public const string Warning = "Warning";
+    public const string Error = "Error";
+    public const string Skipped = "Skipped";
+}
+
+public sealed record FileCheck(
+    string Id,
+    string RunId,
+    string CollectionFileId,
+    string TargetId,
+    string ResourceId,
+    string SourceDate,
+    string IdentityKey,
+    string RelativePath,
+    string Status,
+    long FileRows,
+    long ParsedRows,
+    long DatabaseRows,
+    int FileColumns,
+    int StoredColumns,
+    long RaggedRows,
+    IReadOnlyList<string> Unmapped,
+    string Note,
+    DateTimeOffset CheckedAt);
+
+public sealed record FileCheckFilter(
+    string? RunId = null,
+    string? ResourceId = null,
+    string? TargetId = null,
+    string? SourceDate = null,
+    string? Status = null,
+    int Limit = 200);
+
+public interface IFileCheckStore
+{
+    /// <summary>Upsert the latest verdict per (file, target). History stays in
+    /// the observation journal; the operator sees one current verdict.</summary>
+    ValueTask RecordAsync(IReadOnlyList<FileCheck> checks, CancellationToken ct = default);
+    ValueTask<IReadOnlyList<FileCheck>> ListAsync(
+        FileCheckFilter? filter = null, CancellationToken ct = default);
+}
+
+/// <summary>Optional read-only capability implemented by a database sink.
+/// Verification must not become a per-file query storm, so one aggregate read
+/// returns every file's row count for a source/date.</summary>
+public interface IRecordSinkInspector
+{
+    ValueTask<IReadOnlyDictionary<string, long>> CountFileRowsAsync(
+        string sourceId, DateOnly sourceDate, CancellationToken ct = default);
+}
 
 /// <summary>Business date identity: one source/binding day, independent of
 /// WorkflowRun. This is the industrial equivalent of Go's CollectionDate.
@@ -817,6 +892,9 @@ public interface ICollectionLedger
     ValueTask<CollectionFile?> GetFileByIdentityAsync(
         string resourceId, string identityKey, CancellationToken ct = default);
     ValueTask<CollectionFile?> GetFileAsync(string fileId, CancellationToken ct = default);
+    /// <summary>Rows the reader actually parsed for one file. Verification
+    /// compares this ledger number with the sink and a fresh file scan.</summary>
+    ValueTask RecordParsedRowsAsync(string fileId, long rows, CancellationToken ct = default);
     ValueTask MarkFileAsync(string fileId, string status, CancellationToken ct = default);
     ValueTask<FileDelivery> StartDeliveryAsync(
         string collectionFileId, string targetId, string idempotencyKey,

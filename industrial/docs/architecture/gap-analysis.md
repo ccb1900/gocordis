@@ -20,7 +20,7 @@ Status legend: implemented / partial / not implemented / not applicable.
 | Idempotent DB writes / no duplicate retry | implemented | unique `record_id`, per-target delivery idempotency key |
 | Multi-target independent delivery | implemented | `FileDelivery` per target, `industrial/deliveries` query, archive-only retry |
 | Bounded retry and restart resume | implemented | `BoundedRetry`, token-fenced ledger claims, startup resumes the original Elsa instance from reusable stages; real OS process-kill test proves only incomplete targets are retried |
-| Excel / MySQL / PostgreSQL sinks | implemented (no live-server test) | Mature drivers (`ExcelDataReader`, `Npgsql`, `MySqlConnector`); SQLite is the executable target in CI |
+| Excel / MySQL / PostgreSQL sinks | implemented and locally accepted | Mature drivers (`ExcelDataReader`, `Npgsql`, `MySqlConnector`). SQLite, PostgreSQL, MySQL and SQL Server have real-server tests; on 2026-12-03 local PostgreSQL 16 (4/4), MySQL 8.4 (3/3) and SQL Server 2022 (6/6) suites passed. All four SQL targets now support typed columns, bounded multi-row inserts and the Go `file_key` registry backbone. |
 | Full Web UI pages and lifecycle | implemented | Nine page contributions, declarative views, routes and navigation owned by `industrial.ui`; the client module is shipped inside the `industrial.ui` package and bound by `UiPackageBinder` |
 | E2E acceptance A–G | implemented in executable tests | `IndustrialReaderPluginTests`, `IndustrialResourceSharingTests`, `IndustrialUiPluginTests`, `CollectionPipelineTests`, `designer-block.test.tsx` |
 
@@ -44,10 +44,14 @@ React/antd instance and no frontend-owned page registry.
   config is delivered through environment variables in the packaged path.
 - UNC session lease is Windows-only; it is verified on a real `windows-latest`
   runner, not on this macOS/Linux host.
-- SQL Server / PostgreSQL / MySQL sinks share one writeMode/businessKey contract
-  and the one-delete-per-source replace rule, but only PostgreSQL and SQLite
-  have live integration tests here; SQL Server/MySQL replace remains unverified
-  against a real server.
+- SQL Server / PostgreSQL / MySQL sinks share one writeMode/file_key/typed-column contract
+  and the one-delete-per-source replace rule. PostgreSQL, SQLite, MySQL and SQL Server
+  now have live integration tests here. SQL Server append/file_key/replace and
+  8-way concurrent allocation passed against a real local SQL Server 2022
+  container; PostgreSQL typed file_key and MySQL typed file_key passed against
+  local 16/8.4 containers. Writes use bounded multi-row INSERT batches (200 rows;
+  SQL Server 100) and real tests exercise more than one batch. Oracle is still
+  not implemented.
 - The G6 designer has a jsdom integration test using G6's SVG renderer plus a
   real Chromium E2E (`bash industrial/e2e-browser.sh`) covering resource edit
   preservation, triggered/backfill UIs, file diagnosis and a real failed-target
@@ -70,8 +74,9 @@ React/antd instance and no frontend-owned page registry.
   real SMB share and account on the runner and removes them after the test; see
   `artifacts/windows-unc-result.json` and the passing run
   https://github.com/ccb1900/gocordis/actions/runs/45799908846. The local
-  macOS/Linux suite row still records an explicit skip. MySQL and SQL Server
-  also still need external servers.
+  macOS/Linux suite row still records an explicit skip. MySQL still needs an
+  external server. SQL Server now has local real-container evidence through
+  `SqlServerSinkTests`, but the CI evidence row is still bound to an older SHA.
 - `bash tools/release/test-report.sh` is the single fact source for all local
   suite counts (`artifacts/test-report/report.json` and `report.md`).
 - Retry after restart is automatic: startup releases abandoned claims and resumes

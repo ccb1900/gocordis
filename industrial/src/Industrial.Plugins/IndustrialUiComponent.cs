@@ -122,6 +122,7 @@ public sealed class IndustrialUiComponent : Component
         IndustrialKeys.NodeCatalog,
         IndustrialKeys.CollectionLedger,
         IndustrialKeys.StageOutputStore,
+        IndustrialKeys.FileChecks,
         IndustrialKeys.CredentialVault,
         TimerKeys.Service,
     ];
@@ -140,6 +141,7 @@ public sealed class IndustrialUiComponent : Component
         var nodes = context.Require(IndustrialKeys.NodeCatalog);
         var ledger = context.Require(IndustrialKeys.CollectionLedger);
         var stageStore = context.Require(IndustrialKeys.StageOutputStore);
+        var fileChecks = context.Require(IndustrialKeys.FileChecks);
         var stageRetention = TimeSpan.FromDays(Math.Clamp(
             int.TryParse(Setting("stageRetentionDays", "7"), out var parsedDays) ? parsedDays : 7,
             0, 365));
@@ -214,61 +216,15 @@ public sealed class IndustrialUiComponent : Component
                     ["query"] = "industrial/execution-center",
                 }),
                 Order: 50, Group: "工业采集"),
-            // File processing AND per-target delivery status are both visible.
             new UiPageDefinition(
-                "industrial.collections", "采集历史", "/industrial/collections", "generic", "History",
-                "工业采集与交付历史",
-                new JsonArray(
-                    new JsonObject
-                    {
-                        ["kind"] = "table", ["title"] = "文件", ["query"] = "industrial/collections",
-                        ["empty"] = new JsonObject
-                        {
-                            ["text"] = "还没有采集历史",
-                            ["label"] = "打开采集工作流",
-                            ["route"] = "/industrial/workflows",
-                        },
-                        ["columns"] = new JsonArray(
-                            (JsonNode?)new JsonObject { ["key"] = "path", ["title"] = "路径" },
-                            (JsonNode?)new JsonObject { ["key"] = "sourceDate", ["title"] = "源日期" },
-                            (JsonNode?)new JsonObject { ["key"] = "status", ["title"] = "状态" }),
-                    },
-                    new JsonObject
-                    {
-                        ["kind"] = "table", ["title"] = "目标交付", ["query"] = "industrial/deliveries",
-                        ["empty"] = new JsonObject
-                        {
-                            ["text"] = "还没有交付记录",
-                            ["label"] = "打开执行中心",
-                            ["route"] = "/industrial/executions",
-                        },
-                        ["columns"] = new JsonArray(
-                            (JsonNode?)new JsonObject { ["key"] = "targetId", ["title"] = "目标" },
-                            (JsonNode?)new JsonObject { ["key"] = "status", ["title"] = "状态" },
-                            (JsonNode?)new JsonObject { ["key"] = "records", ["title"] = "记录数" },
-                            (JsonNode?)new JsonObject { ["key"] = "attempts", ["title"] = "尝试次数" },
-                            (JsonNode?)new JsonObject { ["key"] = "error", ["title"] = "错误" }),
-                        ["rowActions"] = new JsonArray(new JsonObject
-                        {
-                            ["label"] = "重试此目标",
-                            ["command"] = "industrial/retry-failed",
-                            ["args"] = new JsonObject
-                            {
-                                ["deliveryId"] = "$row.id",
-                                ["targetId"] = "$row.targetId",
-                            },
-                        }),
-                    }),
-                Order: 60, Group: "工业采集"),
-            new UiPageDefinition(
-                "industrial.file-details", "文件详情", "/industrial/files", "generic", "FileText",
-                "单个文件的处理详情与可操作的失败诊断",
+                "industrial.file-details", "文件处理", "/industrial/files", "generic", "FileText",
+                "文件列表与单文件交付明细",
                 new JsonArray(new JsonObject
                 {
                     ["kind"] = "industrial-file-details",
                     ["query"] = "industrial/file-details",
                 }),
-                Order: 65, Group: "工业采集"),
+                Order: 60, Group: "工业采集"),
             new UiPageDefinition(
                 "industrial.machines", "机台管理", "/industrial/machines", "generic", "Desktop",
                 "管理机台及其绑定的资源",
@@ -315,7 +271,7 @@ public sealed class IndustrialUiComponent : Component
                     ["query"] = "industrial/resources",
                     ["nodesQuery"] = "industrial/nodes",
                 }),
-                Order: 5, Group: "工业采集"),
+                Order: 90, Group: "工业采集", HiddenFromMenu: true),
             new UiPageDefinition(
                 "industrial.credentials", "凭证管理", "/industrial/credentials", "generic", "Key",
                 "管理凭证引用且不暴露密钥",
@@ -325,12 +281,6 @@ public sealed class IndustrialUiComponent : Component
                     ["query"] = "industrial/credentials",
                 }),
                 Order: 80, Group: "工业采集"),
-            Page("industrial.tasks", "采集任务", "/industrial/tasks", "generic", "Schedule",
-                "industrial/tasks", 90, "工业采集",
-                [("name", "任务"), ("machine", "机台"), ("workflow", "工作流"),
-                 ("profile", "文件配置"), ("trigger", "触发"), ("status", "状态")],
-                emptyText: "还没有采集任务", emptyLabel: "打开采集绑定",
-                emptyRoute: "/industrial/bindings"),
         };
         foreach (var page in pages)
         {
@@ -422,6 +372,10 @@ public sealed class IndustrialUiComponent : Component
                     .GroupBy(delivery => delivery.CollectionFileId, StringComparer.Ordinal)
                     .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
             }
+            var checks = fileChecks.ListAsync(new FileCheckFilter(Limit: 2000))
+                .GetAwaiter().GetResult()
+                .GroupBy(check => check.CollectionFileId, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
             return new JsonArray(files.Select(file =>
             {
                 var rows = byFile.TryGetValue(file.Id, out var deliveries)
@@ -442,6 +396,24 @@ public sealed class IndustrialUiComponent : Component
                         ["diagnosis"] = Diagnosis(delivery.Error),
                     }).ToArray()
                     : Array.Empty<JsonNode?>();
+                var fileCheckRows = checks.TryGetValue(file.Id, out var fileCheckList)
+                    ? fileCheckList.Select(check => (JsonNode?)new JsonObject
+                    {
+                        ["id"] = check.Id,
+                        ["targetId"] = check.TargetId,
+                        ["status"] = check.Status,
+                        ["fileRows"] = check.FileRows,
+                        ["parsedRows"] = check.ParsedRows,
+                        ["databaseRows"] = check.DatabaseRows,
+                        ["fileColumns"] = check.FileColumns,
+                        ["storedColumns"] = check.StoredColumns,
+                        ["raggedRows"] = check.RaggedRows,
+                        ["unmapped"] = new JsonArray(check.Unmapped
+                            .Select(name => (JsonNode?)JsonValue.Create(name)).ToArray()),
+                        ["note"] = check.Note,
+                        ["checkedAt"] = check.CheckedAt.ToString("O"),
+                    }).ToArray()
+                    : Array.Empty<JsonNode?>();
                 return (JsonNode)new JsonObject
                 {
                     ["id"] = file.Id,
@@ -455,6 +427,7 @@ public sealed class IndustrialUiComponent : Component
                     ["collectedAt"] = file.CollectedAt.ToString("O"),
                     ["status"] = file.Status,
                     ["deliveries"] = new JsonArray(rows),
+                    ["checks"] = new JsonArray(fileCheckRows),
                 };
             }).ToArray());
         }
@@ -475,38 +448,41 @@ public sealed class IndustrialUiComponent : Component
                 ["workflows"] = workflows.ListAsync().GetAwaiter().GetResult().Count,
                 ["nodes"] = nodes.ListAsync().GetAwaiter().GetResult().Count,
                 ["collections"] = ledger.ListAllFilesAsync().GetAwaiter().GetResult().Count,
+                ["checkMismatches"] = fileChecks.ListAsync(
+                    new FileCheckFilter(Status: FileCheckStatus.Mismatch, Limit: 2000))
+                    .GetAwaiter().GetResult().Count,
+                ["checkWarnings"] = fileChecks.ListAsync(
+                    new FileCheckFilter(Status: FileCheckStatus.Warning, Limit: 2000))
+                    .GetAwaiter().GetResult().Count,
             }),
+            ("industrial/file-checks", () => new JsonArray(fileChecks
+                .ListAsync(new FileCheckFilter(Limit: 500)).GetAwaiter().GetResult()
+                .Select(check => (JsonNode?)new JsonObject
+                {
+                    ["id"] = check.Id,
+                    ["runId"] = check.RunId,
+                    ["collectionFileId"] = check.CollectionFileId,
+                    ["targetId"] = check.TargetId,
+                    ["resourceId"] = check.ResourceId,
+                    ["sourceDate"] = check.SourceDate,
+                    ["path"] = check.RelativePath,
+                    ["status"] = check.Status,
+                    ["fileRows"] = check.FileRows,
+                    ["parsedRows"] = check.ParsedRows,
+                    ["databaseRows"] = check.DatabaseRows,
+                    ["fileColumns"] = check.FileColumns,
+                    ["storedColumns"] = check.StoredColumns,
+                    ["raggedRows"] = check.RaggedRows,
+                    ["unmapped"] = new JsonArray(check.Unmapped
+                        .Select(name => (JsonNode?)JsonValue.Create(name)).ToArray()),
+                    ["note"] = check.Note,
+                    ["checkedAt"] = check.CheckedAt.ToString("O"),
+                }).ToArray())),
             ("industrial/dashboard-rows", () => new JsonArray(
                 (JsonNode?)new JsonObject { ["metric"] = "资源", ["value"] = resources.ListAsync().GetAwaiter().GetResult().Count },
                 (JsonNode?)new JsonObject { ["metric"] = "工作流", ["value"] = workflows.ListAsync().GetAwaiter().GetResult().Count },
                 (JsonNode?)new JsonObject { ["metric"] = "节点类型", ["value"] = nodes.ListAsync().GetAwaiter().GetResult().Count },
                 (JsonNode?)new JsonObject { ["metric"] = "文件", ["value"] = ledger.ListAllFilesAsync().GetAwaiter().GetResult().Count })),
-            ("industrial/tasks", () =>
-            {
-                var machineNames = machines.ListAsync().GetAwaiter().GetResult()
-                    .ToDictionary(row => row.Id, row => row.Name);
-                var workflowNames = workflows.ListAsync().GetAwaiter().GetResult()
-                    .ToDictionary(row => row.WorkflowId, row => row.Name);
-                var profileNames = fileProfiles.ListAsync().GetAwaiter().GetResult()
-                    .ToDictionary(row => row.Id, row => row.Name);
-                return new JsonArray(bindings.ListAsync().GetAwaiter().GetResult()
-                    .Select(binding => (JsonNode?)new JsonObject
-                    {
-                        ["id"] = binding.Id,
-                        ["name"] = binding.Name,
-                        ["machine"] = machineNames.TryGetValue(binding.MachineId, out var machine)
-                            ? machine : binding.MachineId,
-                        ["workflow"] = workflowNames.TryGetValue(binding.WorkflowId, out var workflow)
-                            ? $"{workflow} v{binding.WorkflowVersion}"
-                            : $"{binding.WorkflowId} v{binding.WorkflowVersion}",
-                        ["profile"] = profileNames.TryGetValue(binding.FileProfileId, out var profile)
-                            ? profile : binding.FileProfileId,
-                        ["trigger"] = binding.Trigger.Kind == "schedule"
-                            ? $"定时 {binding.Trigger.Cron}".Trim()
-                            : binding.Trigger.Kind == "file" ? "监听文件" : "手动",
-                        ["status"] = binding.Enabled ? "启用" : "暂停",
-                    }).ToArray());
-            }),
             ("industrial/resources", () =>
             {
                 var credentialNames = credentials.ListAsync().GetAwaiter().GetResult()
@@ -578,6 +554,8 @@ public sealed class IndustrialUiComponent : Component
                 .Select(file => (JsonNode?)new JsonObject
                 {
                     ["id"] = file.Id,
+                    ["collectionId"] = file.CollectionId,
+                    ["runId"] = file.CollectionId,
                     ["path"] = file.Identity.RelativePath,
                     ["sourceResourceId"] = file.Identity.SourceResourceId,
                     ["sourceDate"] = file.SourceDate.ToString("O"),
@@ -1835,7 +1813,11 @@ public sealed class IndustrialUiComponent : Component
                 bool.TryParse(Field("flat", "false"), out var flat) && flat,
                 ParseMetadataRules(Field("metadataRules", string.Empty), where),
                 TargetTable: Field("table", "records"),
-                BusinessGroup: Field("businessGroup", string.Empty)));
+                BusinessGroup: Field("businessGroup", string.Empty),
+                FileTable: Field("fileTable", string.Empty),
+                Columns: ParseColumns(Field("columns", "[]")),
+                HeaderCheck: Field("headerCheck", "warn"),
+                AutoColumns: bool.TryParse(Field("autoColumns", "false"), out var auto) && auto));
         }
     }
 
@@ -2155,6 +2137,20 @@ public sealed class IndustrialUiComponent : Component
         };
     }
 
+    private static List<FileColumnDefinition> ParseColumns(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<FileColumnDefinition>>(json,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidOperationException($"file profile columns are not valid JSON: {exception.Message}", exception);
+        }
+    }
+
     private static async ValueTask SaveFileProfileAsync(JsonNode? payload, IFileProfileRegistry registry)
     {
         var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
@@ -2197,7 +2193,17 @@ public sealed class IndustrialUiComponent : Component
             TargetTable: Text(body, "table") is { Length: > 0 } table
                 ? SqlIdentifier.Validate(table.Trim())
                 : existing?.TargetTable ?? "records",
-            BusinessGroup: Text(body, "businessGroup") ?? existing?.BusinessGroup ?? string.Empty);
+            BusinessGroup: Text(body, "businessGroup") ?? existing?.BusinessGroup ?? string.Empty,
+            FileTable: Text(body, "fileTable") is { Length: > 0 } fileTable
+                ? SqlIdentifier.Validate(fileTable.Trim())
+                : existing?.FileTable ?? string.Empty,
+            Columns: body["columns"] is JsonArray columns
+                ? ParseColumns(columns.ToJsonString())
+                : existing?.Columns ?? [],
+            HeaderCheck: Text(body, "headerCheck") is { Length: > 0 } headerCheck
+                ? headerCheck : existing?.HeaderCheck ?? "warn",
+            AutoColumns: body["autoColumns"] is JsonValue auto && auto.TryGetValue<bool>(out var autoColumns)
+                ? autoColumns : existing?.AutoColumns ?? false);
         var rules = profile.MetadataRules ?? [];
         for (var index = 0; index < rules.Count; index++)
             ValidateMetadataPattern(rules[index].Pattern,

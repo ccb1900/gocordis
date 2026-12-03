@@ -100,7 +100,7 @@ export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ct
         locale={{ emptyText: (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有交付记录">
             <Button type="primary" size="small"
-              onClick={() => ctx.navigate?.("/industrial/collections")}>打开采集历史</Button>
+              onClick={() => ctx.navigate?.("/industrial/bindings")}>打开采集绑定</Button>
           </Empty>
         ) }}
         title={() => "交付目标"}

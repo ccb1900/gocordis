@@ -632,6 +632,14 @@ public sealed class CollectionLedger : ICollectionLedger
         return entity is null ? null : ToContract(entity);
     }
 
+    public async ValueTask RecordParsedRowsAsync(
+        string fileId, long rows, CancellationToken ct = default)
+    {
+        await using var db = _db();
+        await Exec(db, "UPDATE CollectionFiles SET ParsedRows = {0} WHERE Id = {1};",
+            Math.Max(0, rows), fileId, ct);
+    }
+
     public async ValueTask MarkFileAsync(string fileId, string status, CancellationToken ct = default)
     {
         await using var db = _db();
@@ -939,7 +947,8 @@ public sealed class CollectionLedger : ICollectionLedger
         var rows = await db.Database.SqlQueryRaw<FilePageRow>(
             """
             SELECT Id, CollectionId, ResourceId, IdentityKey, RelativePath, Length,
-                   LastWriteUtc, ContentHash, SourceDate, CollectedAt, Status, SnapshotPath
+                   LastWriteUtc, ContentHash, SourceDate, CollectedAt, Status, SnapshotPath,
+                   ParsedRows
               FROM CollectionFiles
              ORDER BY CollectedAt ASC
              LIMIT {0} OFFSET {1};
@@ -949,7 +958,7 @@ public sealed class CollectionLedger : ICollectionLedger
             new FileIdentity(row.IdentityKey, row.RelativePath, row.Length,
                 ParseDate(row.LastWriteUtc)!.Value, row.ContentHash, row.ResourceId),
             ParseDate(row.SourceDate)!.Value, ParseDate(row.CollectedAt)!.Value,
-            row.Status, row.SnapshotPath)).ToArray();
+            row.Status, row.SnapshotPath, row.ParsedRows)).ToArray();
     }
 
     public async ValueTask<IReadOnlyList<FileDelivery>> ListDeliveriesByFilesAsync(
@@ -1176,6 +1185,7 @@ public sealed class CollectionLedger : ICollectionLedger
         public string CollectedAt { get; set; } = "";
         public string Status { get; set; } = "";
         public string? SnapshotPath { get; set; }
+        public long ParsedRows { get; set; }
     }
 
     private sealed class DateRow
@@ -1247,7 +1257,8 @@ public sealed class CollectionLedger : ICollectionLedger
         new(entity.Id, entity.CollectionId,
             new FileIdentity(entity.IdentityKey, entity.RelativePath, entity.Length,
                 entity.LastWriteUtc, entity.ContentHash, entity.ResourceId),
-            entity.SourceDate, entity.CollectedAt, entity.Status, entity.SnapshotPath);
+            entity.SourceDate, entity.CollectedAt, entity.Status, entity.SnapshotPath,
+            entity.ParsedRows);
 
     private static FileDelivery ToContract(FileDeliveryEntity entity) =>
         new(entity.Id, entity.CollectionFileId, entity.TargetId, entity.Status,

@@ -211,6 +211,21 @@ export interface FileDeliveryDetail extends DeliveryRow {
   diagnosis: DiagnosisView | null;
 }
 
+export interface FileCheckRow {
+  id: string;
+  targetId: string;
+  status: string;
+  fileRows: number;
+  parsedRows: number;
+  databaseRows: number;
+  fileColumns: number;
+  storedColumns: number;
+  raggedRows: number;
+  unmapped: string[];
+  note: string;
+  checkedAt: string;
+}
+
 export interface FileDetailRow {
   id: string;
   collectionId: string;
@@ -223,6 +238,7 @@ export interface FileDetailRow {
   collectedAt: string;
   status: string;
   deliveries: FileDeliveryDetail[];
+  checks: FileCheckRow[];
 }
 
 export interface DeliveryRow {

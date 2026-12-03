@@ -6,6 +6,53 @@ namespace Industrial.Unit.Tests;
 public sealed class MappingMetadataTests
 {
     [Fact]
+    public void TypedColumnsSupportAliasesOccurrenceAndStrictHeader()
+    {
+        var source = new FileIdentity("source|data.csv|1|hash", "data.csv", 1,
+            DateTimeOffset.UnixEpoch, "hash", "source");
+        var record = new RecordEnvelope(
+            new Dictionary<string, object?>
+            {
+                ["reading"] = "41", ["reading__2"] = "42", ["temperature"] = "43",
+            },
+            source, DateTimeOffset.UtcNow, ["reading", "reading", "temperature"]);
+        var transform = new MappingTransform(new Dictionary<string, object?>
+        {
+            ["columns"] = new[]
+            {
+                new FileColumnDefinition("first", "reading", "int"),
+                new FileColumnDefinition("second", "reading", "int", Occurrence: 1),
+                new FileColumnDefinition("temp", "temperature", "int", Aliases: ["temp"]),
+            },
+            ["headerCheck"] = "strict",
+            ["dropUnmapped"] = true,
+        });
+
+        var mapped = transform.Apply(record);
+
+        Assert.Equal("41", mapped.Values["first"]);
+        Assert.Equal("42", mapped.Values["second"]);
+        Assert.Equal("43", mapped.Values["temp"]);
+    }
+
+    [Fact]
+    public void StrictHeaderRejectsUndeclaredColumns()
+    {
+        var source = new FileIdentity("source|data.csv|1|hash", "data.csv", 1,
+            DateTimeOffset.UnixEpoch, "hash", "source");
+        var record = new RecordEnvelope(
+            new Dictionary<string, object?> { ["reading"] = "41" },
+            source, DateTimeOffset.UtcNow, ["reading", "unexpected"]);
+        var transform = new MappingTransform(new Dictionary<string, object?>
+        {
+            ["columns"] = new[] { new FileColumnDefinition("value", "reading", "int") },
+            ["headerCheck"] = "strict",
+        });
+
+        Assert.Throws<InvalidOperationException>(() => transform.Apply(record));
+    }
+
+    [Fact]
     public void MetadataRuleReadsRelativePathRatherThanParsingTheKey()
     {
         // The key deliberately carries a misleading date; the identity's

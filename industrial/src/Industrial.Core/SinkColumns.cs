@@ -64,6 +64,112 @@ internal static class SinkColumns
         _ => JsonSerializer.Serialize(value),
     };
 
+    public static string TypeName(string? type) => (type ?? "text").Trim().ToLowerInvariant();
+
+    public static string SqliteType(string? type) => TypeName(type) switch
+    {
+        "int" or "integer" or "bigint" or "bool" or "boolean" => "INTEGER",
+        "float" or "double" or "decimal" => "REAL",
+        _ => "TEXT",
+    };
+
+    public static string SqlServerType(string? type) => TypeName(type) switch
+    {
+        "int" or "integer" => "INT",
+        "bigint" => "BIGINT",
+        "float" or "double" or "decimal" => "FLOAT",
+        "bool" or "boolean" => "BIT",
+        "timestamp" or "datetime" => "DATETIME2",
+        "date" => "DATE",
+        _ => "NVARCHAR(4000)",
+    };
+
+    public static string PostgreSqlType(string? type) => TypeName(type) switch
+    {
+        "int" or "integer" => "integer",
+        "bigint" => "bigint",
+        "float" or "double" or "decimal" => "double precision",
+        "bool" or "boolean" => "boolean",
+        "timestamp" or "datetime" => "timestamptz",
+        "date" => "date",
+        _ => "text",
+    };
+
+    public static string MySqlType(string? type) => TypeName(type) switch
+    {
+        "int" or "integer" => "INT",
+        "bigint" => "BIGINT",
+        "float" or "double" or "decimal" => "DOUBLE",
+        "bool" or "boolean" => "TINYINT(1)",
+        "timestamp" or "datetime" => "DATETIME",
+        "date" => "DATE",
+        _ => "LONGTEXT",
+    };
+
+    public static object? PostgreSqlValue(string? type, string? value)
+    {
+        if (value is null) return null;
+        try
+        {
+            return TypeName(type) switch
+            {
+                "int" or "integer" => int.Parse(value, CultureInfo.InvariantCulture),
+                "bigint" => long.Parse(value, CultureInfo.InvariantCulture),
+                "float" or "double" or "decimal" =>
+                    double.Parse(value, CultureInfo.InvariantCulture),
+                "bool" or "boolean" =>
+                    value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase) ||
+                    value.Trim() == "1",
+                "timestamp" or "datetime" => DateTimeOffset.Parse(
+                    value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+                "date" => DateOnly.Parse(value, CultureInfo.InvariantCulture),
+                _ => value,
+            };
+        }
+        catch (FormatException)
+        {
+            // A malformed value must reach the database so the delivery fails
+            // with its own evidence instead of being silently rewritten.
+            return value;
+        }
+    }
+
+    public static object? MySqlValue(string? type, string? value)
+    {
+        if (value is null) return null;
+        try
+        {
+            return TypeName(type) switch
+            {
+                "int" or "integer" => int.Parse(value, CultureInfo.InvariantCulture),
+                "bigint" => long.Parse(value, CultureInfo.InvariantCulture),
+                "float" or "double" or "decimal" =>
+                    double.Parse(value, CultureInfo.InvariantCulture),
+                "bool" or "boolean" =>
+                    value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase) ||
+                    value.Trim() == "1",
+                "timestamp" or "datetime" => DateTime.Parse(
+                    value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+                "date" => DateOnly.Parse(value, CultureInfo.InvariantCulture),
+                _ => value,
+            };
+        }
+        catch (FormatException)
+        {
+            return value;
+        }
+    }
+
+    /// <summary>SQL Server receives most values through NVARCHAR and lets the
+    /// typed column convert them; booleans need an explicit 1/0.</summary>
+    public static object? SqlServerValue(string? type, string? value)
+    {
+        if (value is null) return null;
+        return TypeName(type) is "bool" or "boolean"
+            ? (value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase) || value.Trim() == "1" ? 1 : 0)
+            : value;
+    }
+
     public static string Sqlite(string name) => $"\"{name.Replace("\"", "\"\"")}\"";
     public static string SqlServer(string name) => $"[{name.Replace("]", "]]")}]";
     public static string PostgreSql(string name) => $"\"{name.Replace("\"", "\"\"")}\"";

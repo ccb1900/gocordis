@@ -12,6 +12,9 @@ public sealed class MappingTransform
     private static readonly TimeSpan MetadataRegexTimeout = TimeSpan.FromMilliseconds(100);
     private readonly IReadOnlyDictionary<string, string> _mapping;
     private readonly bool _dropUnmapped;
+    private readonly IReadOnlyList<FileColumnDefinition> _columns;
+    private readonly string _headerCheck;
+    private readonly bool _autoColumns;
     private readonly IReadOnlyList<MetadataRule> _metadataRules;
 
     public MappingTransform(IReadOnlyDictionary<string, object?> config)
@@ -19,19 +22,69 @@ public sealed class MappingTransform
         var reader = new NodeConfigReader(config);
         _mapping = reader.GetStringMap("mapping");
         _dropUnmapped = reader.GetBool("dropUnmapped", true);
+        _columns = config.TryGetValue("columns", out var columns) && columns is not null
+            ? JsonSerializer.Deserialize<List<FileColumnDefinition>>(
+                JsonSerializer.Serialize(columns),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? []
+            : [];
+        _headerCheck = reader.GetString("headerCheck", "warn");
+        _autoColumns = reader.GetBool("autoColumns", false);
         _metadataRules = config.TryGetValue("metadataRules", out var rules) && rules is not null
             ? JsonSerializer.Deserialize<List<MetadataRule>>(JsonSerializer.Serialize(rules),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? []
             : [];
     }
 
+    private static object? ValueFor(IReadOnlyDictionary<string, object?> values,
+        FileColumnDefinition column)
+    {
+        var names = new List<string> { column.Source };
+        names.AddRange(column.Aliases ?? []);
+        foreach (var name in names)
+        {
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            var key = column.Occurrence <= 0 ? name : $"{name}__{column.Occurrence + 1}";
+            if (values.TryGetValue(key, out var value)) return value;
+        }
+        return null;
+    }
+
+    private void CheckHeader(IReadOnlyList<string> header)
+    {
+        var declared = new HashSet<string>(_columns.SelectMany(column =>
+            new[] { column.Source }.Concat(column.Aliases ?? [])),
+            StringComparer.OrdinalIgnoreCase)
+        {
+            "record_id", "record_time", "row_number", "collection_date",
+            "source_id", "file_id", "source_identity", "payload", "payloadjson",
+        };
+        foreach (var rule in _metadataRules) declared.Add(rule.Key);
+        var unknown = header.Where(name => !declared.Contains(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (unknown.Length > 0)
+            throw new InvalidOperationException(
+                $"header check: undeclared column(s) {string.Join(", ", unknown)}; " +
+                "declare them or set headerCheck=warn/autoColumns=true");
+    }
+
     public RecordEnvelope Apply(RecordEnvelope record)
     {
         var mapped = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (target, source) in _mapping)
+        if (_columns.Count > 0)
         {
-            record.Values.TryGetValue(source, out var value);
-            mapped[target] = value;
+            if (!_autoColumns && string.Equals(_headerCheck, "strict", StringComparison.OrdinalIgnoreCase) &&
+                record.Header is { Count: > 0 } header)
+                CheckHeader(header);
+            foreach (var column in _columns)
+                mapped[column.Target] = ValueFor(record.Values, column);
+        }
+        else
+        {
+            foreach (var (target, source) in _mapping)
+            {
+                record.Values.TryGetValue(source, out var value);
+                mapped[target] = value;
+            }
         }
 
         foreach (var rule in _metadataRules)

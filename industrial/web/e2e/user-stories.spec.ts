@@ -188,6 +188,12 @@ test("the execution center shows real runs and per-target retry actions", async 
   const retryButtons = ownRows.getByRole("button", { name: "重试此目标" });
   for (let index = 0; index < await retryButtons.count(); index++)
     await expect(retryButtons.nth(index)).toBeDisabled();
+  const delivery = center.data.deliveries[0];
+  expect(delivery).toBeTruthy();
+  await page.goto(`/industrial/files?runId=${encodeURIComponent(delivery.runId)}`
+    + `&fileId=${encodeURIComponent(delivery.collectionFileId)}`);
+  await expect(page.getByRole("heading", { name: "文件处理详情" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: delivery.runId, exact: true }).first()).toBeVisible();
 });
 
 test("a user edits a resource without losing its connection configuration", async ({ page }) => {
@@ -358,8 +364,11 @@ test("a quick wizard creates and publishes a standard workflow", async ({ page }
   await page.getByRole("button", { name: "创建并发布" }).click();
   const saved = JSON.parse((await savedRequest).postData() ?? "{}");
   expect(saved.name).toBe("Wizard flow");
-  expect(saved.nodes).toHaveLength(3);
-  expect(saved.edges).toHaveLength(2);
+  expect(saved.nodes).toHaveLength(5);
+  expect(saved.edges).toHaveLength(4);
+  expect(saved.nodes.map((node: any) => node.type)).toEqual(expect.arrayContaining([
+    "industrial.transform.mapping", "industrial.transform.validate",
+  ]));
   expect((await publishedResponse).ok()).toBe(true);
   await expect(page).toHaveURL(/\/industrial\/bindings\?workflowId=quick-.*fileProfileId=quick-profile-/);
   await expect(page.getByText(saved.workflowId, { exact: false }).first()).toBeVisible();
@@ -578,5 +587,5 @@ test("a user generates bulk bindings instead of copying workflows", async ({ pag
   await openBindingImports(page);
   await page.getByLabel("配置包").fill(exported);
   await page.getByRole("button", { name: "导入配置" }).click();
-  await expect(page.getByRole("heading", { name: /采集任务绑定/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 4, name: /采集绑定/ })).toBeVisible();
 });

@@ -7,7 +7,8 @@ namespace Industrial.Core;
 public sealed record SinkWriteOptions(
     string WriteMode, string? BusinessKey, string KeyScope = "source",
     string Table = "", string FileTable = "", string BusinessGroup = "",
-    int FileKeyNode = -1)
+    int FileKeyNode = -1,
+    IReadOnlyDictionary<string, string>? ColumnTypes = null)
 {
     public const string GlobalScope = "global";
     public const string SourceScope = "source";
@@ -21,6 +22,7 @@ public sealed record SinkWriteOptions(
         var fileTable = reader.GetString("fileTable", string.Empty).Trim();
         var businessGroup = reader.GetString("businessGroup", string.Empty).Trim();
         var fileKeyNode = reader.GetInt("fileKeyNode", -1);
+        var columnTypes = reader.GetStringMap("columnTypes");
         if (fileKeyNode is < -1 or > 65535)
             throw new InvalidOperationException("fileKeyNode must be within 0..65535");
         return new SinkWriteOptions(
@@ -30,7 +32,8 @@ public sealed record SinkWriteOptions(
             table,
             fileTable,
             businessGroup,
-            fileKeyNode);
+            fileKeyNode,
+            columnTypes);
     }
 
     public string ResolveId(RecordEnvelope record)

@@ -149,8 +149,9 @@ public sealed class ConfigurationImportTests
             }));
             var execution = Assert.IsType<JsonObject>(api.Query("industrial/execution"));
             Assert.Equal("Completed", execution["status"]!.GetValue<string>());
-            Assert.Equal(new[] { "read", "sink", "src" }, execution["executed"]!.AsArray()
-                .Select(node => node!.GetValue<string>()).OrderBy(id => id));
+            Assert.Equal(new[] { "profile-mapping", "profile-validation", "read", "sink", "src" },
+                execution["executed"]!.AsArray()
+                    .Select(node => node!.GetValue<string>()).OrderBy(id => id));
 
             var status = Assert.IsType<JsonObject>(api.Query("industrial/binding-status"));
             Assert.Contains(status["runs"]!.AsArray(), run =>

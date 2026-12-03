@@ -5,6 +5,7 @@ import { Alert, Button, Input, Modal, Select, Space, Switch, Table, Typography, 
 import { useCallback, useEffect, useState } from "react";
 import { unwrapData } from "./dto";
 import { KeyValueEditor } from "./KeyValueEditor";
+import { ColumnRowsEditor, type ColumnRow } from "./ColumnRowsEditor";
 import { RuleRowsEditor, type RuleRow } from "./RuleRowsEditor";
 import { Field } from "./FormField";
 
@@ -21,6 +22,13 @@ interface ProfileRow {
   directoryPattern: string; datePattern: string; flat: boolean;
   targetTable: string;
   businessGroup: string;
+  fileTable: string;
+  columns?: Array<{
+    target: string; source: string; type: string; required: boolean;
+    optional: boolean; aliases?: string[]; occurrence?: number;
+  }>;
+  headerCheck?: string;
+  autoColumns?: boolean;
   metadataRules: Array<{ from: string; pattern: string; key: string; required: boolean }>;
   readerOptions?: {
     extensions?: string[]; skipLines?: number; commentPrefix?: string;
@@ -53,9 +61,9 @@ function SwitchField({ label, hint, checked, onChange }: {
 }
 
 const templateHeader = "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required,"
-  + "directoryPattern,datePattern,flat,metadataRules,table,businessGroup";
+  + "directoryPattern,datePattern,flat,metadataRules,table,businessGroup,fileTable";
 const templateRow = "daily-csv,示例：每日 CSV,*.csv,csv,,true,utf-8,reading=record_value,reading,"
-  + ",,false,filename|(?<value>\\d{8})|date|false,records,laser";
+  + ",,false,filename|(?<value>\\d{8})|date|false,records,laser,laser_files";
 
 const fileBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
@@ -70,7 +78,7 @@ const empty = (): ProfileRow => ({
   name: "", version: 0, fileNamePattern: "*.csv", format: "csv", delimiter: ",",
   hasHeader: true, encoding: "utf-8", enabled: true, mapping: {}, requiredFields: [],
   directoryPattern: "", datePattern: "", flat: false, targetTable: "records",
-  businessGroup: "",
+  businessGroup: "", fileTable: "", columns: [], headerCheck: "warn", autoColumns: false,
   metadataRules: [],
 });
 
@@ -78,6 +86,9 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
   const [items, setItems] = useState<ProfileRow[]>([]);
   const [draft, setDraft] = useState<ProfileRow | null>(null);
   const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [columnRows, setColumnRows] = useState<ColumnRow[]>([]);
+  const [headerCheck, setHeaderCheck] = useState("warn");
+  const [autoColumns, setAutoColumns] = useState(false);
   const [required, setRequired] = useState("");
   const [metadataRules, setMetadataRules] = useState<RuleRow[]>([]);
   const [extensions, setExtensions] = useState("");
@@ -129,11 +140,19 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
 
   const open = useCallback((row?: ProfileRow) => {
     const value = row
-      ? { ...row, targetTable: row.targetTable || "records", businessGroup: row.businessGroup || "" }
+      ? { ...row, targetTable: row.targetTable || "records", businessGroup: row.businessGroup || "",
+          fileTable: row.fileTable || "" }
       : empty();
     setDraft(value);
     setTrialReport(null);
     setMapping({ ...(value.mapping ?? {}) });
+    setColumnRows((value.columns ?? []).map((column) => ({
+      target: column.target, source: column.source, type: column.type || "text",
+      required: Boolean(column.required), optional: Boolean(column.optional),
+      aliases: (column.aliases ?? []).join(","), occurrence: column.occurrence ?? 0,
+    })));
+    setHeaderCheck(value.headerCheck || "warn");
+    setAutoColumns(Boolean(value.autoColumns));
     setRequired((value.requiredFields ?? []).join(","));
     setMetadataRules((value.metadataRules ?? []).map((rule) => ({ ...rule })));
     const reader = value.readerOptions;
@@ -158,6 +177,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
       requiredFields: ["reading"],
       targetTable: "records",
       businessGroup: "laser",
+      fileTable: "laser_files",
       metadataRules: [
         { from: "filename", pattern: "(?<value>\\d{8})", key: "date", required: false },
       ],
@@ -203,6 +223,16 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
         id: draft.id, name: draft.name.trim(), fileNamePattern: draft.fileNamePattern,
         table: draft.targetTable || "records",
         businessGroup: draft.businessGroup,
+        fileTable: draft.fileTable,
+        columns: columnRows.filter((column) => column.target.trim() && column.source.trim())
+          .map((column) => ({
+            target: column.target.trim(), source: column.source.trim(), type: column.type,
+            required: column.required, optional: column.optional,
+            aliases: column.aliases.split(/[,;]/).map((value) => value.trim()).filter(Boolean),
+            occurrence: column.occurrence,
+          })),
+        headerCheck,
+        autoColumns,
         format: draft.format, delimiter: draft.delimiter, hasHeader: draft.hasHeader,
         encoding: draft.encoding, enabled: draft.enabled, mapping: map,
         required: required.split(/[,;]/).map((part) => part.trim()).filter(Boolean),
@@ -218,8 +248,8 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
       });
       setDraft(null); await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
-  }, [columnMap, commentPrefix, contentRules, ctx, draft, extensions, load, mapping,
-    metadataRules, required, skipLines]);
+  }, [autoColumns, columnMap, columnRows, commentPrefix, contentRules, ctx, draft,
+    extensions, headerCheck, load, mapping, metadataRules, required, skipLines]);
 
   const trialParse = useCallback(async () => {
     if (!draft) return;
@@ -287,6 +317,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
           { title: "格式", dataIndex: "format" },
           { title: "目标表", dataIndex: "targetTable" },
           { title: "业务分组", dataIndex: "businessGroup" },
+          { title: "文件登记表", dataIndex: "fileTable", render: (value: string) => value || "目标资源默认" },
           { title: "版本", dataIndex: "version" },
           { title: "操作", key: "actions", render: (_: unknown, row: ProfileRow) =>
             <Button size="small" onClick={() => open(row)}>编辑</Button> },
@@ -332,6 +363,10 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
                 <Input aria-label="业务分组" placeholder="laser" value={draft.businessGroup}
                   onChange={(e: any) => setDraft({ ...draft, businessGroup: e.target.value })} />
               </Field>
+              <Field label="文件登记表" hint="不同业务请使用不同表；留空则用目标资源默认">
+                <Input aria-label="文件登记表" placeholder="laser_files" value={draft.fileTable}
+                  onChange={(e: any) => setDraft({ ...draft, fileTable: e.target.value })} />
+              </Field>
             </div>
             <div style={{ display: "flex", gap: 28, flexWrap: "wrap", marginTop: 12 }}>
               <SwitchField label="首行为表头" hint="关闭后按 Column1、Column2 读取"
@@ -365,7 +400,21 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
           </div>
 
           <div>
-            <Typography.Title level={5} style={{ margin: "0 0 8px" }}>解析与字段映射</Typography.Title>
+            <Typography.Title level={5} style={{ margin: "0 0 8px" }}>结构化列定义（优先）</Typography.Title>
+            <Typography.Text type="secondary" style={{ display: "block", marginBottom: 6 }}>
+              目标列、来源字段、类型、必填/缺列豁免；重名列用 occurrence 选择第几次出现，别名用于表头代际变化。
+            </Typography.Text>
+            <ColumnRowsEditor value={columnRows} onChange={setColumnRows} />
+            <Space wrap style={{ margin: "8px 0 14px" }}>
+              <Field label="表头校验" hint="strict 阻断未声明列，warn 只记录">
+                <Select aria-label="表头校验" value={headerCheck}
+                  options={[{ value: "warn", label: "warn" }, { value: "strict", label: "strict" }]}
+                  onChange={(value: string) => setHeaderCheck(value)} />
+              </Field>
+              <SwitchField label="自动补列" hint="未声明字段按表头保留为文本列"
+                checked={autoColumns} onChange={setAutoColumns} />
+            </Space>
+            <Typography.Title level={5} style={{ margin: "0 0 8px" }}>解析与字段映射（兼容）</Typography.Title>
             <Space direction="vertical" size={12} style={{ width: "100%" }}>
               <Field label="字段映射" hint="左边填目标字段，右边填文件中的来源字段">
                 <KeyValueEditor value={mapping} onChange={setMapping} testId="profile-mapping"

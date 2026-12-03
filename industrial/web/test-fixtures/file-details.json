@@ -11,6 +11,22 @@
       "sourceDate": "2026-11-28T00:00:00.0000000+00:00",
       "collectedAt": "2026-11-29T00:00:00.0000000+00:00",
       "status": "Succeeded",
+      "checks": [
+        {
+          "id": "check-file-1-target-1",
+          "targetId": "target-1",
+          "status": "OK",
+          "fileRows": 1,
+          "parsedRows": 1,
+          "databaseRows": 1,
+          "fileColumns": 2,
+          "storedColumns": 2,
+          "raggedRows": 0,
+          "unmapped": [],
+          "note": "",
+          "checkedAt": "2026-11-29T00:01:00.0000000+00:00"
+        }
+      ],
       "deliveries": [
         {
           "id": "delivery-1",

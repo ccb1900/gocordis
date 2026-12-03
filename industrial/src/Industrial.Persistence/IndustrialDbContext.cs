@@ -17,6 +17,7 @@ public sealed class IndustrialDbContext : DbContext
     public DbSet<CollectionFileEntity> CollectionFiles => Set<CollectionFileEntity>();
     public DbSet<FileDeliveryEntity> FileDeliveries => Set<FileDeliveryEntity>();
     public DbSet<CollectionRunDeliveryEntity> CollectionRunDeliveries => Set<CollectionRunDeliveryEntity>();
+    public DbSet<FileCheckEntity> FileChecks => Set<FileCheckEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -79,6 +80,14 @@ public sealed class IndustrialDbContext : DbContext
         {
             entity.HasKey(x => new { x.RunId, x.DeliveryId });
             entity.HasIndex(x => x.DeliveryId);
+        });
+
+        model.Entity<FileCheckEntity>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.CollectionFileId, x.TargetId }).IsUnique();
+            entity.HasIndex(x => x.RunId);
+            entity.HasIndex(x => new { x.SourceDate, x.Status });
         });
     }
 }
@@ -163,6 +172,7 @@ public sealed class CollectionFileEntity
     public DateTimeOffset CollectedAt { get; set; }
     public string Status { get; set; } = string.Empty;
     public string? SnapshotPath { get; set; }
+    public long ParsedRows { get; set; }
     public long Version { get; set; }
 }
 
@@ -199,6 +209,30 @@ public sealed class CollectionRunDeliveryEntity
     public string? ClaimToken { get; set; }
     public string? LastError { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>Latest file-versus-sink verdict per (file, target). Check history
+/// is observation data, not a work item; it never drives retry or status.</summary>
+public sealed class FileCheckEntity
+{
+    public string Id { get; set; } = string.Empty;
+    public string RunId { get; set; } = string.Empty;
+    public string CollectionFileId { get; set; } = string.Empty;
+    public string TargetId { get; set; } = string.Empty;
+    public string ResourceId { get; set; } = string.Empty;
+    public string SourceDate { get; set; } = string.Empty;
+    public string IdentityKey { get; set; } = string.Empty;
+    public string RelativePath { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public long FileRows { get; set; }
+    public long ParsedRows { get; set; }
+    public long DatabaseRows { get; set; }
+    public int FileColumns { get; set; }
+    public int StoredColumns { get; set; }
+    public long RaggedRows { get; set; }
+    public string UnmappedJson { get; set; } = "[]";
+    public string Note { get; set; } = string.Empty;
+    public DateTimeOffset CheckedAt { get; set; }
 }
 
 /// <summary>Delivery target database. Kept separate from the collection ledger
@@ -375,6 +409,10 @@ public static class IndustrialStore
                 ReaderJson TEXT NOT NULL DEFAULT '{{}}',
                 TargetTable TEXT NOT NULL DEFAULT 'records',
                 BusinessGroup TEXT NOT NULL DEFAULT '',
+                FileTable TEXT NOT NULL DEFAULT '',
+                ColumnsJson TEXT NOT NULL DEFAULT '[]',
+                HeaderCheck TEXT NOT NULL DEFAULT 'warn',
+                AutoColumns INTEGER NOT NULL DEFAULT 0,
                 CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL);
             """);
         Execute(context, """
@@ -414,6 +452,33 @@ public static class IndustrialStore
                 UpdatedAt TEXT NOT NULL);
             """);
         Execute(context, "ALTER TABLE CollectionFiles ADD COLUMN SnapshotPath TEXT NULL;");
+        Execute(context, "ALTER TABLE CollectionFiles ADD COLUMN ParsedRows INTEGER NOT NULL DEFAULT 0;");
+        Execute(context, """
+            CREATE TABLE IF NOT EXISTS FileChecks (
+                Id TEXT NOT NULL PRIMARY KEY,
+                RunId TEXT NOT NULL,
+                CollectionFileId TEXT NOT NULL,
+                TargetId TEXT NOT NULL,
+                ResourceId TEXT NOT NULL,
+                SourceDate TEXT NOT NULL,
+                IdentityKey TEXT NOT NULL,
+                RelativePath TEXT NOT NULL,
+                Status TEXT NOT NULL,
+                FileRows INTEGER NOT NULL,
+                ParsedRows INTEGER NOT NULL,
+                DatabaseRows INTEGER NOT NULL,
+                FileColumns INTEGER NOT NULL,
+                StoredColumns INTEGER NOT NULL,
+                RaggedRows INTEGER NOT NULL,
+                UnmappedJson TEXT NOT NULL DEFAULT '[]',
+                Note TEXT NOT NULL DEFAULT '',
+                CheckedAt TEXT NOT NULL);
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_FileChecks_File_Target
+                ON FileChecks(CollectionFileId, TargetId);
+            CREATE INDEX IF NOT EXISTS IX_FileChecks_Run ON FileChecks(RunId);
+            CREATE INDEX IF NOT EXISTS IX_FileChecks_Date_Status
+                ON FileChecks(SourceDate, Status);
+            """);
         Execute(context, "ALTER TABLE CollectionRuns ADD COLUMN InstanceId TEXT NULL;");
         Execute(context, "ALTER TABLE CollectionRuns ADD COLUMN DefinitionJson TEXT NULL;");
         Execute(context, "ALTER TABLE FileDeliveries ADD COLUMN LastAttemptRunId TEXT NULL;");
@@ -438,6 +503,10 @@ public static class IndustrialStore
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN ReaderJson TEXT NOT NULL DEFAULT '{{}}';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN TargetTable TEXT NOT NULL DEFAULT 'records';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN BusinessGroup TEXT NOT NULL DEFAULT '';");
+        Execute(context, "ALTER TABLE FileProfiles ADD COLUMN FileTable TEXT NOT NULL DEFAULT '';");
+        Execute(context, "ALTER TABLE FileProfiles ADD COLUMN ColumnsJson TEXT NOT NULL DEFAULT '[]';");
+        Execute(context, "ALTER TABLE FileProfiles ADD COLUMN HeaderCheck TEXT NOT NULL DEFAULT 'warn';");
+        Execute(context, "ALTER TABLE FileProfiles ADD COLUMN AutoColumns INTEGER NOT NULL DEFAULT 0;");
         Execute(context, "CREATE INDEX IF NOT EXISTS IX_CollectionRuns_InstanceId ON CollectionRuns(InstanceId);");
         Execute(context, """
             CREATE TABLE IF NOT EXISTS CollectionRunDeliveries (

@@ -7,6 +7,7 @@ using Gocordis.Plugins;
 using Gocordis.Platform;
 using Industrial.Contracts;
 using Industrial.Core;
+using Industrial.Elsa;
 using Industrial.Host;
 using Industrial.Plugins;
 using Microsoft.Data.Sqlite;
@@ -18,6 +19,168 @@ namespace Industrial.Tests;
 /// non-matching file, then inspects the persisted sink row.</summary>
 public sealed class FileProfileRuntimeTests
 {
+    [Fact]
+    public void ProfileMappingIsInsertedIntoCanonicalReaderSinkGraph()
+    {
+        var definition = new WorkflowDefinition(
+            "canonical", "Canonical", 1,
+            [
+                new WorkflowNode("src", "industrial.filesystem.local", new Dictionary<string, object?>(), 0, 0),
+                new WorkflowNode("read", "industrial.reader.csv", new Dictionary<string, object?>(), 100, 0),
+                new WorkflowNode("store", "industrial.sink.sqlite",
+                    new Dictionary<string, object?>(), 200, 0),
+            ],
+            [
+                new WorkflowEdge("src", "files", "read", "input"),
+                new WorkflowEdge("read", "records", "store", "records"),
+            ],
+            new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+            [], new Dictionary<string, object?>());
+        var profile = new FileProfileDefinition(
+            "profile", "Profile", 1, "*.csv", "csv", ",", true, "utf-8",
+            new Dictionary<string, object?> { ["value"] = "reading" },
+            ["value"], true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            TargetTable: "target", BusinessGroup: "biz", FileTable: "biz_files");
+
+        var bound = WorkflowBinding.ApplyFileProfile(definition, profile);
+
+        Assert.Contains(bound.Nodes, node => node.Type.Contains("mapping"));
+        Assert.Contains(bound.Nodes, node => node.Type.Contains("validate"));
+        Assert.Contains(bound.Nodes, node =>
+            node.Type.Contains("sink") && node.Config["fileTable"] as string == "biz_files");
+        Assert.Contains(bound.Edges, edge => edge.Source == "read" && edge.Target.Contains("mapping"));
+        Assert.Contains(bound.Edges, edge => edge.Target == "store" && edge.Source == "profile-validation");
+    }
+
+    [Fact]
+    public async Task DifferentBusinessesGetSeparateFileRegistriesOnOneTarget()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"industrial-business-files-{Guid.NewGuid():N}");
+        var sourceRoot = Path.Combine(root, "source");
+        Directory.CreateDirectory(sourceRoot);
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+        var stamp = day.ToString("yyyyMMdd");
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot, $"a_{stamp}.csv"),
+            "record_id;reading\n1;42\n");
+        await File.WriteAllTextAsync(Path.Combine(sourceRoot, $"b_{stamp}.csv"),
+            "record_id,reading\n1,43\n");
+        var targetDb = Path.Combine(root, "target.db");
+        try
+        {
+            await using var runtime = CreateRuntime(root, sourceRoot, out var api);
+            Assert.True(await api.ExecuteAsync("industrial/save-resource", new JsonObject
+            {
+                ["id"] = "business-target", ["name"] = "Business target", ["type"] = "sqlite",
+                ["provider"] = "local",
+                ["config"] = new JsonObject { ["database"] = targetDb }, ["enabled"] = true,
+            }));
+            foreach (var profile in new[]
+            {
+                new { Id = "fp-business-a", Pattern = "a_*.csv", Delimiter = ";", Table = "a_records",
+                    Group = "a", Files = "a_files", DatePattern = "a_yyyyMMdd.csv" },
+                new { Id = "fp-business-b", Pattern = "b_*.csv", Delimiter = ",", Table = "b_records",
+                    Group = "b", Files = "b_files", DatePattern = "b_yyyyMMdd.csv" },
+            })
+            {
+                Assert.True(await api.ExecuteAsync("industrial/save-file-profile", new JsonObject
+                {
+                    ["id"] = profile.Id, ["name"] = profile.Id, ["fileNamePattern"] = profile.Pattern,
+                    ["format"] = "csv", ["delimiter"] = profile.Delimiter, ["hasHeader"] = true,
+                    ["encoding"] = "utf-8", ["mapping"] = new JsonObject { ["value"] = "reading" },
+                    ["required"] = new JsonArray("value"), ["enabled"] = true,
+                    ["columns"] = new JsonArray(new JsonObject
+                    {
+                        ["target"] = "value", ["source"] = "reading",
+                        ["type"] = "int", ["required"] = true,
+                    }),
+                    ["headerCheck"] = "strict",
+                    ["datePattern"] = profile.DatePattern, ["table"] = profile.Table,
+                    ["businessGroup"] = profile.Group, ["fileTable"] = profile.Files,
+                }));
+            }
+            var definition = new WorkflowDefinition(
+                "business-template", "Business template", 1,
+                [
+                    new WorkflowNode("src", "industrial.filesystem.local",
+                        new Dictionary<string, object?> { ["resourceId"] = "{{SourceResource}}" }, 0, 0),
+                    new WorkflowNode("read", "industrial.reader.csv", new Dictionary<string, object?>(), 100, 0),
+                    new WorkflowNode("map", "industrial.transform.mapping",
+                        new Dictionary<string, object?> { ["mapping"] = new Dictionary<string, object?>() }, 200, 0),
+                    new WorkflowNode("check", "industrial.transform.validate",
+                        new Dictionary<string, object?> { ["required"] = Array.Empty<string>() }, 300, 0),
+                    new WorkflowNode("store", "industrial.sink.sqlite",
+                        new Dictionary<string, object?> { ["targetResourceId"] = "{{TargetResource}}" }, 400, 0),
+                ],
+                [
+                    new WorkflowEdge("src", "files", "read", "input"),
+                    new WorkflowEdge("read", "records", "map", "input"),
+                    new WorkflowEdge("map", "output", "check", "input"),
+                    new WorkflowEdge("check", "output", "store", "records"),
+                ],
+                new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+                ["{{SourceResource}}"], new Dictionary<string, object?>());
+            Assert.True(await api.ExecuteAsync("industrial/save-workflow",
+                JsonSerializer.SerializeToNode(definition)));
+            Assert.True(await api.ExecuteAsync("industrial/publish-workflow",
+                new JsonObject { ["workflowId"] = "business-template" }));
+            Assert.True(await api.ExecuteAsync("industrial/import-bindings", new JsonObject
+            {
+                ["csv"] = "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
+                          "sourceResourceId,targetResourceIds,triggerKind,cron\n" +
+                          "biz-a,Business A,biz-machine,business-template,1,fp-business-a," +
+                          "source-1,business-target,manual,\n" +
+                          "biz-b,Business B,biz-machine,business-template,1,fp-business-b," +
+                          "source-1,business-target,manual,\n",
+            }));
+            foreach (var binding in new[] { "biz-a", "biz-b" })
+                Assert.True(await api.ExecuteAsync("industrial/run-binding", new JsonObject
+                {
+                    ["bindingId"] = binding, ["lookbackDays"] = 1,
+                }));
+            var deliveries = Assert.IsType<JsonArray>(api.Query("industrial/deliveries"));
+            Assert.Equal(2, deliveries.Count(row => row!["status"]!.GetValue<string>() == "Succeeded"));
+
+            await using var connection = new SqliteConnection($"Data Source={targetDb}");
+            await connection.OpenAsync();
+            foreach (var expected in new[]
+            {
+                (Files: "a_files", Table: "a_records", Group: "a", Name: $"a_{stamp}.csv",
+                    Header: "record_id,reading", Value: "42"),
+                (Files: "b_files", Table: "b_records", Group: "b", Name: $"b_{stamp}.csv",
+                    Header: "record_id,reading", Value: "43"),
+            })
+            {
+                await using var registry = connection.CreateCommand();
+                registry.CommandText = $"SELECT records, header, name, business_group FROM \"{expected.Files}\";";
+                await using var reader = await registry.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                Assert.Equal(1L, reader.GetInt64(0));
+                Assert.Equal(expected.Header, reader.GetString(1));
+                Assert.Equal(expected.Name, reader.GetString(2));
+                Assert.Equal(expected.Group, reader.GetString(3));
+                Assert.False(await reader.ReadAsync());
+                await reader.DisposeAsync();
+
+                await using var data = connection.CreateCommand();
+                data.CommandText = $"PRAGMA table_info(\"{expected.Table}\");";
+                var typed = false;
+                await using (var columnInfo = await data.ExecuteReaderAsync())
+                    while (await columnInfo.ReadAsync())
+                        if (columnInfo.GetString(1) == "value" &&
+                            string.Equals(columnInfo.GetString(2), "INTEGER", StringComparison.OrdinalIgnoreCase))
+                            typed = true;
+                Assert.True(typed, $"typed value column missing in {expected.Table}");
+                await using var value = connection.CreateCommand();
+                value.CommandText = $"SELECT \"value\" FROM \"{expected.Table}\" LIMIT 1;";
+                Assert.Equal(expected.Value, Convert.ToString(await value.ExecuteScalarAsync()));
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
     [Fact]
     public async Task FileProfileDrivesPatternParsingMappingAndValidation()
     {
@@ -87,6 +250,10 @@ public sealed class FileProfileRuntimeTests
             Assert.Contains(collections, row => row!["path"]!.GetValue<string>() == sourceFile);
             Assert.DoesNotContain(collections, row => row!["path"]!.GetValue<string>() == "ignored.txt");
             var deliveries = Assert.IsType<JsonArray>(api.Query("industrial/deliveries"));
+            Assert.True(deliveries.Count > 0,
+                $"no deliveries; collections={collections.ToJsonString()}; " +
+                $"binding={api.Query("industrial/binding-status")?.ToJsonString()}; " +
+                $"execution={api.Query("industrial/execution")?.ToJsonString()}");
             Assert.All(deliveries, row => Assert.True(
                 row!["status"]!.GetValue<string>() == "Succeeded", row.ToJsonString()));
 
@@ -193,10 +360,17 @@ public sealed class FileProfileRuntimeTests
 
             var collections = Assert.IsType<JsonArray>(api.Query("industrial/collections"));
             Assert.Contains(collections, row => row!["path"]!.GetValue<string>() == sourceName);
+            var deliveries = Assert.IsType<JsonArray>(api.Query("industrial/deliveries"));
+            Assert.True(deliveries.Count > 0,
+                $"no deliveries; collections={collections.ToJsonString()}; " +
+                $"binding={api.Query("industrial/binding-status")?.ToJsonString()}; " +
+                $"execution={api.Query("industrial/execution")?.ToJsonString()}");
+            Assert.All(deliveries, row => Assert.True(
+                row!["status"]!.GetValue<string>() == "Succeeded", row.ToJsonString()));
             await using var connection = new SqliteConnection($"Data Source={targetDb}");
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT \"reading\" FROM \"records\" LIMIT 1;";
+            command.CommandText = "SELECT \"value\" FROM \"records\" LIMIT 1;";
             Assert.Equal("42", Convert.ToString(await command.ExecuteScalarAsync()));
         }
         finally
@@ -341,6 +515,21 @@ public sealed class FileProfileRuntimeTests
             Assert.Equal(4, deliveries.Count(row =>
                 row!["status"]!.GetValue<string>() == "Succeeded"));
 
+            // Post-collection verification is automatic and compares the file
+            // matrix, the parsed ledger count and the sink rows. A real run
+            // must produce an OK verdict, not a skipped placeholder.
+            var checks = Assert.IsType<JsonArray>(api.Query("industrial/file-checks"));
+            Assert.Equal(collections.Count, checks.Count);
+            Assert.All(checks, row =>
+            {
+                Assert.Equal("OK", row!["status"]!.GetValue<string>());
+                Assert.Equal(1, row["fileRows"]!.GetValue<long>());
+                Assert.Equal(1, row["parsedRows"]!.GetValue<long>());
+                Assert.Equal(1, row["databaseRows"]!.GetValue<long>());
+                Assert.Equal(2, row["fileColumns"]!.GetValue<int>());
+                Assert.Equal(2, row["storedColumns"]!.GetValue<int>());
+            });
+
             await using var connection = new SqliteConnection($"Data Source={targetDb}");
             await connection.OpenAsync();
             await using var aaa = connection.CreateCommand();
@@ -408,6 +597,33 @@ public sealed class FileProfileRuntimeTests
                 Assert.True(row.Key > 0);
                 Assert.InRange(row.Key >> 22, nowMs - 60_000, nowMs + 60_000);
             });
+
+            // A repaired/disagreeing target must surface as evidence on the
+            // same run without changing its recorded outcome. Delete one stored
+            // row and re-run the operator verification path.
+            var details = Assert.IsType<JsonArray>(api.Query("industrial/file-details"));
+            var targetFile = Assert.Single(details, row =>
+                row!["path"]!.GetValue<string>().EndsWith($"aaa_{stamp}.log", StringComparison.Ordinal) &&
+                row["sourceResourceId"]!.GetValue<string>() == "source-1");
+            await using (var delete = connection.CreateCommand())
+            {
+                delete.CommandText = "DELETE FROM laser_aaa WHERE file_key = "
+                                     + "(SELECT file_key FROM laser_files WHERE name=@name AND path=@path);";
+                delete.Parameters.AddWithValue("@name", $"aaa_{stamp}.log");
+                delete.Parameters.AddWithValue("@path", targetFile!["path"]!.GetValue<string>());
+                Assert.Equal(1, await delete.ExecuteNonQueryAsync());
+            }
+            Assert.True(await api.ExecuteAsync("industrial/verify-run", new JsonObject
+            {
+                ["runId"] = targetFile!["runId"]!.GetValue<string>(),
+            }));
+            details = Assert.IsType<JsonArray>(api.Query("industrial/file-details"));
+            var mismatched = Assert.Single(details, row =>
+                row!["id"]!.GetValue<string>() == targetFile["id"]!.GetValue<string>());
+            var mismatchCheck = Assert.Single(mismatched!["checks"]!.AsArray());
+            Assert.Equal("Mismatch", mismatchCheck!["status"]!.GetValue<string>());
+            Assert.Equal(1, mismatchCheck["fileRows"]!.GetValue<long>());
+            Assert.Equal(0, mismatchCheck["databaseRows"]!.GetValue<long>());
         }
         finally
         {

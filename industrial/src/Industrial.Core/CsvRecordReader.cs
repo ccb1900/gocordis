@@ -78,9 +78,7 @@ public sealed class CsvRecordReader : IRecordReader
         var delimiter = config.GetString("delimiter", ",");
         if (delimiter.Length != 1) delimiter = ",";
         var hasHeader = config.GetBool("hasHeaderRecord", true);
-        var encoding = Encoding.UTF8;
-        try { encoding = Encoding.GetEncoding(config.GetString("encoding", "utf-8")); }
-        catch (ArgumentException) { /* fall back to UTF-8 */ }
+        var encoding = EncodingCatalog.Resolve(config.GetString("encoding", "utf-8"));
         var recordIdColumn = config.GetString("recordIdColumn", "record_id");
         var recordTimeColumn = config.GetString("recordTimeColumn", "record_time");
         var onBadData = config.GetString("onBadData", "drop");
@@ -144,7 +142,14 @@ public sealed class CsvRecordReader : IRecordReader
             {
                 if (csv.TryGetField<string>(column, out var field))
                 {
-                    values[headers[column]] = field;
+                    var key = headers[column];
+                    if (values.ContainsKey(key))
+                    {
+                        var suffix = 2;
+                        while (values.ContainsKey($"{key}__{suffix}")) suffix++;
+                        key = $"{key}__{suffix}";
+                    }
+                    values[key] = field;
                 }
             }
 

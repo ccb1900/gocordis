@@ -101,6 +101,7 @@ public sealed class IndustrialElsaComponent : Component
     private readonly ConcurrentDictionary<string, string> _lastScheduleError = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _fileWatchStates = new(StringComparer.Ordinal);
     private IMachineRegistry? _machines;
+    private IFileCheckStore? _fileChecks;
     private JsonObject? _lastBackfillPreview;
     private JsonObject? _lastBindingTick;
     private JsonObject? _lastBindingValues;
@@ -194,7 +195,7 @@ public sealed class IndustrialElsaComponent : Component
          IndustrialKeys.StageOutputStore, TimerKeys.Service,
          IndustrialKeys.RecordSink, IndustrialKeys.ArchiveSink,
          IndustrialKeys.NodeExecutionHandlers, IndustrialKeys.CollectionBindings,
-         IndustrialKeys.FileProfiles];
+         IndustrialKeys.FileProfiles, IndustrialKeys.FileChecks];
     public override IReadOnlyList<ICapabilityKey> Provide() => [IndustrialKeys.ElsaActivityCatalog];
 
     public override async ValueTask<Cleanup?> ApplyAsync(Context context)
@@ -218,6 +219,7 @@ public sealed class IndustrialElsaComponent : Component
         _nodeHandlers = context.Require(IndustrialKeys.NodeExecutionHandlers);
         var bindings = context.Require(IndustrialKeys.CollectionBindings);
         var profiles = context.Require(IndustrialKeys.FileProfiles);
+        _fileChecks = context.Require(IndustrialKeys.FileChecks);
         _bindings = bindings;
         var configuredConcurrency = _config.TryGetValue("bindingConcurrency", out var configuredLimit)
                                     && int.TryParse(configuredLimit?.ToString(), out var parsedLimit)
@@ -378,6 +380,33 @@ public sealed class IndustrialElsaComponent : Component
                         _lastError = ex.Message;
                         throw;
                     }
+                }, owner);
+                // Operator-triggered re-check. It uses the same verifier as the
+                // post-collection path and the run's exact definition snapshot,
+                // so a repaired target can be re-verified without inheriting a
+                // newer template.
+                api.RegisterCommand("industrial/verify-run", async payload =>
+                {
+                    var body = payload as JsonObject
+                               ?? throw new InvalidOperationException("JSON payload required");
+                    var runId = body["runId"]?.GetValue<string>();
+                    if (string.IsNullOrWhiteSpace(runId))
+                        throw new InvalidOperationException("runId is required");
+                    var definitionJson = await ledger.GetRunDefinitionAsync(runId, context.CancellationToken)
+                                         ?? throw new InvalidOperationException(
+                                             $"run '{runId}' has no definition snapshot");
+                    var definition = JsonSerializer.Deserialize<WorkflowDefinition>(
+                                         definitionJson, WebJson)
+                                     ?? throw new InvalidOperationException(
+                                         $"run '{runId}' definition snapshot is invalid");
+                    var verifier = new FileConsistencyVerifier(ledger);
+                    var checks = await verifier.VerifyRunAsync(runId, definition, sink,
+                        sinkFactories, resources, vault, context.CancellationToken);
+                    if (_fileChecks is not null && checks.Count > 0)
+                        await _fileChecks.RecordAsync(checks, context.CancellationToken);
+                    if (checks.Count == 0)
+                        throw new InvalidOperationException(
+                            $"run '{runId}' has no completed file to verify");
                 }, owner);
                 api.RegisterCommand("industrial/recover-instances", async _ =>
                     await RecoverAllAsync(workflows, ledger, resources, vault, planner,
@@ -1738,6 +1767,19 @@ public sealed class IndustrialElsaComponent : Component
         var bound = WorkflowBinding.ApplyFileProfile(
             WorkflowBinding.BindParameters(published.Definition, values), profile);
         var dateValues = businessDates.Select(date => (object?)date.ToString("yyyy-MM-dd")).ToArray();
+        object? verifyAfterCollect = null;
+        if (binding.Parameters is not null)
+        {
+            foreach (var pair in binding.Parameters)
+            {
+                if (string.Equals(pair.Key, "verifyAfterCollect", StringComparison.OrdinalIgnoreCase) &&
+                    bool.TryParse(pair.Value?.ToString(), out var enabled))
+                {
+                    verifyAfterCollect = enabled;
+                    break;
+                }
+            }
+        }
         // Source identity comes from the node's provider contract, not from
         // graph topology or an ad-hoc substring check.
         bound = bound with
@@ -1749,6 +1791,7 @@ public sealed class IndustrialElsaComponent : Component
                     {
                         ["businessDates"] = dateValues,
                         ["bindingRun"] = true,
+                        ["verifyAfterCollect"] = verifyAfterCollect,
                         ["fileProfile"] = profile is null ? null : JsonSerializer.Serialize(profile, WebJson),
                     },
                 }
@@ -2124,6 +2167,27 @@ public sealed class IndustrialElsaComponent : Component
             result.Error, executor.RunId, ledgerRun?.Status, ledgerRun?.Error,
             executor.AnyFailure, result.DefinitionJson ?? definitionJson,
             result.DefinitionHash ?? definitionHash);
+        // Post-collection evidence: re-measure completed files against the
+        // sink. It never changes run status, delivery or retry; a verifier
+        // failure must not turn a completed collection into a failed one.
+        if (_fileChecks is not null && executor.RunId is not null)
+        {
+            try
+            {
+                var verifier = new FileConsistencyVerifier(ledger);
+                var checks = await verifier.VerifyRunAsync(executor.RunId, definition,
+                    defaultSink, sinkFactories, resources, vault,
+                    CancellationToken.None);
+                if (checks.Count > 0)
+                    await _fileChecks.RecordAsync(checks, CancellationToken.None);
+            }
+            catch (Exception) when (!callerCt.IsCancellationRequested)
+            {
+                // Evidence is best-effort by design; the collection outcome
+                // remains the authority and the failure is visible on the
+                // next verification run.
+            }
+        }
         RecordLast(outcome);
         return outcome;
     }
@@ -2601,11 +2665,18 @@ public sealed class IndustrialElsaComponent : Component
             {
                 foreach (var file in FilesFrom(node.Id))
                 {
+                    var fileRows = 0L;
                     await foreach (var record in reader.ReadAsync(file, token).WithCancellation(token))
                     {
                         sample.Add(record);
+                        fileRows++;
                         yield return record;
                     }
+                    // The parsed count is the middle number in the consistency
+                    // verdict: file matrix vs ledger vs sink. Persist it before
+                    // any sink can complete the file.
+                    if (_ledgerFiles.TryGetValue(file.Identity.Key, out var ledgerFile))
+                        await _ledger.RecordParsedRowsAsync(ledgerFile.Id, fileRows, token);
                 }
             }
             await _stage.SpoolAsync(_instanceId, node.Id, Fingerprint(node), ReadFiles(ct), ct);
@@ -3059,10 +3130,92 @@ public static class WorkflowBinding
         WorkflowDefinition definition, FileProfileDefinition? profile)
     {
         if (profile is null) return definition;
-        return definition with
+        var staged = EnsureProfileStages(definition, profile);
+        return staged with
         {
-            Nodes = definition.Nodes.Select(node => ApplyToFile(node, profile)).ToArray(),
+            Nodes = staged.Nodes.Select(node => ApplyToFile(node, profile)).ToArray(),
         };
+    }
+
+    /// <summary>A FileProfile is authoritative for profile-bound runs. Older
+    /// templates (notably the quick wizard) may not contain mapping/validate
+    /// nodes; insert them once, before the sink fan-out, instead of silently
+    /// ignoring the profile. Non-canonical graphs get an actionable error so
+    /// the operator adds the nodes explicitly rather than losing columns.</summary>
+    private static WorkflowDefinition EnsureProfileStages(
+        WorkflowDefinition definition, FileProfileDefinition profile)
+    {
+        var needsMapping = profile.Mapping.Count > 0;
+        var needsValidation = profile.RequiredFields.Count > 0;
+        if (!needsMapping && !needsValidation) return definition;
+        var mappings = definition.Nodes.Where(node =>
+            node.Type.Contains("mapping", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var validations = definition.Nodes.Where(node =>
+            node.Type.Contains("validate", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (mappings.Length + validations.Length > 0)
+        {
+            if (mappings.Length == 1 && (validations.Length == 1 || !needsValidation))
+                return definition;
+            throw new InvalidOperationException(
+                "profile mapping/required needs exactly one mapping node and one validation node; " +
+                "add the missing transform in the designer or use the quick wizard");
+        }
+
+        var readers = definition.Nodes.Where(node =>
+            node.Type.Contains("reader", StringComparison.OrdinalIgnoreCase)).ToArray();
+        // Custom node handlers own their own parsing/mapping; the FileProfile
+        // profile stages only apply to the standard reader contract.
+        if (readers.Length == 0) return definition;
+        if (readers.Length != 1)
+            throw new InvalidOperationException(
+                "profile mapping/required requires exactly one reader node in the workflow");
+        var reader = readers[0];
+        var sinks = definition.Nodes.Where(node =>
+            node.Type.Contains("sink", StringComparison.OrdinalIgnoreCase) &&
+            !node.Type.Contains("archive", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (sinks.Length == 0)
+            throw new InvalidOperationException("profile mapping/required requires at least one sink node");
+        var direct = definition.Edges
+            .Where(edge => edge.Source == reader.Id && sinks.Any(sink => sink.Id == edge.Target))
+            .ToArray();
+        if (direct.Length != sinks.Length)
+            throw new InvalidOperationException(
+                "profile mapping/required can only be inserted into a reader→sink chain; " +
+                "add mapping/validation nodes in the designer for this graph");
+
+        var nodes = definition.Nodes.ToList();
+        var edges = definition.Edges.Where(edge => !direct.Contains(edge)).ToList();
+        var used = definition.Nodes.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);
+        string Unique(string baseId)
+        {
+            var id = baseId;
+            var suffix = 1;
+            while (!used.Add(id)) id = $"{baseId}-{suffix++}";
+            return id;
+        }
+        var sourceId = reader.Id;
+        var sourcePort = "records";
+        if (needsMapping)
+        {
+            var id = Unique("profile-mapping");
+            nodes.Add(new WorkflowNode(id, "industrial.transform.mapping",
+                new Dictionary<string, object?>(), reader.X + 140, reader.Y));
+            edges.Add(new WorkflowEdge(reader.Id, "records", id, "input"));
+            sourceId = id;
+            sourcePort = "output";
+        }
+        if (needsValidation)
+        {
+            var id = Unique("profile-validation");
+            nodes.Add(new WorkflowNode(id, "industrial.transform.validate",
+                new Dictionary<string, object?>(), reader.X + 280, reader.Y));
+            edges.Add(new WorkflowEdge(sourceId, sourcePort, id, "input"));
+            sourceId = id;
+            sourcePort = "output";
+        }
+        foreach (var edge in direct)
+            edges.Add(new WorkflowEdge(sourceId, sourcePort, edge.Target, edge.TargetPort));
+        return definition with { Nodes = nodes.ToArray(), Edges = edges.ToArray() };
     }
 
     private static WorkflowNode ApplyToFile(WorkflowNode node, FileProfileDefinition profile)
@@ -3092,11 +3245,19 @@ public static class WorkflowBinding
                     ["pattern"] = rule.Pattern, ["key"] = rule.Key, ["required"] = rule.Required,
                 }).ToArray();
         }
+        var columns = profile.Columns ?? [];
         if (type.Contains("mapping"))
         {
-            config["mapping"] = profile.Mapping.ToDictionary(
-                pair => pair.Key, pair => pair.Value?.ToString() ?? string.Empty,
-                StringComparer.OrdinalIgnoreCase);
+            config["mapping"] = columns.Count > 0
+                ? columns.ToDictionary(column => column.Target, column => column.Source,
+                    StringComparer.OrdinalIgnoreCase)
+                : profile.Mapping.ToDictionary(
+                    pair => pair.Key, pair => pair.Value?.ToString() ?? string.Empty,
+                    StringComparer.OrdinalIgnoreCase);
+            if (columns.Count > 0) config["columns"] = columns;
+            config["headerCheck"] = profile.HeaderCheck;
+            config["autoColumns"] = profile.AutoColumns;
+            config["dropUnmapped"] = !profile.AutoColumns;
             config["metadataRules"] = (profile.MetadataRules ?? [])
                 .Select(rule => new Dictionary<string, object?>
                 {
@@ -3106,13 +3267,22 @@ public static class WorkflowBinding
         }
         if (type.Contains("validate"))
         {
-            config["required"] = profile.RequiredFields.ToArray();
+            config["required"] = columns.Count > 0
+                ? columns.Where(column => column.Required).Select(column => column.Target).ToArray()
+                : profile.RequiredFields.ToArray();
         }
         if (type.Contains("sink") && !type.Contains("archive"))
         {
-            // Go parity: each file format writes to its own table.
+            // Go parity: each file format writes to its own table, and each
+            // business can own a separate file registry table on the same target.
             config["table"] = profile.TargetTable;
             config["businessGroup"] = profile.BusinessGroup;
+            // An empty profile value means "use the target resource default";
+            // clear any template-level table so the profile stays authoritative.
+            config["fileTable"] = profile.FileTable;
+            if (columns.Count > 0)
+                config["columnTypes"] = columns.ToDictionary(column => column.Target,
+                    column => column.Type, StringComparer.OrdinalIgnoreCase);
         }
         return node with { Config = config };
     }

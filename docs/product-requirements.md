@@ -26,7 +26,7 @@
 | PR-18 | 执行链唯一 | Elsa 是唯一生产执行链；旧 `CollectionCoordinator` 能力/重试实现已删除，`CollectionCoordinator.cs` 保留且现仅含 `HistoricalRangePlanner` | 保持；不得为新来源/格式新建第二执行引擎 |
 | PR-19 | 交付与恢复不变量 | 目标级 ledger、claim/lease、阶段缓存边界、重试恢复已有真实证据 | 保持；新来源/格式必须走同一 FileIdentity → Stage → Delivery → Ledger 链 |
 | PR-20 | 秘密不落盘到定义 | 工作流与导入包侧已守秘密；日志侧仅样本预览脱敏，缺少通用日志扫描证据 | 保持；新增 FTP 同样适用 |
-| PR-21 | 目标库建表与 Go 版本一致 | 已实现：SQLite/SQL Server 配置文件登记表时使用 Go 的 file_key 模式——数据表 `file_key, row_number` + 映射业务列，主键 `(file_key, row_number)`；`file_key` 为 Go 雪花布局（41 位毫秒，2026-01-01 纪元，16 位节点，6 位序号），节点号可配置、注册表唯一索引兜底；登记表含 `file_key` 唯一索引、`collection_date`/`source_id` 索引与 `business_group` 分组，每格式独立表；未配置文件登记表时使用四列身份骨架。PostgreSQL/MySQL 支持四列身份骨架，显式拒绝 file_key 模式 | 保持；SQL Server/MySQL 真实服务器验证；Oracle 不在当前 .NET 目标列表 |
+| PR-21 | 目标库建表与 Go 版本一致 | 已实现：SQLite/SQL Server 配置文件登记表时使用 Go 的 file_key 模式——数据表 `file_key, row_number` + 映射业务列，主键 `(file_key, row_number)`；`file_key` 为 Go 雪花布局（41 位毫秒，2026-01-01 纪元，16 位节点，6 位序号），节点号可配置、注册表唯一索引兜底；登记表含 `file_key` 唯一索引、`collection_date`/`source_id` 索引与 `business_group` 分组；每个业务可在 FileProfile 声明独立文件登记表（同一目标资源下不同业务不共用），每格式独立数据表；FileProfile 支持结构化 typed columns（text/int/bigint/float/bool/timestamp/date）、required/optional、aliases、occurrence、headerCheck=strict/warn、autoColumns；未配置文件登记表时使用四列身份骨架。PostgreSQL/MySQL 支持四列身份骨架，显式拒绝 file_key 模式 | 保持；SQL Server 2022 本机真实容器已验证 append/file_key/登记表/索引/列类型/replace/8 路并发；MySQL 真实服务器验证待做；Oracle 不在当前 .NET 目标列表 |
 
 ## 业务日期语义分析
 

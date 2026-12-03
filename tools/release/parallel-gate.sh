@@ -126,3 +126,4 @@ done
 awk '/^python3 - "\$OUT" "\$ROOT" <<.PY.$/{flag=1;next}/^PY$/{flag=0}flag' \
     "$ROOT/tools/release/test-report.sh" > "$OUT/.generator.py"
 python3 "$OUT/.generator.py" "$OUT" "$ROOT"
+rm -f "$OUT/.generator.py"

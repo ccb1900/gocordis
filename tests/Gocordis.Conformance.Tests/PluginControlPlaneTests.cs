@@ -267,7 +267,10 @@ public sealed class PluginControlPlaneTests
     {
         await using var fx = await Fixture.CreateAsync();
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        // 30 s is a load budget, not a semantic bound: the event must arrive
+        // once the plugin state changes, and under a fully parallel gate the
+        // local SSE path can stall past 12 s without any defect.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var eventTask = ReadPluginStateEventAsync(fx.Client, timeout.Token, connected);
         await connected.Task.WaitAsync(timeout.Token);

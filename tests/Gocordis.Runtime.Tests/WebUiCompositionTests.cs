@@ -227,7 +227,10 @@ public sealed class WebUiCompositionTests
         await using var server = new WebUiServer(host);
         await server.StartAsync();
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        // 30 s is a load budget, not a semantic bound: the frame must arrive
+        // once the revision changes, and under a fully parallel gate the local
+        // HTTP + Kestrel path can stall well past 10 s without any defect.
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var client = NewClient(server);
         using var response = await client.GetAsync("/api/stream",
             HttpCompletionOption.ResponseHeadersRead, cts.Token);

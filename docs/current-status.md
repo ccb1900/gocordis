@@ -3,7 +3,7 @@
 This is the **only** place for current branch, entry commands, verified counts and known gaps. `README.md` is the front door. Everything under `docs/migration/` is archive except `existence-audit.md` and `completeness-ledger.md`; never read old SHAs or counts from the archive as current state.
 
 - **Branch**: `dotnet` (tracks `origin/dotnet`).
-- **Code / evidence**: latest verified commit `6c3a96c4cbe59b3685931edaf77fef6c35ddaf8f`; the local full report runs at that commit. This commit adds post-collection file consistency checks, typed PostgreSQL/MySQL file-key writes, bounded multi-row inserts, SQL Server DDL hardening, encoding/typed-column profile support and the consolidated industrial UI. Real SQL Server, MySQL, Windows UNC, browser UNC and multi-target recovery evidence remains bound to `f1bd44f8154fd2605fd758c7f9243040413e9b8a` and has not been re-run for later code commits; those strict acceptance rows stay non-passed until new external evidence is produced.
+- **Code / evidence**: latest verified commit `4ddf38495164acfc36768f336ee2891a20df3f9c`; the local full report runs at that commit. It adds the Windows desktop shell (`Gocordis.Desktop`) on top of post-collection file consistency checks, typed PostgreSQL/MySQL file-key writes, bounded multi-row inserts, SQL Server DDL hardening, encoding/typed-column profile support and the consolidated industrial UI. Real SQL Server, MySQL, Windows UNC, browser UNC and multi-target recovery evidence remains bound to `f1bd44f8154fd2605fd758c7f9243040413e9b8a` and has not been re-run for later code commits; those strict acceptance rows stay non-passed until new external evidence is produced.
 - **Rules / manuals**: `AGENTS.md`, `docs/guide/csharp-developer-manual.md`, `docs/guide/user-manual.md`.
 
 ## Product entry
@@ -84,7 +84,7 @@ bash tools/release/test-report.sh artifacts/test-report
 
 ## Current gate
 
-`bash tools/release/test-report.sh artifacts/test-report` on `6c3a96c4`: **1152 passed / 21 skipped / 0 failed suites / 0 not-executed suites**; every local suite is green (the browser suite was re-run green after one flaky resource-rename timeout). The skips are the opt-in external rows (SQL Server, MySQL, Windows UNC, Windows process) because the report script runs without their connection secrets. Separately, the same commit was run against real local containers on 2026-12-03: SQL Server 2022 **6/6**, PostgreSQL 16 **4/4**, MySQL 8.4 **3/3**. External evidence is still bound to `f1bd44f8`; SQL Server/MySQL/Windows UNC/browser UNC/multi-target acceptance rows therefore remain non-passed at the current commit. They must be re-run and rebound after the commit; do not rewrite their SHAs by hand.
+`bash tools/release/test-report.sh artifacts/test-report` on `4ddf3849`: **1164 passed / 21 skipped / 0 failed suites / 0 not-executed suites**; every local suite is green (the browser suite was re-run green after one flaky resource-rename timeout). The skips are the opt-in external rows (SQL Server, MySQL, Windows UNC, Windows process) because the report script runs without their connection secrets. Separately, the same code was run against real local containers on 2026-12-03: SQL Server 2022 **6/6**, PostgreSQL 16 **4/4**, MySQL 8.4 **3/3**. External evidence is still bound to `f1bd44f8`; SQL Server/MySQL/Windows UNC/browser UNC/multi-target acceptance rows therefore remain non-passed at the current commit. They must be re-run and rebound after the commit; do not rewrite their SHAs by hand.
 
 ## Doc layers
 

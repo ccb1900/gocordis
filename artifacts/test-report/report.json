@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-03T11:49:25.400203+00:00",
+  "generatedAt": "2026-12-03T13:03:49.657356+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "5740bfca856b50a8c8d077d2ccbee181d5beb88d",
+  "commit": "a51b5b9e9f2b22c5538d1c6b63e6c285adc8d97f",
   "statusVocabulary": [
     "passed",
     "skipped",
@@ -106,7 +106,7 @@
       "executionStatus": "passed",
       "countStatus": "parsed",
       "passed": 4,
-      "skipped": 10,
+      "skipped": 13,
       "log": "industrial-postgresql.log"
     },
     {
@@ -157,7 +157,7 @@
   ],
   "totals": {
     "passed": 1169,
-    "skipped": 21,
+    "skipped": 24,
     "failedSuites": [],
     "unparsedSuites": [],
     "notExecutedSuites": []
@@ -586,6 +586,14 @@
       "script": "industrial/e2e-windows-unc.ps1"
     },
     {
+      "requirement": "Oracle real-server integration",
+      "status": "blocked",
+      "passingResult": null,
+      "evidence": "artifacts/oracle-result.json; artifacts/oracle-blocker.md",
+      "runner": "ubuntu-latest",
+      "script": ".github/workflows/database-evidence.yml"
+    },
+    {
       "requirement": "real OS process kill mid-write resumes original instance and retries only incomplete delivery",
       "status": "passed",
       "evidence": "industrial-dotnet.log; industrial/tests/Industrial.ProcessCrashFixture"
@@ -644,7 +652,7 @@
     {
       "requirement": "unified test report",
       "status": "failed",
-      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1169, \"skipped\": 21, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
+      "evidence": "tools/release/test-report.sh; totals={\"passed\": 1169, \"skipped\": 24, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
     },
     {
       "requirement": "run path unification: legacy run-collection command is removed; collections run only through Elsa and the shared ledger",

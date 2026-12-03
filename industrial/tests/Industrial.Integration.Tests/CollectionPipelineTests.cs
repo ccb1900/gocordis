@@ -51,6 +51,114 @@ public sealed class CollectionPipelineTests
         Assert.Contains("collection.run", seen);
     }
 
+    /// <summary>Control-flow closure proof: the Elsa flowchart schedules one
+    /// data root, so a two-source graph must be REJECTED at publish instead of
+    /// silently executing only the first branch. Multi-source collection is
+    /// expressed as one binding per source over the same template.</summary>
+    [Fact]
+    public async Task TwoSourceMultiRootGraphIsRejectedAtPublish()
+    {
+        using var temp = new TempDir();
+        var sourceRoot2 = Path.Combine(temp.Root, "source2");
+        Directory.CreateDirectory(sourceRoot2);
+        await WriteSourceAsync(temp.SourceRoot, "a.csv", "record_id,reading\na1,11\n");
+        await WriteSourceAsync(sourceRoot2, "b.csv", "record_id,reading\nb1,21\n");
+        var definition = new WorkflowDefinition(
+            "two-source-flow", "Two source flow", 1,
+            [
+                new WorkflowNode("src1", "industrial.filesystem.local",
+                    new Dictionary<string, object?> { ["resourceId"] = "source-1" }, 0, 0),
+                new WorkflowNode("read1", "industrial.reader.csv", new Dictionary<string, object?>(), 100, 0),
+                new WorkflowNode("store1", "industrial.sink.sqlite",
+                    new Dictionary<string, object?> { ["targetResourceId"] = "target-a" }, 200, 0),
+                new WorkflowNode("src2", "industrial.filesystem.local",
+                    new Dictionary<string, object?> { ["resourceId"] = "source-2" }, 0, 200),
+                new WorkflowNode("read2", "industrial.reader.csv", new Dictionary<string, object?>(), 100, 200),
+                new WorkflowNode("store2", "industrial.sink.sqlite",
+                    new Dictionary<string, object?> { ["targetResourceId"] = "target-a" }, 200, 200),
+            ],
+            [
+                new WorkflowEdge("src1", "files", "read1", "input"),
+                new WorkflowEdge("read1", "records", "store1", "records"),
+                new WorkflowEdge("src2", "files", "read2", "input"),
+                new WorkflowEdge("read2", "records", "store2", "records"),
+            ],
+            new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+            ["source-1", "source-2"], new Dictionary<string, object?> { ["lookbackDays"] = 1 });
+
+        await Compose(temp.Root, new FactorySet(temp.TargetDb), async (_, _, resources, _, _, api) =>
+        {
+            await resources.RegisterAsync(new ResourceDefinition(
+                "source-2", "filesystem.local", "Source 2", "local",
+                new Dictionary<string, object?> { ["root"] = sourceRoot2 }, null,
+                0, true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+            Assert.True(await api.ExecuteAsync("industrial/save-workflow",
+                JsonSerializer.SerializeToNode(definition)));
+            // Publish must fail LOUDLY: the pre-gate behavior silently ran
+            // only the first branch and dropped the second.
+            var rejected = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await api.ExecuteAsync("industrial/publish-workflow",
+                    new JsonObject { ["workflowId"] = definition.WorkflowId }));
+            Assert.Contains("MULTIPLE_DATA_ROOTS", rejected.Message, StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>Fan-out from ONE source is legal: two readers, two sinks. Each
+    /// sink reads only its own upstream dataset and both branches execute.</summary>
+    [Fact]
+    public async Task FanOutFromOneSourceReachesEveryWiredSink()
+    {
+        using var temp = new TempDir();
+        await WriteSourceAsync(temp.SourceRoot, "a.csv", "record_id,reading\na1,11\n");
+        var targetDb2 = Path.Combine(temp.Root, "industrial-target-b.db");
+        var factories = new FactorySet(temp.TargetDb) { TargetDbB = targetDb2 };
+        var definition = new WorkflowDefinition(
+            "fan-out-flow", "Fan out flow", 1,
+            [
+                new WorkflowNode("src1", "industrial.filesystem.local",
+                    new Dictionary<string, object?> { ["resourceId"] = "source-1" }, 0, 0),
+                new WorkflowNode("read1", "industrial.reader.csv", new Dictionary<string, object?>(), 100, 0),
+                new WorkflowNode("store1", "industrial.sink.sqlite",
+                    new Dictionary<string, object?> { ["targetResourceId"] = "target-a" }, 200, 0),
+                new WorkflowNode("read2", "industrial.reader.csv", new Dictionary<string, object?>(), 100, 200),
+                new WorkflowNode("store2", "industrial.sink.sqlite",
+                    new Dictionary<string, object?> { ["targetResourceId"] = "target-b" }, 200, 200),
+            ],
+            [
+                new WorkflowEdge("src1", "files", "read1", "input"),
+                new WorkflowEdge("src1", "files", "read2", "input"),
+                new WorkflowEdge("read1", "records", "store1", "records"),
+                new WorkflowEdge("read2", "records", "store2", "records"),
+            ],
+            new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+            ["source-1"], new Dictionary<string, object?> { ["lookbackDays"] = 1 });
+
+        string? executionDump = null;
+        await Compose(temp.Root, factories, async (_, _, _, _, _, api) =>
+        {
+            Assert.True(await PublishAsync(api, definition));
+            Assert.True(await api.ExecuteAsync("industrial/run-workflow", new JsonObject
+            {
+                ["workflowId"] = definition.WorkflowId, ["resourceId"] = "source-1",
+            }));
+            var execution = api.Query("industrial/execution") as JsonObject;
+            Assert.True(execution?["error"]?.ToString() is null or "",
+                "run error: " + execution?["error"]?.ToString());
+            Assert.Equal("Completed", execution?["status"]?.GetValue<string>());
+            executionDump = execution?.ToJsonString();
+        });
+
+        try
+        {
+            Assert.Equal(1, await CountTargetRowsAsync(temp.TargetDb));
+            Assert.Equal(1, await CountTargetRowsAsync(targetDb2));
+        }
+        catch (Xunit.Sdk.XunitException)
+        {
+            throw new InvalidOperationException("fan-out dump: " + executionDump);
+        }
+    }
+
     [Fact]
     public async Task FullCollectionIsIdempotentAndLedgerTracksEachTarget()
     {
@@ -519,6 +627,9 @@ public sealed class CollectionPipelineTests
     private sealed class FactorySet(string targetDb)
     {
         public bool FailSink { get; set; }
+        /// <summary>When set, target-b writes its own SQLite database instead
+        /// of failing; used by dataflow tests that wire two sinks.</summary>
+        public string? TargetDbB { get; init; }
         public List<string> FailedSinkErrors { get; } = [];
 
         public IReadOnlyList<IRecordSinkFactory> Factories =>
@@ -526,6 +637,9 @@ public sealed class CollectionPipelineTests
             new TargetFactory("target-a", () => FailSink
                 ? new OfflineSink("target-a", FailedSinkErrors)
                 : new SqliteRecordSink(targetDb, "target-a")),
+            new TargetFactory("target-b", () => TargetDbB is null
+                ? new OfflineSink("target-b", FailedSinkErrors)
+                : new SqliteRecordSink(TargetDbB!, "target-b")),
         ];
     }
 

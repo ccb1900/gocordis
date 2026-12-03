@@ -12,7 +12,7 @@ Status legend: implemented / partial / not implemented / not applicable.
 | Absence of secrets in workflow/API/log | implemented | Node config carries `targetResourceId`; `SqlServerSinkFactory` reveals from vault; test asserts workflow JSON and node config contain no secret |
 | Workflow Definition single editable source | implemented | JSON/Elsa derivative is published output only; the designer edits `WorkflowDefinition` |
 | G6 editor with drag/connect | implemented | `industrial/web` module registers `industrial-workflow-canvas`; palette drop, port validation, property panel, save/validate/publish/run toolbar |
-| 13 validation gates with node/edge paths | implemented | `WorkflowValidator`; located issues surfaced in the property panel |
+| 15 validation gates with node/edge paths (incl. data-source reachability and single data root) | implemented | `WorkflowValidator`; located issues surfaced in the property panel; runtime input resolution reads only wired data edges (`DataInputs`), with transitive file resolution and no global fallback |
 | Elsa 3 PoC before full integration | implemented | Elsa runs the graph from the real `industrial/run-workflow` command; prior versions are queryable |
 | Reader plugin extension | implemented | `.json` Reader plugin is packaged separately and appears in palette without Core/designer edits |
 | Historical range + file-level backfill | implemented | Planner scans last N days; ledger identity prevents duplicates across repeated backfill runs |

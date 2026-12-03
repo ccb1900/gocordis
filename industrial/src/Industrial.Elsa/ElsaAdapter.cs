@@ -2344,8 +2344,17 @@ public sealed class IndustrialElsaComponent : Component
         private static bool IsSink(string nodeType) =>
             nodeType.Contains("sink", StringComparison.OrdinalIgnoreCase);
 
-        private IEnumerable<string> Inputs(string nodeId) => _definition.Edges
-            .Where(edge => edge.Target == nodeId)
+        /// <summary>Data inputs only. The control input (trigger → node)
+        /// orders execution but never carries records or files: the node
+        /// catalog names that port "control" on every non-trigger node, so
+        /// filtering by target port keeps trigger wiring out of the data
+        /// path. Multiple data inputs are a declared union — every wired
+        /// upstream dataset is read; per-file delivery scoping is preserved
+        /// downstream because SinkRecordPartitioner splits by source file.
+        /// </summary>
+        private IEnumerable<string> DataInputs(string nodeId) => _definition.Edges
+            .Where(edge => edge.Target == nodeId &&
+                           !string.Equals(edge.TargetPort, "control", StringComparison.OrdinalIgnoreCase))
             .Select(edge => edge.Source)
             .Distinct(StringComparer.Ordinal);
 
@@ -2355,7 +2364,7 @@ public sealed class IndustrialElsaComponent : Component
         private async IAsyncEnumerable<RecordEnvelope> RecordsFromAsync(
             string nodeId, [EnumeratorCancellation] CancellationToken ct = default)
         {
-            foreach (var input in Inputs(nodeId))
+            foreach (var input in DataInputs(nodeId))
             {
                 var predecessor = _definition.Nodes.FirstOrDefault(node =>
                     string.Equals(node.Id, input, StringComparison.Ordinal));
@@ -2381,19 +2390,36 @@ public sealed class IndustrialElsaComponent : Component
             }
         }
 
+        /// <summary>Files resolve transitively along data edges to the node
+        /// that discovered them. A node holding its own file batch (a source,
+        /// or a resumed cached batch) terminates the walk. There is
+        /// deliberately NO global fallback: a graph whose declared data path
+        /// reaches no file batch yields an empty set here, and publish-time
+        /// validation (data-source-reachable gate) rejects such graphs before
+        /// they can run. The old "fall back to every file in the run" behavior
+        /// silently cross-wired multiple sources and is removed.</summary>
         private List<DiscoveredFile> FilesFrom(string nodeId)
         {
             var result = new List<DiscoveredFile>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var input in Inputs(nodeId))
+            var seenFiles = new HashSet<string>(StringComparer.Ordinal);
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            var queue = new Queue<string>();
+            queue.Enqueue(nodeId);
+            while (queue.Count > 0)
             {
-                if (!_files.TryGetValue(input, out var files)) continue;
-                foreach (var file in files)
+                var current = queue.Dequeue();
+                if (!visited.Add(current)) continue;
+                if (_files.TryGetValue(current, out var files))
                 {
-                    if (seen.Add(file.Identity.Key)) result.Add(file);
+                    foreach (var file in files)
+                    {
+                        if (seenFiles.Add(file.Identity.Key)) result.Add(file);
+                    }
+                    continue; // files originate here; the walk stops at a producer
                 }
+                foreach (var input in DataInputs(current)) queue.Enqueue(input);
             }
-            return result.Count > 0 ? result : _files.Values.SelectMany(files => files).ToList();
+            return result;
         }
 
         private TimeSpan Lookback()
@@ -2422,7 +2448,7 @@ public sealed class IndustrialElsaComponent : Component
                 if (custom is not null)
                 {
                     await custom.ExecuteAsync(new IndustrialNodeExecutionContext(
-                        _definition, node, _instanceId, _runId, Inputs(node.Id).ToArray(),
+                        _definition, node, _instanceId, _runId, DataInputs(node.Id).ToArray(),
                         RecordsFromAsync, _stage, _ledger, _resources, _vault, _factories,
                         _defaultSink, _source, _reader,
                         (count, samples) =>
@@ -3527,6 +3553,12 @@ public static class ElsaDefinitionConverter
             var target = obj["target"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(target)) continue;
             if (!activities.TryGetValue(source, out var from) || !activities.TryGetValue(target, out var to)) continue;
+            // Ports are intentionally NOT threaded into Elsa connections.
+            // Elsa owns control ordering only — when a predecessor completes,
+            // its successor may be scheduled. Data flow is re-derived from the
+            // industrial WorkflowDefinition against stage outputs
+            // (DataInputs/FilesFrom), so duplicating port semantics here would
+            // leak data concerns into the control engine.
             flowchart.Connections.Add(new Connection(from, to));
         }
 

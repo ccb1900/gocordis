@@ -282,8 +282,66 @@ public sealed class WorkflowValidationTests
         {
             "node-exists", "node-version", "required-config", "resource-exists", "resource-type",
             "credential-ref", "port-exists", "port-type", "required-input", "graph-cycle",
-            "trigger", "plugin-dependencies", "activity-registrable",
+            "data-source-reachable", "trigger", "plugin-dependencies", "activity-registrable",
         }) Assert.Contains(gate, fixture.Validator.Gates);
+    }
+
+    [Fact]
+    public async Task DataNodeWiredOnlyToATriggerHasNoDataSourcePath()
+    {
+        using var fixture = new Fixture();
+        await fixture.Catalog.RegisterAsync(ManualTrigger());
+        await fixture.Catalog.RegisterAsync(Sink());
+        var definition = new WorkflowDefinition(
+            "trigger-fed", "Trigger fed", 1,
+            [
+                new WorkflowNode("trigger", "industrial.trigger.manual", new Dictionary<string, object?>(), 0, 0),
+                new WorkflowNode("sink", "industrial.sink.sqlite", new Dictionary<string, object?>(), 100, 0),
+            ],
+            [new WorkflowEdge("trigger", "control", "sink", "control")],
+            new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+            [], new Dictionary<string, object?>());
+
+        var errors = await fixture.Validator.ValidateAsync(definition);
+        // The control edge orders execution but never carries data, so the
+        // sink has no data path to a producer: exactly the shape the old
+        // FilesFrom global fallback used to mask.
+        Assert.Contains(errors, error =>
+            error.Path == "nodes.sink" && error.Code == "NO_DATA_SOURCE_PATH");
+        Assert.Contains(errors, error =>
+            error.Path == "nodes.sink.inputs.records" && error.Code == "MISSING_INPUT");
+    }
+
+    [Fact]
+    public async Task UnwiredArchiveIsRejectedButAWiredArchivePasses()
+    {
+        using var fixture = new Fixture();
+        await fixture.Catalog.RegisterAsync(Source());
+        await fixture.Catalog.RegisterAsync(Archive());
+
+        var unwired = new WorkflowDefinition(
+            "archive-only", "Archive only", 1,
+            [new WorkflowNode("archive", "industrial.sink.archive", new Dictionary<string, object?>(), 0, 0)],
+            [],
+            new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+            [], new Dictionary<string, object?>());
+        Assert.Contains(await fixture.Validator.ValidateAsync(unwired), error =>
+            error.Path == "nodes.archive" && error.Code == "NO_DATA_SOURCE_PATH");
+
+        // A declared file edge to a producer satisfies the gate; the old
+        // global fallback made this optional wiring silently "work".
+        var wired = unwired with
+        {
+            Nodes =
+            [
+                new WorkflowNode("source", "industrial.filesystem.local", new Dictionary<string, object?>(), 0, 0),
+                new WorkflowNode("archive", "industrial.sink.archive", new Dictionary<string, object?>(), 100, 0),
+            ],
+            Edges = [new WorkflowEdge("source", "files", "archive", "files")],
+            ResourceReferences = ["source-1"],
+        };
+        Assert.DoesNotContain(await fixture.Validator.ValidateAsync(wired), error =>
+            error.Code == "NO_DATA_SOURCE_PATH");
     }
 
     private static WorkflowDefinition Definition() => new(
@@ -315,6 +373,17 @@ public sealed class WorkflowValidationTests
         "industrial.sink.sqlite", "SQLite Sink", "SQLite target", "sink.sqlite", "Database",
         "1.0.0", [new NodePort("records", PortType.RecordSet, true)], [],
         new Dictionary<string, object?>(), IndustrialActivityTypes.All[7], []);
+
+    private static NodeDescriptor ManualTrigger() => new(
+        "industrial.trigger.manual", "Manual Trigger", "Manual start", "trigger", "Play",
+        "1.0.0", [], [new NodePort("control", PortType.Control, false)],
+        new Dictionary<string, object?>(), IndustrialActivityTypes.All[0], []);
+
+    private static NodeDescriptor Archive() => new(
+        "industrial.sink.archive", "Archive", "Archive files", "sink.archive", "Archive",
+        "1.0.0", [new NodePort("files", PortType.FileBatch, false)],
+        [new NodePort("result", PortType.DeliveryResult, false)],
+        new Dictionary<string, object?>(), IndustrialActivityTypes.All[8], []);
 
     private sealed class Fixture : IDisposable
     {

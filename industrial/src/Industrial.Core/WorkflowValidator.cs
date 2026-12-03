@@ -4,7 +4,7 @@ using Industrial.Contracts;
 
 namespace Industrial.Core;
 
-/// <summary>Thirteen validation gates from the collector spec. Every error is
+/// <summary>Validation gates from the collector spec. Every error is
 /// located to a node id, edge index or workflow-level path.</summary>
 public sealed class WorkflowValidator : IWorkflowValidator
 {
@@ -27,7 +27,8 @@ public sealed class WorkflowValidator : IWorkflowValidator
     [
         "node-exists", "node-version", "required-config", "resource-exists", "resource-type",
         "credential-ref", "port-exists", "port-type", "required-input", "graph-cycle",
-        "trigger", "plugin-dependencies", "activity-registrable",
+        "data-source-reachable", "single-data-root", "trigger", "plugin-dependencies",
+        "activity-registrable",
     ];
 
     public void UseActivityCatalog(IElsaActivityCatalog catalog) => _activities = catalog;
@@ -235,6 +236,9 @@ public sealed class WorkflowValidator : IWorkflowValidator
             errors.Add(new("edges", "GRAPH_CYCLE", "workflow graph must be acyclic"));
         }
 
+        AddDataSourceReachabilityGate(definition, descriptors, errors);
+        AddSingleDataRootGate(definition, descriptors, errors);
+
         if (definition.Trigger.Kind is not ("manual" or "schedule" or "event" or "file"))
         {
             errors.Add(new("trigger.kind", "INVALID_TRIGGER", $"unknown trigger kind '{definition.Trigger.Kind}'"));
@@ -270,6 +274,92 @@ public sealed class WorkflowValidator : IWorkflowValidator
         }
 
         return errors;
+    }
+
+    /// <summary>Every node that declares a data input port (FileBatch /
+    /// RecordSet) must reach a file-producing node through data edges.
+    /// Control edges order execution and never carry data, so a sink or
+    /// archive wired only to a trigger (or to nothing) cannot silently fall
+    /// back to "every file in the run" at runtime — the runtime resolver now
+    /// returns an empty set for exactly this shape, and this gate rejects it
+    /// before publish. A file producer is a node with Role "source" or any
+    /// FileBatch output, so custom source plugins terminate the walk too.</summary>
+    private static void AddDataSourceReachabilityGate(
+        WorkflowDefinition definition,
+        IReadOnlyDictionary<string, NodeDescriptor> descriptors,
+        List<WorkflowValidationError> errors)
+    {
+        static bool IsControlEdge(WorkflowEdge edge, NodeDescriptor? target)
+        {
+            var port = target?.Inputs.FirstOrDefault(candidate => candidate.Name == edge.TargetPort);
+            return port is not null && port.Type == PortType.Control;
+        }
+
+        var dataInputs = definition.Edges
+            .Where(edge => !IsControlEdge(edge, descriptors.GetValueOrDefault(edge.Target)))
+            .ToLookup(edge => edge.Target, edge => edge.Source);
+
+        static bool IsFileProducer(NodeDescriptor descriptor) =>
+            string.Equals(descriptor.Role, "source", StringComparison.OrdinalIgnoreCase) ||
+            descriptor.Outputs.Any(port => port.Type == PortType.FileBatch);
+
+        bool ReachesSource(string nodeId, ISet<string> visiting)
+        {
+            if (descriptors.TryGetValue(nodeId, out var descriptor) && IsFileProducer(descriptor))
+            {
+                return true;
+            }
+            if (!visiting.Add(nodeId)) return false;
+            foreach (var input in dataInputs[nodeId])
+            {
+                if (ReachesSource(input, visiting))
+                {
+                    visiting.Remove(nodeId);
+                    return true;
+                }
+            }
+            visiting.Remove(nodeId);
+            return false;
+        }
+
+        foreach (var node in definition.Nodes)
+        {
+            if (!descriptors.TryGetValue(node.Id, out var descriptor)) continue;
+            var declaresDataInput = descriptor.Inputs.Any(port => port.Type is not PortType.Control);
+            if (!declaresDataInput) continue;
+            if (ReachesSource(node.Id, new HashSet<string>(StringComparer.Ordinal))) continue;
+            errors.Add(new($"nodes.{node.Id}", "NO_DATA_SOURCE_PATH",
+                "node declares a data input but no data path reaches a file-producing source node"));
+        }
+    }
+
+    /// <summary>The Elsa flowchart adapter schedules exactly one root; a
+    /// graph with two file-producing nodes that have no incoming data edge
+    /// would silently execute only the first branch. Reject multi-root
+    /// graphs at publish instead of dropping branches at run time. Fan-out
+    /// from one source to several consumers stays legal.</summary>
+    private static void AddSingleDataRootGate(
+        WorkflowDefinition definition,
+        IReadOnlyDictionary<string, NodeDescriptor> descriptors,
+        List<WorkflowValidationError> errors)
+    {
+        var producers = definition.Nodes
+            .Where(node => descriptors.TryGetValue(node.Id, out var descriptor) &&
+                           descriptor.Outputs.Any(port => port.Type is PortType.FileBatch or PortType.RecordSet))
+            .Select(node => node.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var wired = definition.Edges
+            .Where(edge => producers.Contains(edge.Target) &&
+                           !string.Equals(edge.TargetPort, "control", StringComparison.OrdinalIgnoreCase))
+            .Select(edge => edge.Target)
+            .ToHashSet(StringComparer.Ordinal);
+        var roots = producers.Except(wired).ToArray();
+        if (roots.Length > 1)
+        {
+            errors.Add(new("edges", "MULTIPLE_DATA_ROOTS",
+                "workflow has multiple data roots (" + string.Join(", ", roots.OrderBy(root => root, StringComparer.Ordinal)) +
+                "); the Elsa flowchart schedules one root, so split these into separate workflows or wire them under a single source"));
+        }
     }
 
     private static bool HasCycle(WorkflowDefinition definition)

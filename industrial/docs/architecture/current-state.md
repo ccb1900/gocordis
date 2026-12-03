@@ -9,7 +9,7 @@ framework was not modified for industrial logic; all product code lives under
 | --- | --- | --- |
 | Additive solution and mature dependencies | Implemented | `Industrial.slnx`; CsvHelper, EF Core/SQLite, Microsoft.Data.SqlClient, ExcelDataReader, Npgsql, MySqlConnector, Elsa 3, OpenTelemetry |
 | Resource registry / credential vault / connection lease | Implemented | `ResourceRegistry`, `CredentialVault`, normalized ref-counted `UncConnectionLease` (WNetAddConnection2), `UncLeaseTests` |
-| Workflow Definition single source + 13 validation gates | Implemented | `WorkflowDefinition`, `WorkflowValidator`, `WorkflowValidationTests` |
+| Workflow Definition single source + 15 validation gates (port types, data-source reachability, single data root) | Implemented | `WorkflowDefinition`, `WorkflowValidator`, `WorkflowValidationTests` |
 | Publish conversion to Elsa definition + graph execution | Implemented | `ElsaDefinitionConverter`, `ElsaWorkflowExecutor`, `ElsaPocTests` |
 | Cordis-native G6 designer (console facade + block renderer) | Implemented | `industrial/web/src/module.ts` registers `industrial-workflow-canvas`; backend page declares declarative `views`; `designer-block.test.tsx` renders palette and drop interaction; no iframe/second app shell |
 | Reader plugin extension (scenario A) | Implemented | `IndustrialJsonReaderComponent` adds palette node + `.json` broker route; `IndustrialReaderPluginTests` saves/publishes/runs through product commands and withdraws the node on disable |

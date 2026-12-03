@@ -55,10 +55,18 @@ public static class CsvPreamble
         IReadOnlyDictionary<string, object?>? config) =>
         config is not null && config.TryGetValue("preamble", out var raw) ? From(raw) : null;
 
+    /// <summary><paramref name="csvDelimiter"/> is ambiguous: a Tab- or
+    /// colon-delimited CSV table row is shaped exactly like
+    /// "key&lt;delimiter&gt;value". Such a separator is therefore accepted only
+    /// for an explicitly mapped key and a line with exactly one occurrence,
+    /// which keeps the table header from being consumed without disabling an
+    /// operator-authored KV line. The caller has already normalized the
+    /// delimiter to one character.</summary>
     public static async ValueTask<CsvPreambleResult> ReadAsync(
         TextReader reader,
         FilePreambleOptions? options,
         string commentPrefix,
+        string? csvDelimiter = null,
         CancellationToken ct = default)
     {
         var empty = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -113,7 +121,7 @@ public static class CsvPreamble
             if (endPattern is not null && endPattern.IsMatch(probe))
                 break; // explicit section terminator is consumed
 
-            if (TryParse(probe, separators, keyMap, out var key, out var value))
+            if (TryParse(probe, separators, keyMap, csvDelimiter, out var key, out var value))
             {
                 sawPair = true;
                 var target = keyMap.TryGetValue(key, out var mapped) ? mapped : key;
@@ -168,6 +176,7 @@ public static class CsvPreamble
         string line,
         IReadOnlyList<string> separators,
         IReadOnlyDictionary<string, string> keyMap,
+        string? csvDelimiter,
         out string key,
         out string value)
     {
@@ -187,13 +196,20 @@ public static class CsvPreamble
             var candidateKey = line[..index].Trim();
             var candidateValue = line[(index + separator.Length)..].Trim();
             if (!LooksLikeKey(candidateKey, keyMap)) continue;
-            if (separator == ",")
+            // A table row is shaped exactly like "key<delimiter>value" when
+            // this separator is the CSV delimiter (or a comma, which is the
+            // default table delimiter). Only an explicitly mapped key on a
+            // line with exactly one occurrence may consume such a line; this
+            // keeps Tab/colon headers intact while preserving operator-written
+            // comma/tab KV lines.
+            var ambiguous = separator == "," ||
+                            (!string.IsNullOrEmpty(csvDelimiter) &&
+                             string.Equals(separator, csvDelimiter, StringComparison.Ordinal));
+            if (ambiguous)
             {
-                // A two-column data row is shaped exactly like "key,value".
-                // Comma is therefore only accepted for an explicitly mapped key
-                // and when there is exactly one comma on the line.
                 if (!keyMap.ContainsKey(candidateKey)) continue;
-                if (line.Count(character => character == ',') != 1) continue;
+                if (separator.Length != 1 ||
+                    line.Count(character => character == separator[0]) != 1) continue;
             }
             key = candidateKey;
             value = Unquote(candidateValue);

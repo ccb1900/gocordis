@@ -63,6 +63,49 @@ public sealed class FileProfileRuntimeTests
     }
 
     [Fact]
+    public void DisabledProfilePreambleClearsTemplateLevelConfig()
+    {
+        var template = new WorkflowDefinition(
+            "preamble-authority", "Preamble authority", 1,
+            [
+                new WorkflowNode("read", "industrial.reader.csv", new Dictionary<string, object?>
+                {
+                    ["preamble"] = new Dictionary<string, object?>
+                    {
+                        ["enabled"] = true,
+                        ["keyMap"] = new Dictionary<string, string> { ["工单号"] = "work_order" },
+                    },
+                }, 0, 0),
+            ],
+            [],
+            new TriggerDefinition("manual", null, null, new Dictionary<string, object?>()),
+            [], new Dictionary<string, object?>());
+        var profile = new FileProfileDefinition(
+            "profile", "Profile", 1, "*.csv", "csv", ",", true, "utf-8",
+            new Dictionary<string, object?>(), [], true,
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            ReaderOptions: new FileReaderOptions());
+
+        var bound = WorkflowBinding.ApplyFileProfile(template, profile);
+        var reader = Assert.Single(bound.Nodes);
+        var preamble = Assert.IsType<Dictionary<string, object?>>(reader.Config["preamble"]);
+        // The profile carries no preamble; the template's enabled config must
+        // not survive and silently keep parsing the block.
+        Assert.Equal(false, preamble["enabled"]);
+
+        // Neither side configures a preamble: do not add a synthetic key, so
+        // the reader node's stage fingerprint stays stable.
+        var bare = template with
+        {
+            WorkflowId = "preamble-bare",
+            Nodes = [new WorkflowNode("read", "industrial.reader.csv",
+                new Dictionary<string, object?>(), 0, 0)],
+        };
+        var bareBound = WorkflowBinding.ApplyFileProfile(bare, profile);
+        Assert.False(Assert.Single(bareBound.Nodes).Config.ContainsKey("preamble"));
+    }
+
+    [Fact]
     public async Task FileProfileApiRoundTripsThePreambleWireShape()
     {
         var root = Path.Combine(Path.GetTempPath(),

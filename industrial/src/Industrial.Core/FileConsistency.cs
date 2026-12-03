@@ -131,7 +131,7 @@ public static class CsvFileShapeScanner
         // The shape verdict must describe the table, not the preamble lines:
         // use the same extractor as the production reader.
         var preamble = await CsvPreamble.ReadAsync(
-            reader, CsvPreamble.FromConfiguration(configuration), commentPrefix, ct);
+            reader, CsvPreamble.FromConfiguration(configuration), commentPrefix, delimiter, ct);
         TextReader text = preamble.Remainder;
         if (!string.IsNullOrWhiteSpace(commentPrefix))
         {

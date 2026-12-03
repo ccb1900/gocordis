@@ -3348,7 +3348,8 @@ public static class WorkflowBinding
                 {
                     ["pattern"] = rule.Pattern, ["key"] = rule.Key, ["required"] = rule.Required,
                 }).ToArray();
-            if (profile.ReaderOptions?.Preamble is { Enabled: true } preamble)
+            var preamble = profile.ReaderOptions?.Preamble;
+            if (preamble is { Enabled: true })
             {
                 // Plain dictionaries keep the node config JSON-serializable and
                 // identical after a persisted workflow is reloaded.
@@ -3364,6 +3365,15 @@ public static class WorkflowBinding
                     ["keepUnmapped"] = preamble.KeepUnmapped,
                     ["endPattern"] = preamble.EndPattern ?? string.Empty,
                 };
+            }
+            else if (preamble is not null || node.Config.ContainsKey("preamble"))
+            {
+                // FileProfile is authoritative for reader options: a disabled or
+                // absent profile preamble must clear a template-level one rather
+                // than letting stale "enabled = true" config win at run time.
+                // Keeping the key absent when neither side configures it avoids
+                // changing every reader node's stage fingerprint.
+                config["preamble"] = new Dictionary<string, object?> { ["enabled"] = false };
             }
         }
         var columns = profile.Columns ?? [];

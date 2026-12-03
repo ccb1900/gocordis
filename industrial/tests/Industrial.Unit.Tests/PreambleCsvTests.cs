@@ -225,6 +225,41 @@ public sealed class PreambleCsvTests
         }
     }
 
+    [Fact]
+    public async Task TabDelimitedCsvDoesNotConsumeItsHeaderAsPreamble()
+    {
+        var config = Config(
+            keyMap: new Dictionary<string, string> { ["工单号"] = "work_order" });
+        config["delimiter"] = "\t";
+
+        var (records, reader) = await ReadAsync(
+            "工单号: WO-020\n时间\t温度\n08:00\t23.5\n08:01\t23.6\n", config);
+
+        Assert.Equal(2, records.Count);
+        Assert.Equal(["时间", "温度"], reader.Columns);
+        Assert.Equal("08:00", records[0].Values["时间"]);
+        Assert.Equal("23.5", records[0].Values["温度"]);
+        Assert.Equal("WO-020", records[0].Values["work_order"]);
+    }
+
+    [Fact]
+    public async Task ColonDelimitedCsvDoesNotConsumeItsHeaderAsPreamble()
+    {
+        // Default separators include ":"; the CSV delimiter is also ":". The
+        // preamble line uses "=", the table header must survive untouched.
+        var config = Config(
+            keyMap: new Dictionary<string, string> { ["工单号"] = "work_order" });
+        config["delimiter"] = ":";
+
+        var (records, reader) = await ReadAsync(
+            "工单号=WO-021\n时间:温度\n甲:23.5\n乙:23.6\n", config);
+
+        Assert.Equal(2, records.Count);
+        Assert.Equal(["时间", "温度"], reader.Columns);
+        Assert.Equal("甲", records[0].Values["时间"]);
+        Assert.Equal("23.5", records[0].Values["温度"]);
+    }
+
     private static Dictionary<string, object?> Config(
         int maxLines = 20,
         string[]? separators = null,

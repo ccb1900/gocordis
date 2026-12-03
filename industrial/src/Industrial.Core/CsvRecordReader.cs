@@ -113,7 +113,7 @@ public sealed class CsvRecordReader : IRecordReader
         using var reader = new StreamReader(stream, encoding);
         for (var skipped = 0; skipped < skipLines; skipped++) await reader.ReadLineAsync();
         var preamble = await CsvPreamble.ReadAsync(
-            reader, CsvPreamble.FromConfiguration(_config), commentPrefix, ct);
+            reader, CsvPreamble.FromConfiguration(_config), commentPrefix, delimiter, ct);
         PreambleValues = preamble.Values;
         MissingPreambleKeys = preamble.MissingRequired;
         Warnings += preamble.MissingRequired.Count;

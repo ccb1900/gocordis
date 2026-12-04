@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "runner": "J1300-21",
+  "workflow": "ftp-e2e",
+  "job": "real-ftp-collection",
+  "completedAt": "2026-12-04T04:30:30Z",
+  "headSha": "a6ab8fa97d40b83b6e26b2309312369b6453fbf6",
+  "conclusion": "success",
+  "command": "bash industrial/e2e-ftp.sh",
+  "server": "real FTP server (pyftpdlib) on 127.0.0.1:2121, auth credential via vault",
+  "corpus": "on-site CSV corpus stamped 20261203: header CSV (M01), headerless CSV with ColumnN columnMap (M02), preamble key-value work-order CSV (M03)",
+  "assertions": [
+    "industrial/test-resource reports ok=true over the real socket for all three ftp resources",
+    "published workflows run through bindings and the single Elsa execution chain",
+    "ledger deliveries Succeeded with exact record counts (3/3/2)",
+    "file checks OK with file/parsed/database row triple equal per target",
+    "downloaded bytes present in the local FTP cache",
+    "target SQLite tables records_m01/m02/m03 hold the exact delivered rows (reading=42, work_order=WO-FTP-0042, typed headerless columns)"
+  ],
+  "note": "Real FluentFTP client against a real FTP server; files enter the SAME identity -> snapshot -> stage -> delivery -> ledger pipeline as local files. No mock FTP, no second execution path."
+}

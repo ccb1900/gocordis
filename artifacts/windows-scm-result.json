@@ -1,0 +1,23 @@
+{
+    "status":  "passed",
+    "runner":  "J1300-21",
+    "workflow":  "windows-scm",
+    "job":  "scm-acceptance",
+    "startedAt":  "2026-12-04T04:47:00Z",
+    "completedAt":  "2026-12-04T04:47:57Z",
+    "headSha":  "a6ab8fa97d40b83b6e26b2309312369b6453fbf6",
+    "conclusion":  "success",
+    "command":  "powershell ./industrial/e2e-windows-scm.ps1",
+    "service":  "GocordisIndustrial",
+    "port":  8170,
+    "hostAssembly":  "net10.0-windows\\Industrial.PackagedHost.dll (UseWindowsService)",
+    "startType":  "AUTO_START",
+    "serviceAccount":  "NT SERVICE\\GocordisIndustrial",
+    "serviceSid":  "S-1-5-80-443478338-4084042292-2704158514-2733497698-2376544674",
+    "stopSeconds":  0.3,
+    "healthChecks":  [
+                         "local-system",
+                         "service-account"
+                     ],
+    "note":  "Real Windows SCM: sc.exe create/start/stop/delete through install-service.ps1, AUTO_START, per-service SID virtual account with explicit icacls grants (data/store/logs/source F, host/app RX), stop converts into PlatformApplication.StopAsync within the timeout. No mock service control."
+}

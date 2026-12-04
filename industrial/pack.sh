@@ -18,12 +18,15 @@ dotnet build "$ROOT/tools/Gocordis.Cli/Gocordis.Cli.csproj" --nologo -v q
 CLI=(dotnet "$ROOT/tools/Gocordis.Cli/bin/Debug/net10.0/Gocordis.Cli.dll")
 
 # Native SQLite assets are host process assets (not package payloads). Seed
-# them into the GENERIC platform output so packaged plugins can open the ledger.
+# them into the GENERIC platform output so packaged plugins can open the ledger,
+# and into both packaged-host TFMs: the Windows service runs the
+# net10.0-windows host, which has no other source for e_sqlite3.
 NATIVE_SRC="$ROOT/industrial/src/Industrial.Host/bin/Debug/net10.0/runtimes"
 PLATFORM_BIN="$ROOT/src/Gocordis.Platform/bin/Debug/net10.0"
 PACKAGED_HOST_BIN="$ROOT/industrial/src/Industrial.PackagedHost/bin/Debug/net10.0"
+PACKAGED_HOST_WINDOWS_BIN="$ROOT/industrial/src/Industrial.PackagedHost/bin/Debug/net10.0-windows"
 if [[ -d "$NATIVE_SRC" ]]; then
-  for target in "$PLATFORM_BIN" "$PACKAGED_HOST_BIN"; do
+  for target in "$PLATFORM_BIN" "$PACKAGED_HOST_BIN" "$PACKAGED_HOST_WINDOWS_BIN"; do
     mkdir -p "$target/runtimes"
     while IFS= read -r -d '' asset; do
       rel="${asset#"$NATIVE_SRC"/}"

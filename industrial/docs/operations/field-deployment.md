@@ -86,8 +86,8 @@ curl http://127.0.0.1:8170/api/ui/pages
 
 以下不能由 macOS 本地脚本或 mock 证明，必须在 Windows/真实后端 runner 上执行并绑定证据：
 
-- `sc.exe create/start/stop/delete`、服务账户 ACL、自动启动与停止超时；
+- ~~`sc.exe create/start/stop/delete`、服务账户 ACL、自动启动与停止超时~~ **已完成**：Windows 真机验收见 `industrial/e2e-windows-scm.ps1` 与 `artifacts/windows-scm-result.json`（AUTO_START、停止 0.3 s、`NT SERVICE\GocordisIndustrial` 虚拟账户 + 每服务 SID 的 icacls 显式授权后重启并健康；`install-service.ps1` 在 Windows PowerShell 5.1 下需 `Start-Process` 原始命令行传递 binPath，已修复）；
 - 服务账户会话下的 UNC/SMB 凭据与浏览器采集；
 - 真实 SQL Server / MySQL 目标及多目标中途失败恢复；
-- 发布目录中的 SQLite 原生资产在 Windows collectible ALC 下的加载；
+- ~~发布目录中的 SQLite 原生资产在 Windows collectible ALC 下的加载~~ 部署侧已关闭：`pack.sh` 现在为 `net10.0-windows` 宿主种子 `e_sqlite3`（Windows 服务宿主此前缺该原生资产），SCM 验收运行已实际加载；
 - 远程监听与认证代理组合。

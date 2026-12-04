@@ -387,25 +387,29 @@ public sealed class FileConsistencyVerifier(ICollectionLedger ledger)
 
         var declared = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var reserved in ReservedColumns) declared[reserved] = int.MaxValue;
+        // A reserved identity name stays at the sentinel: incrementing
+        // int.MaxValue would overflow into a negative count and report a
+        // delivered identity column as "unmapped" (observed on site files
+        // whose record_id column is also declared by the profile).
+        void Declare(string? name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return;
+            var current = declared.GetValueOrDefault(name);
+            if (current != int.MaxValue) declared[name] = current + 1;
+        }
         if (profile.Columns is { Count: > 0 } columns)
         {
             foreach (var column in columns)
             {
-                if (string.IsNullOrWhiteSpace(column.Source)) continue;
-                declared[column.Source] = declared.GetValueOrDefault(column.Source) + 1;
+                Declare(column.Source);
                 foreach (var alias in column.Aliases ?? [])
-                    if (!string.IsNullOrWhiteSpace(alias))
-                        declared[alias] = declared.GetValueOrDefault(alias) + 1;
+                    Declare(alias);
             }
         }
         else
         {
             foreach (var raw in profile.Mapping.Values)
-            {
-                var source = raw?.ToString();
-                if (!string.IsNullOrWhiteSpace(source))
-                    declared[source] = declared.GetValueOrDefault(source) + 1;
-            }
+                Declare(raw?.ToString());
         }
 
         var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

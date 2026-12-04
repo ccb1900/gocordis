@@ -35,8 +35,15 @@ if ($LASTEXITCODE -eq 0) {
 }
 
 $binPath = '"{0}" "{1}" "{2}" "{3}" "{4}"' -f $cfg.dotnet, $cfg.hostAssembly, $cfg.manifest, $cfg.store, $cfg.address
-& sc.exe create $cfg.serviceName binPath= $binPath start= $cfg.startType displayName= $cfg.displayName | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "sc.exe create failed with $LASTEXITCODE" }
+# The binPath VALUE must arrive as one argv token whose inner quotes survive
+# (CommandLineToArgvW backslash escaping). Windows PowerShell 5.1 native-call
+# quoting cannot express that (it mangles the token and sc.exe fails 1639),
+# so the raw command line goes through Start-Process; a single -ArgumentList
+# string is forwarded verbatim by both 5.1 and pwsh 7.
+$createLine = 'create {0} binPath= "{1}" start= {2} displayName= "{3}"' -f `
+    $cfg.serviceName, $binPath.Replace('"', '\"'), $cfg.startType, $cfg.displayName.Replace('"', '')
+$created = Start-Process sc.exe -ArgumentList $createLine -Wait -PassThru -NoNewWindow
+if ($created.ExitCode -ne 0) { throw "sc.exe create failed with $($created.ExitCode)" }
 
 New-ItemProperty -LiteralPath $serviceKey -Name Environment -PropertyType MultiString -Value $envPairs -Force | Out-Null
 & sc.exe start $cfg.serviceName | Out-Null

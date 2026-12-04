@@ -6,10 +6,10 @@
 
 | 编号 | 需求 | 当前状态 | 目标状态 / 验收证据 |
 |---|---|---|---|
-| PR-01 | Windows 优先部署 | 已有真实 UNC/SMB 会话、打包宿主与旧 Windows runner 证据；`Industrial.PackagedHost` 新增 `net10.0-windows` 目标并用 `UseWindowsService()` 将 SCM Start/Stop 接到同一 `PlatformApplication`；提供配置模板、静态检查、安装/卸载脚本与现场运维手册；本机 macOS 跳过本地 UNC | Windows SCM 启动/停止、服务账户 ACL 与安装包仍需在 Windows runner 上验收；`windows-unc`、`windows-unc-browser` 证据绑定当前代码提交 |
+| PR-01 | Windows 优先部署 | 已有真实 UNC/SMB 会话、打包宿主与旧 Windows runner 证据；`Industrial.PackagedHost` 新增 `net10.0-windows` 目标并用 `UseWindowsService()` 将 SCM Start/Stop 接到同一 `PlatformApplication`；提供配置模板、静态检查、安装/卸载脚本与现场运维手册；**Windows 真机 SCM/ACL 已验收**（`e2e-windows-scm.ps1`：sc.exe create/start/stop/delete、AUTO_START、停止 0.3 s 转换为 `PlatformApplication.StopAsync`、`NT SERVICE\` 虚拟账户 + 每服务 SID 的 icacls 显式授权下重启并健康、卸载清理注册表环境，证据 `artifacts/windows-scm-result.json`）；`install-service.ps1` 已修复 Windows PowerShell 5.1 的 binPath 引号传递（`sc.exe` 1639）；`pack.sh` 已补 `net10.0-windows` 宿主的 SQLite 原生资产种子 | `windows-unc`、`windows-unc-browser` 证据绑定当前代码提交；服务账户会话下的 UNC/SMB 浏览器采集待 CI 证据 |
 | PR-02 | 本地目录采集 | 已实现 `LocalFileSource`，支持目录/单文件路径、静默期与哈希身份 | 保持；`FileDiscoveryStabilityTests`、`BindingRunIntegrityTests` |
 | PR-03 | UNC/SMB 采集 | 已实现凭证会话、`SourceSessionScope` 整工作流 lease 与 Windows E2E；`FileSource.cs` 注释已与整工作流 lease 对齐 | 保持；`UncConnectionLease`、`SourceSessionScope`、Windows runner 证据 |
-| PR-04 | FTP/SFTP 采集 | 部分：FTP/FTPS 已实现（FluentFTP、资源凭证、下载到本地缓存后走同一条 ledger/stage 管线），UI 可选 FTP 资源；**SFTP 未实现，真实 FTP E2E 未绑定** | 真实 FTP E2E；SFTP 作为独立资源类型 |
+| PR-04 | FTP/SFTP 采集 | FTP/FTPS 已实现并**绑定真实 FTP E2E**（`industrial/e2e-ftp.sh`：pyftpdlib 真实 FTP 服务器 + FluentFTP 真实客户端，三机三种现场 CSV 语料——表头/无表头 `columnMap`/前置工单键值段——经 凭证 vault → FTP 资源 → 真实连接测试 → FileProfile → 发布工作流 → 绑定 → FTP 下载本地缓存 → 同一 ledger/stage/delivery 管线 → SQLite 目标，交付 Succeeded 行数精确 3/3/2、文件校验三元组一致、目标表值校验通过，证据 `artifacts/ftp-result.json`）；该 E2E 曾暴露并修复 `FileConsistency.Coverage` 的保留列计数下溢（Profile 显式声明 `record_id` 列源时 int.MaxValue+1 溢出为假"未入库"告警）；**SFTP 未实现** | SFTP 作为独立资源类型 |
 | PR-05 | 单个文件监听 | 已实现：`file` 触发器由现有 Timer 轮询资源，发现身份变化后运行已发布工作流；幂等 ledger 防重复；**浏览器配置 E2E 与重启重放尚未绑定** | 浏览器配置 E2E 与重启后重放验证 |
 | PR-06 | 多种格式：有/无表头 | CSV 支持 `hasHeaderRecord`；Excel 用 `headerRow`；无表头可通过 `columnMap` 映射 `ColumnN`；`.log/.txt` 已纳入通用 reader broker 并有真实目标表 E2E | 保持；混合格式继续以 FileProfile 为唯一配置权威 |
 | PR-07 | 扩展名 `.log` / `.txt` | 已实现：FileProfile 的 `reader.extensions` 扩展发现集合；通用 broker 路由 `.log/.txt` 到同一个 `CsvRecordReader`，无新插件；真实 `.log` 文件已走完 发布工作流 → 目标表 全链 E2E | 保持；界面引导文案 |

@@ -18,7 +18,7 @@ mkdir -p "$OUT/source"
 printf 'record_id,reading\npackaged-1,42\n' > "$OUT/source/recent.csv"
 touch -t 202611250900 "$OUT/source/recent.csv"
 
-DOTNET_ROLL_FORWARD=LatestMajor bash "$ROOT/industrial/pack.sh" "$OUT" >/dev/null
+DOTNET_ROLL_FORWARD=LatestMajor bash "$ROOT/industrial/pack.sh" "$OUT"
 
 DOTNET_ROLL_FORWARD=LatestMajor \
 GOCORDIS_INDUSTRIAL_ROOT="$OUT/runtime" \

@@ -9,7 +9,11 @@ STORE="$OUT/store"
 MANIFEST="$OUT/gocordis.app.json"
 mkdir -p "$OUT/packages" "$STORE"
 
-dotnet build "$ROOT/industrial/Industrial.slnx" --nologo -m:1 >/dev/null
+# The gate pre-builds the solution and skips this step via the signal, so a
+# lane never races another msbuild over the same obj trees.
+if [ "${GOCORDIS_SKIP_DOTNET_BUILD:-0}" != "1" ]; then
+  dotnet build "$ROOT/industrial/Industrial.slnx" --nologo -m:1 >/dev/null
+fi
 dotnet build "$ROOT/tools/Gocordis.Cli/Gocordis.Cli.csproj" --nologo -v q
 CLI=(dotnet "$ROOT/tools/Gocordis.Cli/bin/Debug/net10.0/Gocordis.Cli.dll")
 

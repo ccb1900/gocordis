@@ -46,13 +46,16 @@ run_to_retry() { local dir="$1"; shift; local name="$1"; shift
 run_to "$T" build-platform bash -c 'dotnet build Gocordis.sln --nologo -m:1 -v q'
 run_to "$T" build-industrial bash -c 'dotnet build industrial/Industrial.slnx --nologo -m:1 -v q'
 run_to "$T" build-web bash -c 'cd industrial/web && npm run build'
-for build in build-platform build-industrial build-web; do
+run_to "$T" build-database bash -c 'dotnet build industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --nologo -m:1 -v q'
+for build in build-platform build-industrial build-web build-database; do
   if [ "$(cat "$T/$build.code")" != "0" ]; then
     echo "phase-0 build failed: $build (log: $T/$build.log)" >&2
     exit 1
   fi
 done
 export GOCORDIS_REUSE_WEB_BUILD=1
+# Phase 0 built every dotnet binary; lanes must never race another msbuild.
+export GOCORDIS_SKIP_DOTNET_BUILD=1
 
 # ---- Lane A: platform tests (Gocordis.sln), same command as serial ----
 (
@@ -106,9 +109,9 @@ export GOCORDIS_REUSE_WEB_BUILD=1
 # is not a member of Industrial.slnx, so — exactly like the serial gate — the
 # sink suites run only as these opt-in named rows against real servers) ----
 (
-  run_to "$T" industrial-sqlserver bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~SqlServerSink'
-  run_to "$T" industrial-mysql bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~MySqlSink'
-  run_to "$T" windows-unc bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~WindowsUnc'
+  run_to "$T" industrial-sqlserver bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --no-build --nologo -m:1 --filter FullyQualifiedName~SqlServerSink'
+  run_to "$T" industrial-mysql bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --no-build --nologo -m:1 --filter FullyQualifiedName~MySqlSink'
+  run_to "$T" windows-unc bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --no-build --nologo -m:1 --filter FullyQualifiedName~WindowsUnc'
   run_to "$T" industrial-postgresql bash "$ROOT/industrial/e2e-database.sh"
   touch "$T/G.done"
 ) & PG=$!

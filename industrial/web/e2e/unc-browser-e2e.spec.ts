@@ -28,7 +28,8 @@ test("blank environment: UI creates UNC machine, credential and resource, reads 
   await page.getByRole("button", { name: "新建凭证" }).click();
   await page.getByLabel("凭证 ID").fill("unc-credential");
   await page.getByLabel("凭证名称").fill("UNC credential");
-  await choose(page, "凭证类型", "domain-account");
+  // The select renders localized labels ("域账号"), not the raw kind value.
+  await choose(page, "凭证类型", "域账号");
   await page.getByLabel("用户名", { exact: true }).fill(userA);
   await page.getByLabel("密码", { exact: true }).fill(passwordA);
   const credentialSaved = page.waitForResponse(response =>

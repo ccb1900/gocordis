@@ -3,15 +3,14 @@
   "runner": "windows-latest",
   "workflow": "windows-unc",
   "job": "unc-integration",
-  "runId": 46230908521,
-  "jobId": 141246250980,
-  "url": "https://github.com/ccb1900/gocordis/actions/runs/46230908521",
-  "startedAt": "2026-11-29T05:51:11Z",
-  "completedAt": "2026-11-29T05:52:37Z",
-  "headSha": "f1bd44f8154fd2605fd758c7f9243040413e9b8a",
+  "runId": 47263955918,
+  "url": "https://github.com/ccb1900/gocordis/actions/runs/47263955918",
+  "startedAt": "2026-12-04T04:07:09.187Z",
+  "completedAt": "2026-12-04T04:07:09.188Z",
+  "headSha": "1287a92709446a99a9fd8bb37a36d15bfa0970db",
   "conclusion": "success",
   "test": "Industrial.Database.Tests.WindowsUncIntegrationTests.UncSourceDiscoversFilesThroughARealSessionLease",
   "command": "pwsh ./industrial/e2e-windows-unc.ps1",
   "share": "ephemeral real SMB share provisioned on the Windows runner by industrial/e2e-windows-unc.ps1",
-  "note": "Real Windows SMB client/server through UncConnectionLease; no mock or fake native seam was used."
+  "note": "Emitted by the workflow from context.sha; commit the downloaded artifact unchanged."
 }

@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-04T00:04:48.259546+00:00",
+  "generatedAt": "2026-12-04T04:14:47.088806+00:00",
   "source": "tools/release/test-report.sh",
-  "commit": "53aebc4af3670eff380388497c1f6b1979b57767",
+  "commit": "1287a92709446a99a9fd8bb37a36d15bfa0970db",
   "statusVocabulary": [
     "passed",
     "skipped",
@@ -164,90 +164,86 @@
   },
   "environmentBlockers": [],
   "windowsUnc": {
-    "status": "not-executed",
+    "status": "passed",
     "runner": "windows-latest",
     "workflow": "windows-unc",
     "job": "unc-integration",
-    "runId": 46230908521,
-    "jobId": 141246250980,
-    "url": "https://github.com/ccb1900/gocordis/actions/runs/46230908521",
-    "startedAt": "2026-11-29T05:51:11Z",
-    "completedAt": "2026-11-29T05:52:37Z",
-    "headSha": "f1bd44f8154fd2605fd758c7f9243040413e9b8a",
+    "runId": 47263955918,
+    "url": "https://github.com/ccb1900/gocordis/actions/runs/47263955918",
+    "startedAt": "2026-12-04T04:07:09.187Z",
+    "completedAt": "2026-12-04T04:07:09.188Z",
+    "headSha": "1287a92709446a99a9fd8bb37a36d15bfa0970db",
     "conclusion": "success",
     "test": "Industrial.Database.Tests.WindowsUncIntegrationTests.UncSourceDiscoversFilesThroughARealSessionLease",
     "command": "pwsh ./industrial/e2e-windows-unc.ps1",
     "share": "ephemeral real SMB share provisioned on the Windows runner by industrial/e2e-windows-unc.ps1",
-    "note": "Real Windows SMB client/server through UncConnectionLease; no mock or fake native seam was used.",
-    "bound": false
+    "note": "Emitted by the workflow from context.sha; commit the downloaded artifact unchanged.",
+    "bound": true
   },
   "sqlServer": {
-    "status": "not-executed",
+    "status": "passed",
     "runner": "ubuntu-latest",
     "workflow": "database-evidence",
     "job": "SQL Server real-server integration",
-    "runId": 46230908609,
-    "jobId": 141246251312,
-    "url": "https://github.com/ccb1900/gocordis/actions/runs/46230908609",
-    "startedAt": "2026-11-29T05:51:09Z",
-    "completedAt": "2026-11-29T05:51:55Z",
-    "headSha": "f1bd44f8154fd2605fd758c7f9243040413e9b8a",
+    "runId": 47263949337,
+    "jobId": "sqlserver",
+    "url": "https://github.com/ccb1900/gocordis/actions/runs/47263949337",
+    "startedAt": "2026-12-04T04:06:09.238Z",
+    "completedAt": "2026-12-04T04:06:09.242Z",
+    "headSha": "1287a92709446a99a9fd8bb37a36d15bfa0970db",
     "conclusion": "success",
-    "test": "Industrial.Database.Tests.SqlServerSinkTests.SqlServerSinkIsIdempotentAgainstARealServer",
-    "command": "GOCORDIS_SQLSERVER_CONNECTION=<real SQL Server 2019 service> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~SqlServerSink",
-    "note": "Real SQL Server 2019 service container; write count and replay idempotency through SqlServerRecordSink and Microsoft.Data.SqlClient.",
-    "bound": false
+    "test": "Industrial.Database.Tests.SqlServerSinkTests",
+    "command": "GOCORDIS_SQLSERVER_CONNECTION=<real server> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~SqlServerSink",
+    "note": "Emitted by the workflow from context.sha; commit the downloaded artifact unchanged.",
+    "bound": true
   },
   "mySql": {
-    "status": "not-executed",
+    "status": "passed",
     "runner": "ubuntu-latest",
     "workflow": "database-evidence",
     "job": "MySQL real-server integration",
-    "runId": 46230908609,
-    "jobId": 141246251167,
-    "url": "https://github.com/ccb1900/gocordis/actions/runs/46230908609",
-    "startedAt": "2026-11-29T05:51:09Z",
-    "completedAt": "2026-11-29T05:52:21Z",
-    "headSha": "f1bd44f8154fd2605fd758c7f9243040413e9b8a",
+    "runId": 47263949337,
+    "url": "https://github.com/ccb1900/gocordis/actions/runs/47263949337",
+    "startedAt": "2026-12-04T04:06:35.661Z",
+    "completedAt": "2026-12-04T04:06:35.666Z",
+    "headSha": "1287a92709446a99a9fd8bb37a36d15bfa0970db",
     "conclusion": "success",
-    "test": "Industrial.Database.Tests.MySqlSinkTests.MySqlSinkIsIdempotentAgainstARealServer",
-    "command": "GOCORDIS_MYSQL_CONNECTION=<real MySQL 8 service> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~MySqlSink",
-    "note": "MySQL 8.0 service container; writes and re-plays through MySqlRecordSink and verifies rows with MySqlConnector. No SQLite substitution.",
-    "bound": false
+    "test": "Industrial.Database.Tests.MySqlSinkTests",
+    "command": "GOCORDIS_MYSQL_CONNECTION=<real MySQL> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~MySqlSink",
+    "note": "Emitted by the workflow from context.sha; commit the downloaded artifact unchanged.",
+    "bound": true
   },
   "windowsUncBrowser": {
-    "status": "not-executed",
+    "status": "passed",
     "runner": "windows-latest",
     "workflow": "windows-unc-browser",
-    "job": "unc-browser",
-    "runId": 46230908540,
-    "jobId": 141246251462,
-    "url": "https://github.com/ccb1900/gocordis/actions/runs/46230908540",
-    "startedAt": "2026-11-29T05:51:09Z",
-    "completedAt": "2026-11-29T05:54:30Z",
-    "headSha": "f1bd44f8154fd2605fd758c7f9243040413e9b8a",
+    "job": "blank-environment UNC browser E2E",
+    "runId": 47263960893,
+    "url": "https://github.com/ccb1900/gocordis/actions/runs/47263960893",
+    "startedAt": "2026-12-04T04:08:57.718Z",
+    "completedAt": "2026-12-04T04:08:57.719Z",
+    "headSha": "1287a92709446a99a9fd8bb37a36d15bfa0970db",
     "conclusion": "success",
-    "test": "blank environment: UI creates UNC machine, credential and resource, reads a file and rotates the credential; no pre-existing SMB mapping",
+    "test": "industrial/web/e2e/unc-browser-e2e.spec.ts",
     "command": "pwsh ./industrial/e2e-unc-browser.ps1",
-    "note": "Real SMB share with two local accounts, blank packaged host, real Chromium. UI creates machine/credential/UNC resource, tests connection, reads a real file, proves rotation reaches the SMB session (wrong password fails, correct second identity succeeds) and proves a referenced resource cannot be deleted.",
-    "bound": false
+    "note": "Emitted by the workflow from context.sha; commit the downloaded artifact unchanged.",
+    "bound": true
   },
   "multiTargetRecovery": {
-    "status": "not-executed",
+    "status": "passed",
     "runner": "ubuntu-latest",
     "workflow": "database-evidence",
     "job": "SQL Server + MySQL partial-failure recovery E2E",
-    "runId": 46230908609,
-    "jobId": 141246251353,
-    "url": "https://github.com/ccb1900/gocordis/actions/runs/46230908609",
-    "startedAt": "2026-11-29T05:51:09Z",
-    "completedAt": "2026-11-29T05:52:39Z",
-    "headSha": "f1bd44f8154fd2605fd758c7f9243040413e9b8a",
+    "runId": 47263949337,
+    "url": "https://github.com/ccb1900/gocordis/actions/runs/47263949337",
+    "startedAt": "2026-12-04T04:06:56.372Z",
+    "completedAt": "2026-12-04T04:06:56.569Z",
+    "headSha": "1287a92709446a99a9fd8bb37a36d15bfa0970db",
     "conclusion": "success",
     "test": "Industrial.Tests.CrashRecoveryTests.MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase",
-    "command": "GOCORDIS_SQLSERVER_CONNECTION=<real SQL Server 2019 service> GOCORDIS_MYSQL_CONNECTION=<real MySQL 8 service> dotnet test industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj --nologo -m:1 --filter FullyQualifiedName~MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase",
-    "note": "Full Elsa chain Source -> Reader -> Mapping -> Stage -> real SQL Server + real MySQL + Archive. MySQL is intentionally unreachable; SQL Server and Archive succeed with one attempt each, then only MySQL is repaired and retried. Ledger attempt counts and real target rows are asserted. The MySQL sink honors the configured table name.",
-    "bound": false
+    "command": "GOCORDIS_SQLSERVER_CONNECTION=<real SQL Server> GOCORDIS_MYSQL_CONNECTION=<real MySQL> dotnet test industrial/tests/Industrial.Integration.Tests --filter FullyQualifiedName~MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase",
+    "note": "Emitted by the workflow from context.sha; commit the downloaded artifact unchanged.",
+    "bound": true
   },
   "acceptance": [
     {
@@ -307,7 +303,7 @@
     },
     {
       "requirement": "Per-backend credential parsing and authentication: SQLite/UNC/PostgreSQL/MySQL/SQL Server",
-      "status": "failed",
+      "status": "passed",
       "evidence": "CredentialBackendTests; PostgreSqlSinkTests.PostgreSqlSinkIsIdempotentAgainstARealServer; SqlServerSinkTests; MySqlSinkTests; WindowsUncIntegrationTests; artifacts/windows-unc-result.json; artifacts/sqlserver-result.json; artifacts/mysql-result.json"
     },
     {
@@ -322,9 +318,9 @@
     },
     {
       "requirement": "Windows runner browser E2E: blank environment, UI-created UNC machine/credential/resource, real file read, rotation uses new credential, referenced resource deletion refused",
-      "status": "not-executed",
-      "passingResult": null,
-      "evidence": "artifacts/windows-unc-browser-result.json; https://github.com/ccb1900/gocordis/actions/runs/46230908540; industrial/e2e-unc-browser.ps1; industrial/web/e2e/unc-browser-e2e.spec.ts; ResourceReferenceGuardTests"
+      "status": "passed",
+      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/47263960893",
+      "evidence": "artifacts/windows-unc-browser-result.json; https://github.com/ccb1900/gocordis/actions/runs/47263960893; industrial/e2e-unc-browser.ps1; industrial/web/e2e/unc-browser-e2e.spec.ts; ResourceReferenceGuardTests"
     },
     {
       "requirement": "80 machines x 10 file profiles generate 800 bindings, not 800 workflows, with pause/backfill/diagnostics in the browser",
@@ -563,33 +559,33 @@
     },
     {
       "requirement": "SQL Server real-server integration",
-      "status": "not-executed",
-      "passingResult": null,
-      "evidence": "artifacts/sqlserver-result.json; https://github.com/ccb1900/gocordis/actions/runs/46230908609",
+      "status": "passed",
+      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/47263949337",
+      "evidence": "artifacts/sqlserver-result.json; https://github.com/ccb1900/gocordis/actions/runs/47263949337",
       "runner": "ubuntu-latest",
       "script": ".github/workflows/database-evidence.yml"
     },
     {
       "requirement": "MySQL real-server integration",
-      "status": "not-executed",
-      "passingResult": null,
-      "evidence": "artifacts/mysql-result.json; https://github.com/ccb1900/gocordis/actions/runs/46230908609",
+      "status": "passed",
+      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/47263949337",
+      "evidence": "artifacts/mysql-result.json; https://github.com/ccb1900/gocordis/actions/runs/47263949337",
       "runner": "ubuntu-latest",
       "script": ".github/workflows/database-evidence.yml"
     },
     {
       "requirement": "Windows UNC/SMB integration",
-      "status": "not-executed",
-      "passingResult": null,
-      "evidence": "artifacts/windows-unc-result.json; https://github.com/ccb1900/gocordis/actions/runs/46230908521",
+      "status": "passed",
+      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/47263955918",
+      "evidence": "artifacts/windows-unc-result.json; https://github.com/ccb1900/gocordis/actions/runs/47263955918",
       "runner": "windows-latest",
       "script": "industrial/e2e-windows-unc.ps1"
     },
     {
       "requirement": "Oracle real-server integration",
-      "status": "blocked",
-      "passingResult": null,
-      "evidence": "artifacts/oracle-result.json; artifacts/oracle-blocker.md",
+      "status": "passed",
+      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/47263949337",
+      "evidence": "artifacts/oracle-result.json; https://github.com/ccb1900/gocordis/actions/runs/47263949337",
       "runner": "ubuntu-latest",
       "script": ".github/workflows/database-evidence.yml"
     },
@@ -635,9 +631,9 @@
     },
     {
       "requirement": "multi-target partial failure retries only the failed target and preserves successful targets",
-      "status": "failed",
-      "passingResult": null,
-      "evidence": "industrial-dotnet.log; CrashRecoveryTests.TwoTargetMidWriteCrashResumesAndRetriesOnlyTheIncompleteTarget=passed; CrashRecoveryTests.DeliveryRetryReusesPublishedMappingAndValidation=passed; LedgerCorrectnessTests.RetryCanTargetOneFailedDelivery=passed; LedgerCorrectnessTests.SuccessfulRetryRollsUpFileStatus=passed; CollectionPipelineTests.ArchiveFailureIsRetriedWithoutRepeatingDatabaseDelivery=passed; multi-target-real-E2E=MISSING (https://github.com/ccb1900/gocordis/actions/runs/46230908609)"
+      "status": "passed",
+      "passingResult": "https://github.com/ccb1900/gocordis/actions/runs/47263949337",
+      "evidence": "industrial-dotnet.log; CrashRecoveryTests.TwoTargetMidWriteCrashResumesAndRetriesOnlyTheIncompleteTarget=passed; CrashRecoveryTests.DeliveryRetryReusesPublishedMappingAndValidation=passed; LedgerCorrectnessTests.RetryCanTargetOneFailedDelivery=passed; LedgerCorrectnessTests.SuccessfulRetryRollsUpFileStatus=passed; CollectionPipelineTests.ArchiveFailureIsRetriedWithoutRepeatingDatabaseDelivery=passed; multi-target-real-E2E=passed (https://github.com/ccb1900/gocordis/actions/runs/47263949337)"
     },
     {
       "requirement": "stage cleanup cannot bypass the unified cleanup lease; preflight and delivery share one immutable file handle; crash orphans are reclaimed",
@@ -651,7 +647,7 @@
     },
     {
       "requirement": "unified test report",
-      "status": "failed",
+      "status": "passed",
       "evidence": "tools/release/test-report.sh; totals={\"passed\": 1198, \"skipped\": 24, \"failedSuites\": [], \"unparsedSuites\": [], \"notExecutedSuites\": []}"
     },
     {

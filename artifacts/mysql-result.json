@@ -3,14 +3,13 @@
   "runner": "ubuntu-latest",
   "workflow": "database-evidence",
   "job": "MySQL real-server integration",
-  "runId": 46230908609,
-  "jobId": 141246251167,
-  "url": "https://github.com/ccb1900/gocordis/actions/runs/46230908609",
-  "startedAt": "2026-11-29T05:51:09Z",
-  "completedAt": "2026-11-29T05:52:21Z",
-  "headSha": "f1bd44f8154fd2605fd758c7f9243040413e9b8a",
+  "runId": 47263949337,
+  "url": "https://github.com/ccb1900/gocordis/actions/runs/47263949337",
+  "startedAt": "2026-12-04T04:06:35.661Z",
+  "completedAt": "2026-12-04T04:06:35.666Z",
+  "headSha": "1287a92709446a99a9fd8bb37a36d15bfa0970db",
   "conclusion": "success",
-  "test": "Industrial.Database.Tests.MySqlSinkTests.MySqlSinkIsIdempotentAgainstARealServer",
-  "command": "GOCORDIS_MYSQL_CONNECTION=<real MySQL 8 service> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~MySqlSink",
-  "note": "MySQL 8.0 service container; writes and re-plays through MySqlRecordSink and verifies rows with MySqlConnector. No SQLite substitution."
+  "test": "Industrial.Database.Tests.MySqlSinkTests",
+  "command": "GOCORDIS_MYSQL_CONNECTION=<real MySQL> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~MySqlSink",
+  "note": "Emitted by the workflow from context.sha; commit the downloaded artifact unchanged."
 }

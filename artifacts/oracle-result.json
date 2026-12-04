@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "runner": "ubuntu-latest",
+  "workflow": "database-evidence",
+  "job": "Oracle real-server integration",
+  "runId": 47263949337,
+  "url": "https://github.com/ccb1900/gocordis/actions/runs/47263949337",
+  "startedAt": "2026-12-04T04:06:36.060Z",
+  "completedAt": "2026-12-04T04:06:36.066Z",
+  "headSha": "1287a92709446a99a9fd8bb37a36d15bfa0970db",
+  "conclusion": "success",
+  "test": "Industrial.Database.Tests.OracleSinkTests",
+  "command": "GOCORDIS_ORACLE_CONNECTION=<real Oracle XE> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~OracleSink",
+  "note": "gvenzl/oracle-xe:11-faststart service container; file_key registry, typed columns and batched windows through OracleRecordSink. Emitted by the workflow from context.sha; commit the downloaded artifact unchanged."
+}

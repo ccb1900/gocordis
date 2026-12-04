@@ -113,6 +113,7 @@ export GOCORDIS_SKIP_DOTNET_BUILD=1
   run_to "$T" industrial-mysql bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --no-build --nologo -m:1 --filter FullyQualifiedName~MySqlSink'
   run_to "$T" windows-unc bash -c 'DOTNET_ROLL_FORWARD=LatestMajor dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --no-build --nologo -m:1 --filter FullyQualifiedName~WindowsUnc'
   run_to "$T" industrial-postgresql bash "$ROOT/industrial/e2e-database.sh"
+  run_to "$T" industrial-ftp bash "$ROOT/industrial/e2e-ftp.sh"
   touch "$T/G.done"
 ) & PG=$!
 
@@ -136,7 +137,7 @@ cat "$T/build-web.code" "$T/frontend-test.code" | grep -qv '^0$' \
 
 # ---- Copy the suites that run as one command in a lane ----
 for suite in industrial-browser-e2e industrial-user-flow industrial-packaged-e2e \
-  industrial-postgresql industrial-sqlserver industrial-mysql windows-unc \
+  industrial-postgresql industrial-ftp industrial-sqlserver industrial-mysql windows-unc \
   console-runtime console-shell builtin-webconsole builtin-control-plane \
   builtin-insight plugin-kit; do
   cp "$T/$suite.log" "$OUT/$suite.log"

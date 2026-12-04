@@ -1,10 +1,10 @@
 {
   "status": "passed",
-  "runner": "J1300-21",
+  "runner": "local",
   "workflow": "ftp-e2e",
   "job": "real-ftp-collection",
-  "completedAt": "2026-12-04T04:30:30Z",
-  "headSha": "a6ab8fa97d40b83b6e26b2309312369b6453fbf6",
+  "completedAt": "2026-12-04T13:47:44Z",
+  "headSha": "a86b1d60de31d876fd84a10bf4c6f4ac4725a37e",
   "conclusion": "success",
   "command": "bash industrial/e2e-ftp.sh",
   "server": "real FTP server (pyftpdlib) on 127.0.0.1:2121, auth credential via vault",

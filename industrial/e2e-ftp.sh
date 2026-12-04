@@ -24,24 +24,37 @@ PASSIVE_TO="${FTP_E2E_PASSIVE_TO:-61100}"
 rm -rf "$OUT"
 mkdir -p "$OUT/source" "$OUT/ftp-root/M01" "$OUT/ftp-root/M02" "$OUT/ftp-root/M03"
 
-SHIM="$OUT/shim"
-mkdir -p "$SHIM"
-if ! python3 -c "import sys" >/dev/null 2>&1; then
-  printf '#!/usr/bin/env bash\nexec python "$@"\n' > "$SHIM/python3"
-  chmod +x "$SHIM/python3"
-  PATH="$SHIM:$PATH"
-fi
-export PATH
 if command -v cygpath >/dev/null 2>&1; then OUT_WIN=$(cygpath -w "$OUT"); else OUT_WIN="$OUT"; fi
 
-if ! python -c "import pyftpdlib" >/dev/null 2>&1; then
-  echo "installing pyftpdlib (real FTP server for this E2E)"
-  python -m pip install --quiet pyftpdlib
+# One interpreter for every call site: macOS ships python3 without a
+# `python` alias, Windows Git Bash often only has `python`. When the
+# python3 on PATH is a silent stub (Microsoft Store), shim it to the
+# resolved interpreter.
+PYTHON=python
+if ! command -v "$PYTHON" >/dev/null 2>&1; then PYTHON=python3; fi
+if ! "$PYTHON" -c "import sys" >/dev/null 2>&1; then
+  SHIM="$OUT/shim"
+  mkdir -p "$SHIM"
+  printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$(command -v "$PYTHON")" > "$SHIM/python3"
+  chmod +x "$SHIM/python3"
+  PATH="$SHIM:$PATH"
+  export PATH
+fi
+# pyftpdlib installs into a venv under OUT: PEP 668 forbids pip into the
+# system interpreter on macOS/many Linux distros, and OUT is rebuilt fresh
+# on every run. The venv interpreter serves every call site below.
+VPY="$OUT/venv/bin/python"
+if [ ! -x "$VPY" ] && [ -x "$OUT/venv/Scripts/python.exe" ]; then VPY="$OUT/venv/Scripts/python.exe"; fi
+if [ ! -x "$VPY" ]; then
+  "$PYTHON" -m venv "$OUT/venv"
+fi
+if ! "$VPY" -c "import pyftpdlib" >/dev/null 2>&1; then
+  "$VPY" -m pip install --quiet pyftpdlib
 fi
 
 # The binding run collects the business day encoded in the file name, so the
 # corpus stamp is computed in the binding's business timezone, not UTC.
-STAMP=$(python - <<'PY'
+STAMP=$("$VPY" - <<'PY'
 from datetime import datetime, timedelta, timezone
 # China has no DST, so a fixed +08:00 offset is the exact Asia/Shanghai day
 # arithmetic without depending on the optional tzdata package on Windows.
@@ -51,7 +64,7 @@ print(yesterday.strftime("%Y%m%d"))
 PY
 )
 
-python - "$FTP_PORT" <<'PY'
+"$VPY" - "$FTP_PORT" <<'PY'
 import socket, sys
 try:
     with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=1):
@@ -83,7 +96,7 @@ record_id,reading
 CSV
 
 # --- real FTP server --------------------------------------------------------
-python - "$OUT/ftp-root" "$FTP_PORT" "$FTP_USER" "$FTP_PASS" \
+"$VPY" - "$OUT/ftp-root" "$FTP_PORT" "$FTP_USER" "$FTP_PASS" \
     "$PASSIVE_FROM" "$PASSIVE_TO" >"$OUT/ftp-server.log" 2>&1 <<'PY' &
 import sys
 from pyftpdlib.authorizers import DummyAuthorizer
@@ -104,7 +117,7 @@ FTP_PID=$!
 HOST_PID=""
 trap 'status=$?; [ -n "$FTP_PID" ] && kill -9 "$FTP_PID" 2>/dev/null || true; [ -n "$HOST_PID" ] && kill -9 "$HOST_PID" 2>/dev/null || true; if [ "$status" -eq 0 ] && [ "${GOCORDIS_KEEP_TEST_ARTIFACTS:-0}" != 1 ]; then rm -rf -- "$OUT"; fi; exit "$status"' EXIT
 
-python - "$FTP_PORT" <<'PY'
+"$VPY" - "$FTP_PORT" <<'PY'
 import socket, sys, time
 for _ in range(50):
     try:
@@ -144,7 +157,7 @@ post() { curl -fsS -X POST "$URL/api/command/industrial/$1" \
   -H 'content-type: application/json' --data "$2" >/dev/null; }
 
 # --- credentials and FTP resources through the product API ------------------
-post save-credential "$(python - "$FTP_USER" "$FTP_PASS" <<'PY'
+post save-credential "$("$VPY" - "$FTP_USER" "$FTP_PASS" <<'PY'
 import json, sys
 print(json.dumps({
     "id": "ftp-collect", "name": "FTP collector",
@@ -156,16 +169,18 @@ PY
 
 for m in m01 m02 m03; do
   machine=$(echo "$m" | tr '[:lower:]' '[:upper:]')
-  post save-resource "$(python - "$m" "$machine" "$FTP_PORT" "$OUT_WIN" <<'PY'
-import json, sys
-machine, machine_upper, ftp_port, out_win = sys.argv[1:5]
+  post save-resource "$("$VPY" - "$m" "$machine" "$FTP_PORT" "$OUT" <<'PY'
+import json, os, sys
+machine, machine_upper, ftp_port, out = sys.argv[1:5]
+# os.path.join keeps Windows backslashes on Windows and forward slashes
+# elsewhere — a literal "\ftp-cache" directory name breaks POSIX caches.
 print(json.dumps({
     "id": f"ftp-{machine}", "name": f"FTP {machine_upper}",
     "type": "ftp", "provider": "local",
     "config": {
         "host": "127.0.0.1", "port": ftp_port, "encryption": "none",
         "root": f"/{machine_upper}",
-        "cacheRoot": out_win + "\\ftp-cache\\ftp-" + machine,
+        "cacheRoot": os.path.join(out, "ftp-cache", "ftp-" + machine),
     },
     "credentialId": "ftp-collect", "enabled": True,
 }))
@@ -183,7 +198,7 @@ for m in m01 m02 m03; do
   curl -fsS -X POST "$URL/api/command/industrial/test-resource" \
     -H 'content-type: application/json' --data "{\"id\": \"ftp-$m\"}" >/dev/null
 done
-curl -fsS "$URL/api/query/industrial/resource-tests" | python -c 'import json, sys
+curl -fsS "$URL/api/query/industrial/resource-tests" | "$VPY" -c 'import json, sys
 tests = json.load(sys.stdin)["data"]
 assert len(tests) == 3, tests
 assert all(entry["ok"] is True for entry in tests), tests'
@@ -250,7 +265,7 @@ workflow ftp-flow-m02 ftp-m02 target-m02
 workflow ftp-flow-m03 ftp-m03 target-m03
 
 # --- bindings: the real deployment relationship -----------------------------
-post import-bindings "$(python <<'PY'
+post import-bindings "$("$VPY" <<'PY'
 import json
 header = ("id,name,machineId,workflowId,workflowVersion,fileProfileId,"
           "sourceResourceId,targetResourceIds,triggerKind,cron,parameters,timezone")
@@ -268,7 +283,7 @@ for m in m01 m02 m03; do
 done
 
 # --- delivery evidence: ledger deliveries, file checks, target rows ---------
-python - "$PORT" "$OUT_WIN" "$STAMP" <<PY
+"$VPY" - "$PORT" "$OUT_WIN" "$STAMP" <<PY
 import json, os, sqlite3, sys, time, urllib.request
 
 port, out, stamp = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -328,7 +343,7 @@ PY
 # Published only after every assertion above succeeded; the evidence JSON is
 # the verbatim artifact for the PR-04 acceptance row.
 head_sha=$(git -C "$ROOT" rev-parse HEAD)
-python - "$ROOT" "$head_sha" "$FTP_PORT" "$STAMP" <<'PY'
+"$VPY" - "$ROOT" "$head_sha" "$FTP_PORT" "$STAMP" <<'PY'
 import datetime, json, os, sys
 
 repo, head_sha, ftp_port, stamp = sys.argv[1:5]

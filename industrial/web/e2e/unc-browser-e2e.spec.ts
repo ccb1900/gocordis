@@ -79,7 +79,12 @@ test("blank environment: UI creates UNC machine, credential and resource, reads 
   await choose(page, "数据来源", `UNC source (filesystem.unc)`);
   await chooseAntdMany(page, "目标资源 ID 列表", ["UNC target (sqlite)"]);
   await page.getByRole("button", { name: "创建并发布" }).click();
-  await expect(page).toHaveURL(/\/industrial\/designer\?workflowId=quick-/);
+  // The wizard lands on the binding page with the workflow and profile
+  // preselected (PR-09 semantics); the designer remains the debug path.
+  await expect(page).toHaveURL(/\/industrial\/bindings\?workflowId=quick-/);
+  const wizardWorkflowId = new URL(page.url()).searchParams.get("workflowId");
+  expect(wizardWorkflowId).toBeTruthy();
+  await page.goto(`/industrial/designer?workflowId=${encodeURIComponent(wizardWorkflowId!)}`);
   await page.getByRole("button", { name: /运\s*行/ }).click();
 
   await expect.poll(async () => {

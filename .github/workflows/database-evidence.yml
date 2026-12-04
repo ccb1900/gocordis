@@ -259,6 +259,11 @@ jobs:
     name: Oracle real-server integration
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Oracle 11g's timezone table has no mapping for the runner's
+      # "Etc/UTC" IANA id — ODP.NET then fails every connection with
+      # ORA-01882. Pin the process timezone to a region 11g knows.
+      TZ: Asia/Shanghai
     services:
       oracle:
         image: gvenzl/oracle-xe:11-faststart

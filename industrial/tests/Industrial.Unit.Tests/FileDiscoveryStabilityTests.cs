@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Industrial.Contracts;
 using Industrial.Core;
 
@@ -77,6 +78,21 @@ public sealed class FileDiscoveryStabilityTests
             new DateTimeOffset(2031, 5, 6, 0, 0, 0, TimeSpan.Zero));
         Assert.Equal(plain.Key, dated.Key);
         Assert.Equal(plain.ContentHash, dated.ContentHash);
+    }
+
+    [Fact]
+    public void IdentityKeyMatchesGoDefaultContentHashConvention()
+    {
+        using var temp = new TempRoot();
+        var path = Path.Combine(temp.Root, "20260101.csv");
+        File.WriteAllText(path, "a,b\n1,2\n");
+
+        var identity = FileIdentityFactory.Create(path, temp.Root, "line-1");
+
+        // Go FileIdentity.Identity() with dedupe_content_hash=true (the
+        // default): SourceID|Path|lowercase-hex SHA256, no length component.
+        var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+        Assert.Equal($"line-1|{Path.GetFullPath(path)}|{hash}", identity.Key);
     }
 
     [Fact]

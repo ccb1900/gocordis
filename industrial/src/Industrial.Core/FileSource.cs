@@ -106,10 +106,15 @@ public static class FileIdentityFactory
         var full = Path.GetFullPath(fullPath);
         var relative = Path.GetRelativePath(root, full).Replace('\\', '/');
         using var stream = File.OpenRead(full);
-        var hash = Convert.ToHexString(SHA256.HashData(stream));
+        // Cross-version identity: Go's FileIdentity.Identity() with the
+        // default dedupe_content_hash=true is SourceID|Path|lowercase SHA256
+        // — no length, and the full walked path rather than a root-relative
+        // one. Matching it byte-for-byte is what lets C# find file_key rows
+        // already registered by Go in the shared production tables.
+        var hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
         var info = new FileInfo(full);
         return new FileIdentity(
-            $"{resourceId}|{relative}|{info.Length}|{hash}",
+            $"{resourceId}|{full}|{hash}",
             relative,
             info.Length,
             new DateTimeOffset(info.LastWriteTimeUtc),
@@ -125,7 +130,7 @@ public static class FileIdentityFactory
         string resourceId, string contentHash, DateTimeOffset? sourceDate = null)
     {
         using var stream = File.OpenRead(snapshotPath);
-        var hash = Convert.ToHexString(SHA256.HashData(stream));
+        var hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
         if (!string.Equals(hash, contentHash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("immutable snapshot hash does not match its identity");
         var info = new FileInfo(snapshotPath);

@@ -117,9 +117,7 @@ public static partial class SinkColumns
                 "bigint" => long.Parse(value, CultureInfo.InvariantCulture),
                 "float" or "double" or "decimal" =>
                     double.Parse(value, CultureInfo.InvariantCulture),
-                "bool" or "boolean" =>
-                    value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase) ||
-                    value.Trim() == "1",
+                "bool" or "boolean" => ParseBool(value),
                 "timestamp" or "datetime" => DateTimeOffset.Parse(
                     value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
                 "date" => DateOnly.Parse(value, CultureInfo.InvariantCulture),
@@ -145,9 +143,7 @@ public static partial class SinkColumns
                 "bigint" => long.Parse(value, CultureInfo.InvariantCulture),
                 "float" or "double" or "decimal" =>
                     double.Parse(value, CultureInfo.InvariantCulture),
-                "bool" or "boolean" =>
-                    value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase) ||
-                    value.Trim() == "1",
+                "bool" or "boolean" => ParseBool(value),
                 "timestamp" or "datetime" => DateTime.Parse(
                     value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
                 "date" => DateOnly.Parse(value, CultureInfo.InvariantCulture),
@@ -166,9 +162,19 @@ public static partial class SinkColumns
     {
         if (value is null) return null;
         return TypeName(type) is "bool" or "boolean"
-            ? (value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase) || value.Trim() == "1" ? 1 : 0)
+            ? (ParseBool(value) ? 1 : 0)
             : value;
     }
+
+    /// <summary>Accept exactly Go's strconv.ParseBool set; an unrecognised
+    /// value is an error, never a silent false. An unparseable value must not
+    /// become a different business value in a shared production table.</summary>
+    public static bool ParseBool(string value) => value.Trim() switch
+    {
+        "1" or "t" or "T" or "TRUE" or "true" or "True" => true,
+        "0" or "f" or "F" or "FALSE" or "false" or "False" => false,
+        _ => throw new FormatException($"value '{value}' is not a valid bool"),
+    };
 
     public static string Sqlite(string name) => $"\"{name.Replace("\"", "\"\"")}\"";
     public static string SqlServer(string name) => $"[{name.Replace("]", "]]")}]";

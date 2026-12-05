@@ -36,11 +36,7 @@ public static partial class SinkColumns
                 "bigint" => long.Parse(value, CultureInfo.InvariantCulture),
                 "float" or "double" or "decimal" =>
                     double.Parse(value, CultureInfo.InvariantCulture),
-                "bool" or "boolean" =>
-                    value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase) ||
-                    value.Trim() == "1"
-                        ? 1L
-                        : 0L,
+                "bool" or "boolean" => ParseBool(value) ? 1L : 0L,
                 "timestamp" or "datetime" => DateTime.Parse(
                     value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
                 "date" => DateTime.Parse(

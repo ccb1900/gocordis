@@ -6,6 +6,7 @@
   "hostAssembly": "C:\\gocordis\\host\\net10.0-windows\\Industrial.PackagedHost.dll",
   "manifest": "C:\\gocordis\\app\\gocordis.app.json",
   "store": "C:\\gocordis\\app\\store",
+  "logsDir": "C:\\gocordis\\app\\logs",
   "address": "http://127.0.0.1:8170",
   "environment": {
     "GOCORDIS_INDUSTRIAL_ROOT": "C:\\gocordis\\data",

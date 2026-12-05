@@ -261,6 +261,15 @@ test("a user repairs a failed target and retries only that delivery", async ({ p
     data: { workflowId: retryFlow.workflowId, resourceId: "source-1" },
   });
 
+  // Wait at the API layer first: under a loaded gate the Elsa run can lag
+  // the accepted command by seconds, and the UI row only appears after the
+  // delivery has actually failed.
+  await expect.poll(async () => {
+    const center = await (await page.request.get("/api/query/industrial/execution-center")).json();
+    return (center.data?.deliveries ?? []).some((delivery: { targetId: string; status: string }) =>
+      delivery.targetId === "broken-target" && delivery.status === "Failed");
+  }, { timeout: 30_000 }).toBe(true);
+
   await page.goto("/industrial/executions");
   // Other specs reuse the broken-target resource, so multiple failed rows
   // may exist; any failed broken-target delivery is repairable here.

@@ -11,7 +11,13 @@ export default defineConfig({
   use: {
     baseURL,
     ...devices["Desktop Chrome"],
-    viewport: { width: 1600, height: 900 },
+    // Shop-floor PCs are the deployment target; 1366x768 is the acceptance
+    // viewport, not an afterthought. Wide layout keeps a regression lane.
+    viewport: { width: 1366, height: 768 },
     screenshot: "only-on-failure",
   },
+  projects: [
+    { name: "shop-floor" },
+    { name: "wide-regression", use: { viewport: { width: 1920, height: 1080 } } },
+  ],
 });

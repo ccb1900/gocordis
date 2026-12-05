@@ -28,6 +28,7 @@ export function CredentialConsole({ block, ctx }: { block?: { query?: string }; 
   const [token, setToken] = useState("");
   const [secret, setSecret] = useState("");
   const [rotating, setRotating] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<CredentialRow | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -123,7 +124,7 @@ export function CredentialConsole({ block, ctx }: { block?: { query?: string }; 
             render: (_: unknown, row: CredentialRow) => (
               <Space>
                 <Button size="small" onClick={() => openRotate(row)}>轮换</Button>
-                <Button size="small" danger onClick={() => void remove(row)}>删除</Button>
+                <Button size="small" danger onClick={() => setPendingDelete(row)}>删除</Button>
               </Space>
             ),
           },
@@ -184,6 +185,23 @@ export function CredentialConsole({ block, ctx }: { block?: { query?: string }; 
           </Field>
           {error && <Typography.Text type="danger">{error}</Typography.Text>}
         </Space>
+      </Modal>
+      <Modal
+        open={pendingDelete !== null}
+        title="确认删除凭证"
+        okText="删除"
+        okButtonProps={{ danger: true }}
+        cancelText="取消"
+        onCancel={() => setPendingDelete(null)}
+        onOk={async () => {
+          const row = pendingDelete!;
+          setPendingDelete(null);
+          await remove(row);
+        }}
+      >
+        <Typography.Paragraph>
+          删除凭证「{pendingDelete?.name}」？此操作不可撤销；被资源引用的凭证会被拒绝删除。
+        </Typography.Paragraph>
       </Modal>
     </Space>
   );

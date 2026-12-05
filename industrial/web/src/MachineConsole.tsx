@@ -52,6 +52,7 @@ export function MachineConsole({ block, ctx }: {
   const [credentialId, setCredentialId] = useState<string | undefined>();
   const [group, setGroup] = useState("");
   const [enabled, setEnabled] = useState(true);
+  const [pendingDelete, setPendingDelete] = useState<MachineRow | null>(null);
   const [focusId, setFocusId] = useState(() =>
     new URLSearchParams(window.location.search).get("machineId") ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -172,7 +173,7 @@ export function MachineConsole({ block, ctx }: {
                 onClick={() => { window.location.href = `/industrial/bindings?machineId=${encodeURIComponent(row.id)}`; }}>
                 采集配置
               </Button>
-              <Button size="small" danger onClick={() => void remove(row)}>删除</Button>
+              <Button size="small" danger onClick={() => setPendingDelete(row)}>删除</Button>
             </Space> },
         ]} />
       <Typography.Title level={5} style={{ margin: 0 }}>资源归属</Typography.Title>
@@ -217,6 +218,23 @@ export function MachineConsole({ block, ctx }: {
               }))} />
           </Field>
         </Space>
+      </Modal>
+      <Modal
+        open={pendingDelete !== null}
+        title="确认删除机台"
+        okText="删除"
+        okButtonProps={{ danger: true }}
+        cancelText="取消"
+        onCancel={() => setPendingDelete(null)}
+        onOk={async () => {
+          const row = pendingDelete!;
+          setPendingDelete(null);
+          await remove(row);
+        }}
+      >
+        <Typography.Paragraph>
+          删除机台「{pendingDelete?.name}」？此操作不可撤销；该机台名下的采集绑定会一并失去机台归属。
+        </Typography.Paragraph>
       </Modal>
     </Space>
   );

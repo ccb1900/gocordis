@@ -125,6 +125,7 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<ResourceRow | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -261,7 +262,7 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
               <Space size={4}>
                 <Button size="small" onClick={() => void test(row.id)}>测试连接</Button>
                 <Button size="small" onClick={() => edit(row)}>编辑</Button>
-                <Button size="small" danger onClick={() => void remove(row.id)}>删除</Button>
+                <Button size="small" danger onClick={() => setPendingDelete(row)}>删除</Button>
               </Space>
             ),
           },
@@ -422,6 +423,23 @@ export function ResourceConsole({ block, ctx }: { block?: { query?: string }; ct
             <Typography.Text>启用资源</Typography.Text>
           </Space>
         </Space>
+      </Modal>
+      <Modal
+        open={pendingDelete !== null}
+        title="确认删除资源"
+        okText="删除"
+        okButtonProps={{ danger: true }}
+        cancelText="取消"
+        onCancel={() => setPendingDelete(null)}
+        onOk={async () => {
+          const row = pendingDelete!;
+          setPendingDelete(null);
+          await remove(row.id);
+        }}
+      >
+        <Typography.Paragraph>
+          删除资源「{pendingDelete?.name}」？此操作不可撤销；引用该资源的工作流节点与采集绑定需要先改配置。
+        </Typography.Paragraph>
       </Modal>
     </Space>
   );

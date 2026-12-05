@@ -780,7 +780,10 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
           { title: "触发", key: "trigger", render: (_: unknown, row: any) => {
             const trigger = row.trigger;
             if (!trigger) return "—";
-            if (trigger.kind === "schedule") return `定时 ${trigger.cron ?? ""}`.trim();
+            if (trigger.kind === "schedule") {
+              const zone = (trigger.config as Record<string, string> | null)?.timezone;
+              return `定时 ${trigger.cron ?? ""}`.trim() + (zone ? `（${zone}）` : "（主机时区）");
+            }
             if (trigger.kind === "file") return "监听文件";
             return "手动";
           } },
@@ -890,14 +893,14 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
               onChange={(ids: string[]) => setEditingBinding({ ...editingBinding, targetResourceIds: ids })} />
           </Field>
           <Space>
-            <Field label="触发策略">
+            <Field label="触发策略" hint="调度器处理手动与定时；事件/文件触发已并入绑定的业务日期与迟到探测">
+
               <Select aria-label="编辑触发策略" value={editingBinding.trigger?.kind ?? "manual"}
                 showSearch optionFilterProp="label"
                 onChange={(kind: string) => setEditingBinding({ ...editingBinding,
                   trigger: { ...editingBinding.trigger, kind } })}
                 options={[
                   { value: "manual", label: "手动" }, { value: "schedule", label: "定时" },
-                  { value: "event", label: "事件" }, { value: "file", label: "监听文件" },
                 ]} />
             </Field>
             <Field label="Cron">

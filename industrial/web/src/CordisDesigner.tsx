@@ -620,7 +620,7 @@ export function CordisDesigner({ ctx }: { ctx: DesignerContext }) {
           <Space size={4}>
             <Button size="small" loading={busy} onClick={() => void save()}>保存</Button>
             <Button size="small" onClick={validate}>校验</Button>
-            <Button size="small" loading={busy} onClick={() => void publish()}>发布</Button>
+            <Button size="small" data-testid="designer-publish" loading={busy} onClick={() => void publish()}>发布</Button>
             <Tooltip title="调试运行：直接按模板运行一次，用于验证图结构与节点配置；生产运行请在采集绑定中执行（含机台、文件配置与业务日期语义）。">
               <Button size="small" type="primary" loading={busy}
                 onClick={() => void run()}>调试运行</Button>

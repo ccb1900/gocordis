@@ -1,0 +1,20 @@
+{
+  "status": "recorded",
+  "headSha": "77da264c6ffc719a30eb6f1dad74f03f21aea195",
+  "conclusion": "recorded",
+  "scale": {
+    "bindings": 800,
+    "note": "80 machines x 10 file profiles"
+  },
+  "hostStartMs": 4270,
+  "import800Ms": 352,
+  "schedulerTickMs": {
+    "medianOf5": 39
+  },
+  "collectionMs": 1388,
+  "storeOpen": {
+    "note": "schema-once budget pinned by StoreInitializationTests"
+  },
+  "note": "Fixed-scale baseline per the convergence report section 4. No pass/fail: regressions are judged against this file.",
+  "measuredAt": "2026-12-05T04:13:16Z"
+}

@@ -1,17 +1,10 @@
 #!/usr/bin/env bash
-# Build the additive industrial solution and start its Web UI host.
-set -euo pipefail
-export DOTNET_ROLL_FORWARD="${DOTNET_ROLL_FORWARD:-LatestMajor}"
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT="${1:-/tmp/gocordis-industrial}"
-mkdir -p "$OUT"
-# Production deployments must export GOCORDIS_INDUSTRIAL_KEY and must NOT set
-# GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY. This local script opts into the documented
-# development fallback because it has no secret store.
-dotnet build "$ROOT/industrial/Industrial.slnx" --nologo -m:1
-export GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY=true
-# Default client-module resolver reads AppContext.BaseDirectory/client-modules.
-mkdir -p "$ROOT/industrial/src/Industrial.Host/bin/Debug/net10.0/client-modules/industrial-designer"
-cp -r "$ROOT/industrial/web/dist/." \
-  "$ROOT/industrial/src/Industrial.Host/bin/Debug/net10.0/client-modules/industrial-designer/"
-exec dotnet run --project "$ROOT/industrial/src/Industrial.Host/Industrial.Host.csproj" --no-build -- "$OUT" "${GOCORDIS_INDUSTRIAL_ADDR:-http://127.0.0.1:0}"
+# The development host no longer serves the product UI: interface modules
+# bind only through installed plugin packages (UiPackageBinder). Use the
+# packaged host — see industrial/docs/operations/field-deployment.md:
+#   bash industrial/pack.sh /tmp/gocordis-industrial-packages
+#   dotnet industrial/src/Industrial.PackagedHost/bin/Debug/net10.0/Industrial.PackagedHost.dll \
+#     /tmp/gocordis-industrial-packages/gocordis.app.json \
+#     /tmp/gocordis-industrial-packages/store http://127.0.0.1:8191
+echo "use the packaged host (bash industrial/pack.sh <out> + Industrial.PackagedHost); the dev host serves no product UI" >&2
+exit 1

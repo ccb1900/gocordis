@@ -13,6 +13,12 @@ interface Context {
   navigate?: (route: string) => void;
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  Succeeded: "成功", Failed: "失败", Running: "运行中", Pending: "等待",
+  Interrupted: "已中断", NoData: "无数据", Maintenance: "维护",
+  Completed: "完成", Claimed: "已认领", Superseded: "已作废",
+};
+const statusLabel = (status: string) => STATUS_LABELS[status] ?? status;
 const statusColor = (status: string) => status === "Succeeded" || status === "Completed"
   ? "success"
   : status === "Failed" || status === "PartialFailure" ? "error"
@@ -87,7 +93,7 @@ export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ct
         columns={[
           { title: "运行 ID", dataIndex: "runId" },
           { title: "工作流", dataIndex: "workflowId" },
-          { title: "状态", dataIndex: "status", render: (v: string) => <Tag color={statusColor(v)}>{v}</Tag> },
+          { title: "状态", dataIndex: "status", width: 96, render: (v: string) => <Tag color={statusColor(v)}>{statusLabel(v)}</Tag> },
           { title: "开始", dataIndex: "startedAt" },
           { title: "结束", dataIndex: "finishedAt", render: (v: string | null) => v ?? "—" },
           { title: "错误", dataIndex: "error", render: (v: string | null) => v ?? "—" },
@@ -105,15 +111,33 @@ export function ExecutionCenter({ block, ctx }: { block?: { query?: string }; ct
         ) }}
         title={() => "交付目标"}
         columns={[
-          { title: "运行 ID", dataIndex: "runId" },
-          { title: "文件 ID", dataIndex: "collectionFileId" },
-          { title: "目标", dataIndex: "targetId" },
-          { title: "状态", dataIndex: "status", render: (v: string) => <Tag color={statusColor(v)}>{v}</Tag> },
-          { title: "记录数", dataIndex: "records" },
-          { title: "尝试次数", dataIndex: "attempts" },
+          {
+            title: "运行 ID", dataIndex: "runId", width: 120,
+            render: (v: string) => (
+              <Typography.Text code copyable={false} style={{ fontSize: 12 }}>
+                {(v ?? "").startsWith("run-") ? v.slice(4, 12) : v}
+              </Typography.Text>
+            ),
+          },
+          {
+            title: "文件 ID", dataIndex: "collectionFileId", width: 110,
+            render: (v: string) => (
+              <Typography.Text code style={{ fontSize: 12 }}>
+                {(v ?? "").startsWith("file-") ? v.slice(5, 13) : v}
+              </Typography.Text>
+            ),
+          },
+          { title: "目标", dataIndex: "targetId", ellipsis: true },
+          {
+            title: "状态", dataIndex: "status", width: 96,
+            render: (v: string) => <Tag color={statusColor(v)}>{statusLabel(v)}</Tag>,
+          },
+          { title: "记录数", dataIndex: "records", width: 80 },
+          { title: "尝试", dataIndex: "attempts", width: 60 },
           {
             title: "原因与下一步",
             key: "diagnosis",
+            width: 360,
             render: (_: unknown, row: DeliveryRow) => row.diagnosis ? (
               <Space direction="vertical" size={0}>
                 <Typography.Text>{row.diagnosis.message}</Typography.Text>

@@ -100,3 +100,18 @@ test("node configuration explains business meaning without exposing runtime deta
   await page.getByText("高级配置", { exact: true }).click();
   await expect(page.getByText("运行时 Activity", { exact: false }).first()).toBeVisible();
 });
+
+test("operator toolbar stays reachable at the 1366x768 shop-floor viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const seeded = await page.request.post("/api/command/industrial/save-workflow", { data: validDefinition });
+  expect(seeded.ok()).toBe(true);
+  await page.goto("/industrial/designer?workflowId=browser-flow");
+  await expect(page.locator(".industrial-graph-host")).toBeVisible();
+  await expect(page.getByTestId("designer-publish")).toBeVisible();
+  // 发布 must sit inside the visible viewport — it is the primary operator
+  // action and was previously pushed to x≈1445 by the unwrappable toolbar.
+  const box = await page.getByTestId("designer-publish").boundingBox();
+  expect(box).toBeTruthy();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(1366);
+});

@@ -6,7 +6,8 @@ export const DESIGNER_CSS = `
 .industrial-title{display:flex;align-items:center;gap:8px;min-width:0;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .industrial-title .ant-typography{color:#fff!important}
 .industrial-title .ant-typography-secondary{color:#9db2d0!important}
-.industrial-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;min-width:0}
+.industrial-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;row-gap:6px;min-width:0}
+@media (min-width:1500px){.industrial-toolbar{flex-wrap:nowrap}}
 .industrial-toolbar-divider{width:1px;height:20px;background:rgba(255,255,255,.24);flex:none}
 .industrial-resource-select{width:132px;flex:none}
 .industrial-backfill-input{width:128px;flex:none}

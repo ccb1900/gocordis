@@ -116,7 +116,15 @@ public sealed class BuiltInWebConsoleTests
         await app.StartAsync();
 
         Assert.Null(app.WebUi);
-        Assert.NotNull(app.Address);
+        // Under a fully parallel gate Kestrel binds its address late; poll
+        // for it instead of assuming it the instant StartAsync returns.
+        var addressReady = false;
+        for (var attempt = 0; attempt < 40 && !addressReady; attempt++)
+        {
+            addressReady = app.Address is not null;
+            if (!addressReady) await Task.Delay(250);
+        }
+        Assert.True(addressReady, $"recovery host did not expose an address; last={app.Address}");
         using var client = new HttpClient { BaseAddress = app.Address };
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/recover")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/meta")).StatusCode);

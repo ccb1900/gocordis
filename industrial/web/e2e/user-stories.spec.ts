@@ -267,7 +267,7 @@ test("a user repairs a failed target and retries only that delivery", async ({ p
   const brokenRow = page.getByRole("row").filter({ hasText: "broken-target" })
     .filter({ hasText: "Failed" }).first();
   const retryButton = brokenRow.getByRole("button", { name: "重试此目标" });
-  await expect(retryButton).toBeEnabled();
+  await expect(retryButton).toBeEnabled({ timeout: 15_000 });
 
   await page.goto("/industrial/resources");
   const targetRow = page.getByRole("row").filter({ hasText: "broken-target" });

@@ -16,12 +16,18 @@
 
 | # | 裁决项 | 建议 | 当前状态 |
 |---|---|---|---|
-| D1 | V1 部署形态 | **独立验证目标库试点 1～2 周**，对比 Go 历史结果；不双写同一张生产表；通过后再切换 | 建议采纳，待签字 |
+| D1 | V1 部署形态 | **共用 Go 现有生产目标表**（用户裁决 2026-12-05） | **已裁决：共用生产表** |
 | D2 | Go 兼容范围 | 承诺 **typed 四键 + file_key 数据模型**；不承诺全部 legacy JSON 表；历史台账/TOML 走显式迁移 | 建议采纳，待签字 |
 | D3 | 现场容量包络 | 最大文件字节、日行数、绑定数、目标数、并发、数据库版本、网络、完成时限、RPO/RTO 必须先填写 | **未填写 → 全部性能门禁状态 = 未验收** |
 | D4 | P1 降级审批人 | 任何带限制发布需指定审批人；无审批人不得降级 | **未指定** |
 
-D1 决定 P0-10 的时点：若走独立试点，文件身份兼容是**切换阶段**阻断项，RC 阶段只需黄金样本证明；若直接共用生产表，则 P0-10 全部条目提升为 RC 阻断。
+D1 已裁决为**共用生产表**，由此产生三条硬约束：
+
+1. **P0-10 整体提升为 RC 阻断**：文件身份、headerCheck 默认值、编码 auto、bool/timestamp/date 解析必须全部关闭，不能留到切换阶段。任何一项差异都会在同一张表里造成重复入库、登记分裂或静默错值。
+2. **试运行不得在独立库上「证明兼容」**：必须在**生产表快照或等价复制库**上做跨版本重放（见阶段 3），验证的是同一套 schema 与真实历史数据。
+3. **禁止双写真实生产表**：Go 与 C# 不能同时对线上表写入；切换必须是停机窗口内的一次性切换，并保留回滚点。
+
+D2 的兼容范围不能再按「只承诺 typed/file_key」裁剪——必须以**生产库中实际存在且仍在写入的表结构**为准；未确认在用的 legacy JSON 表才可不承诺。待现场列出实际表清单后定稿。
 
 ---
 
@@ -75,7 +81,7 @@ D1 决定 P0-10 的时点：若走独立试点，文件身份兼容是**切换�
 | P0-07 | 日志敏感信息扫描 | `industrial/src/Industrial.Plugins/IndustrialUiComponent.cs:1251-1257,746`（仅样本预览脱敏）；测试目录无脱敏断言 | 新增自动化安全测试 | 扫描报告 | 注入测试密码后触发连接/解析/导入/FTP 失败，日志、审计、错误响应、导出均无敏感值 | **未开始** |
 | P0-08 | UI：1366×768 现场走查 + 破坏性操作保护 | `industrial/web/playwright.config.ts:14`（默认 1600×900）；`industrial/web/e2e/designer.spec.ts:104-116`（唯一 1366 测试）；`CredentialConsole.tsx:94-99`、`MachineConsole.tsx:103-106`、`ResourceConsole.tsx:212-215`（单击即删）；`user-stories.spec.ts`（16 条） | `npx playwright test`（1366×768 + 1920×1080 回归） | 走查记录（绑定候选提交） | 七条用户故事全通过；删除显示对象名/影响范围/二次确认；无横向溢出与按钮遮挡 | **未开始** |
 | P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/ci.yml`、`.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`release.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | **未开始** |
-| P0-10 | Go 文件身份 / 解析语义兼容（切换阶段） | C# `industrial/src/Industrial.Core/FileSource.cs:102-118`（`resourceId|relative|Length|大写Hash`）；Go `app/model/model.go:136-140`（`SourceID|Path|Hash` 或 `SourceID|Path|Size|ModTimeUnixNano`）；headerCheck C# `Vocabulary.cs:266` 等默认 `warn` vs Go `table.go:109,133-136` 默认 `strict`；encoding C# `EncodingCatalog.cs:16-28` vs Go `encoding.go:9-19`；bool/date C# `SinkColumns.cs:120-122,148-150,168-169` vs Go `table.go:859-877` | 跨仓库黄金样本 + 同库重放 | 黄金样本报告 + 同库共存测试报告 | 同一文件双方身份字符串一致；Go 写→C# 重放、C# 写→Go 重放后行数与登记唯一；覆盖 SQLite/SQL Server/PostgreSQL | RC 阶段只需黄金样本；**同表切换前必须全过** |
+| P0-10 | Go 文件身份 / 解析语义兼容（RC 阻断，共用生产表） | C# `industrial/src/Industrial.Core/FileSource.cs:102-118`（`resourceId|relative|Length|大写Hash`）；Go `app/model/model.go:136-140`（`SourceID|Path|Hash` 或 `SourceID|Path|Size|ModTimeUnixNano`）；headerCheck C# `Vocabulary.cs:266` 等默认 `warn` vs Go `table.go:109,133-136` 默认 `strict`；encoding C# `EncodingCatalog.cs:16-28` vs Go `encoding.go:9-19`；bool/date C# `SinkColumns.cs:120-122,148-150,168-169` vs Go `table.go:859-877` | 跨仓库黄金样本 + 同库重放 | 黄金样本报告 + 同库共存测试报告 | 同一文件双方身份字符串一致；Go 写→C# 重放、C# 写→Go 重放后行数与登记唯一；覆盖 SQLite/SQL Server/PostgreSQL（现场实际在用的 dialect 全部纳入） | **RC 阻断**（D1 裁决后提升）：全部条目必须关闭并绑定 RC 提交；状态：**未开始** |
 
 P0-02 是唯一已关闭代码项；P0-01 正在关闭中；其余均未开始。
 
@@ -120,7 +126,7 @@ D3 未填写 → 以下全部状态为**未验收**，不得写成「已达标�
 
 1. **关闭生产阻断项**：P0-01 → P0-02 → P0-03/04 → P0-05/06/07 → P0-08。不增加新机制。
 2. **形成 RC**：固定 `v1.0.0-rc1` 提交，在该提交上执行 P0-09 的全部门禁与外部证据、SCM 真机验收、72 小时 soak、人工走查。所有证据绑定该提交。
-3. **小规模生产试运行**：少量机台 + 典型文件格式，独立验证目标库，1～2 周；对比 Go 历史结果、C# 结果、目标记录数和文件登记结果。**禁止双写同一张生产表。**
+3. **生产表快照重放试运行**：因 D1 裁决共用生产表，试运行必须在**生产表快照或等价复制库**（同 schema、同历史数据）上进行，少量机台 + 典型文件格式跑 1～2 周；对比 Go 历史结果、C# 结果、目标记录数和文件登记结果。试运行只证明兼容性，不产生线上数据；**严禁 Go 与 C# 双写同一张线上生产表。**
 4. **正式切换与冻结**：完成备份、主密钥保管、历史配置迁移、切换检查；发布 1.0；之后只接受数据正确性/安全/可靠性 P0/P1 修复，新功能进 V1.1。
 
 ---

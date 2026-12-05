@@ -51,7 +51,21 @@ public sealed class PluginLoadContext : AssemblyLoadContext
         }
 
         var path = _resolver.ResolveAssemblyToPath(assemblyName);
-        return path is null ? null : LoadFromAssemblyPath(path);
+        return path is null ? null : LoadFromBytes(path);
+    }
+
+    /// <summary>
+    /// Loads an assembly into this collectible context from bytes, not by
+    /// path. LoadFromAssemblyPath keeps the staged DLL mapped until the ALC
+    /// is reclaimed, which on Windows blocks delete/restage during upgrade
+    /// and uninstall. Reading bytes releases the file handle immediately and
+    /// leaves collectibility and type identity unchanged.
+    /// </summary>
+    public Assembly LoadFromBytes(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        using var stream = new MemoryStream(bytes);
+        return LoadFromStream(stream);
     }
 
     protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
@@ -113,7 +127,7 @@ public sealed class ManagedPluginLoader
                 sharedAssemblies, Path.GetDirectoryName(Path.GetFullPath(assemblyPath))!);
             generation = GenerationsFor(id).Begin();
             context = new PluginLoadContext(assemblyPath, shared);
-            var assembly = context.LoadFromAssemblyPath(Path.GetFullPath(assemblyPath));
+            var assembly = context.LoadFromBytes(Path.GetFullPath(assemblyPath));
             var type = assembly.GetType(typeName, throwOnError: true)!;
             if (!typeof(Core.Component).IsAssignableFrom(type))
             {

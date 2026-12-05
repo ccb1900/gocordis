@@ -30,7 +30,8 @@ public sealed class PlatformHostOptions
         bool ValidateOnly = false,
         PluginTrustPolicy? Trust = null,
         ConsoleAccessPolicy? AccessPolicy = null,
-        bool WebConsoleEnabled = true)
+        bool WebConsoleEnabled = true,
+        bool GenericConsoleSurface = true)
     {
         if (string.IsNullOrWhiteSpace(ManifestPath))
         {
@@ -57,6 +58,7 @@ public sealed class PlatformHostOptions
         this.AccessPolicy = AccessPolicy;
         // degradation/test seam: starts only the minimal host recovery surface
         this.WebConsoleEnabled = WebConsoleEnabled;
+        this.GenericConsoleSurface = GenericConsoleSurface;
     }
 
     public string ManifestPath { get; }
@@ -88,6 +90,7 @@ public sealed class PlatformHostOptions
     /// False yields a degraded host with only /recover; it is not a second
     /// Console implementation.</summary>
     public bool WebConsoleEnabled { get; }
+    public bool GenericConsoleSurface { get; }
 }
 
 /// <summary>One resolved declaration as seen by the product composition root.</summary>
@@ -338,11 +341,23 @@ public class PlatformApplication : IAsyncDisposable
             {
                 // Builtin UI is host-profile independent; only the HTTP
                 // transport is Web-specific. Native render profiles still get
-                // the same product pages and control surface.
-                await LoadBuiltinPluginsAsync(cancellationToken);
-                if (_options.Host == UiHostKind.Web && !_options.WebConsoleEnabled)
+                // the same product pages and control surface. A product host
+                // (GenericConsoleSurface=false) keeps the web transport but
+                // skips the GENERIC console surface — the control-plane page,
+                // the observation feed panel and the insight canvas. Their
+                // hub queries do not exist on a product host, so the feed
+                // panel would poll them into a permanent 404 loop.
+                if (_options.GenericConsoleSurface)
                 {
-                    await StartRecoveryHostAsync(cancellationToken);
+                    await LoadBuiltinPluginsAsync(cancellationToken);
+                }
+                else
+                {
+                    await LoadWebTransportOnlyAsync(cancellationToken);
+                    if (_options.Host == UiHostKind.Web && !_options.WebConsoleEnabled)
+                    {
+                        await StartRecoveryHostAsync(cancellationToken);
+                    }
                 }
             }
 
@@ -388,6 +403,25 @@ public class PlatformApplication : IAsyncDisposable
         try
         {
             await Registry.ApplyAsync(declarations);
+        }
+        catch (Exception ex)
+        {
+            _webConsoleFailure = ex;
+            await StartRecoveryHostAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>Product-host variant: load only the web transport (the
+    /// WebConsole component owns the HTTP surface and its own /console page)
+    /// and skip the generic control-plane/observation/insight surfaces whose
+    /// hub queries a product host does not implement.</summary>
+    private async Task LoadWebTransportOnlyAsync(CancellationToken cancellationToken)
+    {
+        Registry.RegisterComponentFactory(WebConsolePlugin.Type, _ => new WebConsoleComponent());
+        try
+        {
+            await Registry.ApplyAsync(
+                [BuiltinDeclaration(WebConsolePlugin.Id, WebConsolePlugin.Type, WebConsolePlugin.Version)]);
         }
         catch (Exception ex)
         {

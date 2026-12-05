@@ -12,8 +12,12 @@ var address = args.Length > 2 ? args[2] : "http://127.0.0.1:0";
 
 // No raw factories: every industrial capability arrives through a real
 // .gocordis-plugin package and the host's single binder/composition root.
+// A product host ships only its packaged UI plus the web transport. The
+// generic console surface (control-plane page, observation feed, insight
+// canvas) polls hub queries this host does not implement — 404 noise.
 var options = new PlatformHostOptions(
-    manifest, store, Address: address, Host: UiHostKind.Web, HostVersion: "1.0.0");
+    manifest, store, Address: address, Host: UiHostKind.Web, HostVersion: "1.0.0",
+    GenericConsoleSurface: false);
 
 #if WINDOWS
 // One PlatformApplication, one Runtime, one lifecycle. The Windows service

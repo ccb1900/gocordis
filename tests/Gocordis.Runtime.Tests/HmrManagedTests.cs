@@ -15,13 +15,13 @@ public sealed class HmrManagedTests
     [Fact]
     public async Task HmrReloadReclaimsTheOldAssemblyLoadContext()
     {
-        // `using` disposals run in reverse declaration order. The staged
-        // module tree must outlive every ALC that maps a DLL from it, so it is
-        // declared before the loader and therefore deleted last on Windows.
+        // `using` disposals run in reverse declaration order: registry and
+        // runtime release their component references first, the loader then
+        // unloads and reclaims every ALC, and the staged tree is deleted last.
         using var temp = new TempDir();
+        await using var loader = new ManagedPluginLoader();
         await using var runtime = new Gocordis.Core.Runtime();
         await using var registry = new PluginRegistry(runtime);
-        await using var loader = new ManagedPluginLoader();
         var contexts = new Dictionary<string, WeakReference>(StringComparer.Ordinal);
 
         registry.RegisterComponentFactory("hmr-managed", manifest =>
@@ -75,13 +75,13 @@ public sealed class HmrManagedTests
     [Fact]
     public async Task FailedManagedReloadKeepsTheOldFiberAndItsCollectibleContextAlive()
     {
-        // `using` disposals run in reverse declaration order. The staged
-        // module tree must outlive every ALC that maps a DLL from it, so it is
-        // declared before the loader and therefore deleted last on Windows.
+        // `using` disposals run in reverse declaration order: registry and
+        // runtime release their component references first, the loader then
+        // unloads and reclaims every ALC, and the staged tree is deleted last.
         using var temp = new TempDir();
+        await using var loader = new ManagedPluginLoader();
         await using var runtime = new Gocordis.Core.Runtime();
         await using var registry = new PluginRegistry(runtime);
-        await using var loader = new ManagedPluginLoader();
         var contexts = new Dictionary<string, WeakReference>(StringComparer.Ordinal);
         registry.RegisterComponentFactory("hmr-managed", manifest =>
         {

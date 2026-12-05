@@ -231,13 +231,18 @@ public sealed class ManagedPluginLoader
     /// </summary>
     private static void WaitForReclaim(IReadOnlyList<(string Id, WeakReference Reference)> retiring)
     {
+        if (retiring.Count == 0)
+        {
+            return;
+        }
+
         for (var round = 0; round < ReclaimRounds; round++)
         {
-            if (!AnyAlive(retiring))
-            {
-                return;
-            }
-
+            // Always drive a full collect / finalize / collect cycle before
+            // judging the weak references. A context can already look dead
+            // while the finalizer that releases its Windows file mapping is
+            // still pending; returning on the first observation skips that
+            // wait and leaves staged DLLs locked on delete or restage.
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();

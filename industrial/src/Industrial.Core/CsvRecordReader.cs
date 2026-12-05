@@ -88,7 +88,7 @@ public sealed class CsvRecordReader : IRecordReader
         var delimiter = config.GetString("delimiter", ",");
         if (delimiter.Length != 1) delimiter = ",";
         var hasHeader = config.GetBool("hasHeaderRecord", true);
-        var encoding = EncodingCatalog.Resolve(config.GetString("encoding", "utf-8"));
+        var encoding = EncodingCatalog.ResolveForFile(file.FullPath, config.GetString("encoding", "utf-8"));
         var recordIdColumn = config.GetString("recordIdColumn", "record_id");
         var recordTimeColumn = config.GetString("recordTimeColumn", "record_time");
         var onBadData = config.GetString("onBadData", "drop");

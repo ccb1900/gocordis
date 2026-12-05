@@ -119,7 +119,7 @@ public static class CsvFileShapeScanner
         var delimiter = config.GetString("delimiter", ",");
         if (delimiter.Length != 1) delimiter = ",";
         var hasHeader = config.GetBool("hasHeaderRecord", true);
-        var encoding = EncodingCatalog.Resolve(config.GetString("encoding", "utf-8"));
+        var encoding = EncodingCatalog.ResolveForFile(path, config.GetString("encoding", "utf-8"));
         var skipLines = Math.Max(0, config.GetInt("skipLines", 0));
         var commentPrefix = config.GetString("commentPrefix", string.Empty);
 

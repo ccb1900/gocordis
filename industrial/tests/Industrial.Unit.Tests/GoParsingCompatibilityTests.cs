@@ -1,3 +1,4 @@
+using System.Text;
 using Industrial.Core;
 
 namespace Industrial.Unit.Tests;
@@ -30,4 +31,15 @@ public sealed class GoParsingCompatibilityTests
     [InlineData("")]
     public void BoolRejectsAnythingGoRejects(string raw) =>
         Assert.Throws<FormatException>(() => SinkColumns.ParseBool(raw));
+
+    [Fact]
+    public void AutoEncodingFollowsGoBomThenUtf8ThenGb18030()
+    {
+        Assert.Equal(Encoding.UTF8, EncodingCatalog.ResolveAuto([0xEF, 0xBB, 0xBF, (byte)'a']));
+        Assert.Equal(Encoding.Unicode, EncodingCatalog.ResolveAuto([0xFF, 0xFE, (byte)'a', 0x00]));
+        Assert.Equal(Encoding.BigEndianUnicode, EncodingCatalog.ResolveAuto([0xFE, 0xFF, 0x00, (byte)'a']));
+        Assert.Equal(Encoding.UTF8, EncodingCatalog.ResolveAuto("中文"u8));
+        // 中 in GB18030; invalid as UTF-8, so auto must not decode it as UTF-8.
+        Assert.Equal("gb18030", EncodingCatalog.ResolveAuto([0xD6, 0xD0]).WebName);
+    }
 }

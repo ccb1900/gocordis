@@ -1,0 +1,147 @@
+# Gocordis Industrial V1 — 生产收敛报告
+
+- 状态：**进行中**（生产阻断项未全部关闭，禁止宣告 1.0）
+- 审查基准：`dotnet` 分支；本报告合入前的 HEAD 为 `3f775968`
+- 历史审查基准（仅作参考，不代表当前）：`b7c9749`、`dfc2f57c`、`0f5cfda2`
+- Go 只读对照仓库：`industrial-data-collector` @ `ccb81d3`（不作为开发目标）
+- 判据：**关闭已确认缺陷 / 补生产证据，不创造新设计方向**
+
+本文件是 V1 生产验收的唯一事实源。冲突时以本文件为准；`docs/current-status.md` 与 `docs/convergence-report.md` 中的基线 SHA 是历史快照，不随 HEAD 滚动，不构成本报告的通过证据。
+
+---
+
+## 0. 裁决页（先裁决，再执行）
+
+以下四项决定 P0 清单的大小。未签字前不得扩大开发范围。
+
+| # | 裁决项 | 建议 | 当前状态 |
+|---|---|---|---|
+| D1 | V1 部署形态 | **独立验证目标库试点 1～2 周**，对比 Go 历史结果；不双写同一张生产表；通过后再切换 | 建议采纳，待签字 |
+| D2 | Go 兼容范围 | 承诺 **typed 四键 + file_key 数据模型**；不承诺全部 legacy JSON 表；历史台账/TOML 走显式迁移 | 建议采纳，待签字 |
+| D3 | 现场容量包络 | 最大文件字节、日行数、绑定数、目标数、并发、数据库版本、网络、完成时限、RPO/RTO 必须先填写 | **未填写 → 全部性能门禁状态 = 未验收** |
+| D4 | P1 降级审批人 | 任何带限制发布需指定审批人；无审批人不得降级 | **未指定** |
+
+D1 决定 P0-10 的时点：若走独立试点，文件身份兼容是**切换阶段**阻断项，RC 阶段只需黄金样本证明；若直接共用生产表，则 P0-10 全部条目提升为 RC 阻断。
+
+---
+
+## 1. 当前事实（可核实，不推断）
+
+### 1.1 CI
+
+| workflow | job | 结果 | 依据 |
+|---|---|---|---|
+| `ci` | `linux-tests`（`linux .NET + frontend`） | `0f5cfda2` 上 success | `gh api repos/ccb1900/gocordis/commits/0f5cfda2/check-runs` |
+| `windows-dotnet` | `windows-tests` | `0f5cfda2` 上 **failure**：1 个 Runtime + 8 个 Product 测试，全部 `UnauthorizedAccessException`（DLL 文件占用） | run `47496167274` |
+| `database-evidence` | 4 个 job | `b7c9749` 上 success | 历史结果 |
+| `windows-unc` / `windows-unc-browser` | — | 历史 success | 历史结果 |
+
+`dfc2f57c` 同为 9 个失败；`0f5cfda2` 未下降。`3f775968` 的 Windows 结果待回查。
+
+### 1.2 证据文件与绑定提交
+
+| 证据 | 绑定提交 | 状态 |
+|---|---|---|
+| `artifacts/test-report/report.json` | `efafe53` | `industrial-browser-e2e` = **failed**，FTP 计数未解析 |
+| `artifacts/windows-unc-result.json` | `efafe53` | success |
+| `artifacts/windows-scm-result.json` | `a6ab8fa` | passed，runner `J1300-21`，服务账户 `NT SERVICE\GocordisIndustrial` |
+| `artifacts/windows-scm-blocker.md` | — | 文称「尚未产出真机证据」，与上面的 passed 工件**互相矛盾**，必须刷新 |
+| `artifacts/perf-baseline.json` | `77da264c` | 800 绑定基准，非当前 HEAD |
+
+**上述证据均不可作为候选版本验收证明。** 所有证据必须在候选提交上由 CI 重新发出并 verbatim 提交。
+
+### 1.3 本机已验证
+
+- `dotnet build Gocordis.sln --nologo -m:1`：0 警告 / 0 错误
+- `DOTNET_ROLL_FORWARD=Major dotnet test Gocordis.sln --nologo --no-build -m:1`：703 passed / 1 skipped
+- `dotnet build/test industrial/Industrial.slnx`：309 passed / 1 skipped（既有 `CS8601` 告警一处）
+- `industrial/web` `tsc --noEmit`：通过
+- **本机为 macOS + .NET 11 roll-forward，Windows 文件锁行为本机无法证伪。**
+
+---
+
+## 2. P0 — 生产发布阻断项
+
+每项必须满足「通过条件」并有绑定候选提交的证据文件，方可关闭。
+
+| 编号 | 项 | 代码位置 | 测试命令 | 证据文件 | 通过条件 | 状态 |
+|---|---|---|---|---|---|---|
+| P0-01 | Windows 插件卸载/升级后 DLL 可立即删除 | `src/Gocordis.Runtime.Managed/PluginLoadContext.cs`（`Unload`/`Detach`/`WaitForReclaim`）；`src/Gocordis.Platform/PlatformApplication.cs`（`StopAsync` 释放顺序）；`SharedAssemblyRegistry.cs`（按字节加载） | `dotnet test Gocordis.sln --nologo --no-build -m:1`（workflow `windows-dotnet` / job `windows-tests`） | CI run + 建议新增聚焦门禁 `卸载后文件可立即删除` | `windows-tests` 0 failed；**不**以偶然的临时目录清理失败作为信号 | 修复已提交 `3f775968`，**待 Windows CI** |
+| P0-02 | 上传流在取消/异常时释放 | `src/Gocordis.Packaging/PluginControlService.cs` `UploadAsync`；回归测试 `tests/Gocordis.Product.Tests/ControlBoundaryTests.cs::CancellationBeforeGateEntryStillDisposesTheUploadStream` | 同上 | CI run | 取消 semaphore 等待时流被释放且未获取时不 `Release()` | 代码已修 + 测试通过，待 CI |
+| P0-03 | 更正文件状态机与多目标补偿 | `industrial/src/Industrial.Core/RecordSinks.cs:121-128,604-607`；`ExtendedIo.cs:172-175,621-624`；`OracleSink.cs:165-171`；`SinkWriteOptions.cs:25`；`IndustrialNodesComponent.cs:181`；已知缺陷记录 `docs/convergence-report.md:47,54` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | 状态机文档 + 故障注入测试报告 | 覆盖同内容重放、同路径新内容、迟到、手工更正、部分目标失败、崩溃恢复；决策「覆盖 or 保留版本」已书面化 | **未开始** |
+| P0-04 | 调度/恢复失败结构化持久化 | `industrial/src/Industrial.Elsa/IndustrialElsaComponent.cs:50,55`（`_lastRecovery`/`_lastScheduleError`，进程内）；`IndustrialElsaComponent.BindingScheduler.cs`、`.Schedules.cs`、`.Runs.cs`、`.Recovery.cs` | 同上 | 重启后可查询的失败证据 | 重启后仍能回答：哪些绑定连续失败、从何时、最后成功何时、是否重试中 | **未开始** |
+| P0-05 | 备份恢复 + 主密钥恢复演练 | `industrial/src/Industrial.Core/CredentialVault.cs:15,30-46`；`industrial/deploy/windows/install-service.ps1:48`（密钥写注册表）；`industrial/docs/operations/field-deployment.md:71-83`（仅人工步骤）；Go 对照 `app/backup/backup.go` | 演练脚本/手册 + 空环境恢复 | 恢复演练报告（含实测 RPO/RTO） | 空目录恢复台账+密钥+配置后，原凭证可用，历史日期重放幂等 | **未开始** |
+| P0-06 | Windows 服务最小权限 ACL 进入正式安装 | `industrial/deploy/windows/install-service.ps1:1-51`（无 `obj=`、无 `icacls`）；`industrial/e2e-windows-scm.ps1:171,175,178,184-189`（已有正确做法） | `pwsh industrial/e2e-windows-scm.ps1`（真机） | 刷新后的 `artifacts/windows-scm-result.json` | 安装脚本自动配置受限服务 SID + data/store/logs/source 的 `icacls`；卸载/重装保持密钥一致 | **未开始** |
+| P0-07 | 日志敏感信息扫描 | `industrial/src/Industrial.Plugins/IndustrialUiComponent.cs:1251-1257,746`（仅样本预览脱敏）；测试目录无脱敏断言 | 新增自动化安全测试 | 扫描报告 | 注入测试密码后触发连接/解析/导入/FTP 失败，日志、审计、错误响应、导出均无敏感值 | **未开始** |
+| P0-08 | UI：1366×768 现场走查 + 破坏性操作保护 | `industrial/web/playwright.config.ts:14`（默认 1600×900）；`industrial/web/e2e/designer.spec.ts:104-116`（唯一 1366 测试）；`CredentialConsole.tsx:94-99`、`MachineConsole.tsx:103-106`、`ResourceConsole.tsx:212-215`（单击即删）；`user-stories.spec.ts`（16 条） | `npx playwright test`（1366×768 + 1920×1080 回归） | 走查记录（绑定候选提交） | 七条用户故事全通过；删除显示对象名/影响范围/二次确认；无横向溢出与按钮遮挡 | **未开始** |
+| P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/ci.yml`、`.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`release.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | **未开始** |
+| P0-10 | Go 文件身份 / 解析语义兼容（切换阶段） | C# `industrial/src/Industrial.Core/FileSource.cs:102-118`（`resourceId|relative|Length|大写Hash`）；Go `app/model/model.go:136-140`（`SourceID|Path|Hash` 或 `SourceID|Path|Size|ModTimeUnixNano`）；headerCheck C# `Vocabulary.cs:266` 等默认 `warn` vs Go `table.go:109,133-136` 默认 `strict`；encoding C# `EncodingCatalog.cs:16-28` vs Go `encoding.go:9-19`；bool/date C# `SinkColumns.cs:120-122,148-150,168-169` vs Go `table.go:859-877` | 跨仓库黄金样本 + 同库重放 | 黄金样本报告 + 同库共存测试报告 | 同一文件双方身份字符串一致；Go 写→C# 重放、C# 写→Go 重放后行数与登记唯一；覆盖 SQLite/SQL Server/PostgreSQL | RC 阶段只需黄金样本；**同表切换前必须全过** |
+
+P0-02 是唯一已关闭代码项；P0-01 正在关闭中；其余均未开始。
+
+---
+
+## 3. P1 — 可带限制发布
+
+每项必须同时具备**明确限制、监控告警、书面审批**，否则不得作为「通过」。
+
+| 项 | 限制 | 告警 | 代码位置 |
+|---|---|---|---|
+| JSON 流式解析 | 声明最大 JSON 文件大小与内存上限 | 文件大小接近上限时告警 | `industrial/src/Industrial.Core/JsonRecordReader.cs:15-16`（`JsonDocument.ParseAsync` 全量加载） |
+| Stage 校验结果缓存 | 大文件重复顺序 IO 暂时容忍 | Stage 目录磁盘水位 | `industrial/src/Industrial.Core/StageOutputStore.cs:181-219`（每消费者读两遍） |
+| 快照清理分页/按运行隔离 | 限制保留期 | 磁盘水位 + 非终态运行时长 | `industrial/src/Industrial.Core/SnapshotMaintenance.cs:56-75`（全量加载，非终态阻塞） |
+| 密钥版本与在线轮换 | V1 受控停机轮换 + 保留旧密钥恢复窗口 | 密钥到期提醒 | `CredentialVault.cs` |
+| 更多数据库 dialect 迁移工具 | 现场实际使用的 dialect 才纳入 | — | — |
+| 设计器高级能力（端点拖拽重连、折叠分组、批量启停、机器级维护日历） | 进入 V1.1 | — | `industrial/web/e2e/`、`BindingConsole.tsx` |
+
+---
+
+## 4. 性能 — 未验收
+
+`artifacts/perf-baseline.json`（基线 `77da264c`）只证明固定规模的调度器不是瓶颈：启动 4270 ms、800 绑定导入 352 ms、tick 中位 39 ms、单文件采集 1388 ms。
+
+D3 未填写 → 以下全部状态为**未验收**，不得写成「已达标」：
+
+- 大文件吞吐与内存（10 MB / 100 MB / 500 MB）
+- 72 小时持续运行的内存、句柄、磁盘增长
+- UNC 中断 / 数据库不可用后的恢复耗时
+- 数十万～百万级运行与文件记录的查询性能
+- `industrial/bench.sh:115` 的单文件计时边界必须确认包含**终态交付**，并独立验证目标库收到正确记录
+
+---
+
+## 5. 版本外 — 不进入 1.0
+
+多租户与完整 RBAC；分布式调度与跨节点 exactly-once；WASM/Process 作为不可信插件沙箱；原生 WinForms/Avalonia 宿主；任意规模元数据自动演进；与 Go 控制面/配置格式/API 完全等价；SFTP；为追平 draw.io 而扩展设计器。
+
+---
+
+## 6. 收敛阶段
+
+1. **关闭生产阻断项**：P0-01 → P0-02 → P0-03/04 → P0-05/06/07 → P0-08。不增加新机制。
+2. **形成 RC**：固定 `v1.0.0-rc1` 提交，在该提交上执行 P0-09 的全部门禁与外部证据、SCM 真机验收、72 小时 soak、人工走查。所有证据绑定该提交。
+3. **小规模生产试运行**：少量机台 + 典型文件格式，独立验证目标库，1～2 周；对比 Go 历史结果、C# 结果、目标记录数和文件登记结果。**禁止双写同一张生产表。**
+4. **正式切换与冻结**：完成备份、主密钥保管、历史配置迁移、切换检查；发布 1.0；之后只接受数据正确性/安全/可靠性 P0/P1 修复，新功能进 V1.1。
+
+---
+
+## 7. 1.0 发布定义
+
+全部满足才可称生产 1.0：
+
+- 所有 P0 关闭且证据可复现，绑定同一 RC 提交。
+- P1 降级项有限制、告警、书面审批。
+- D1/D2/D3/D4 已签字。
+- 跨版本兼容矩阵在目标现场数据库上通过。
+- 备份恢复演练成功，RPO/RTO 有实测值。
+- 候选提交、构建制品、配置模板、迁移脚本、验收报告使用同一版本号。
+- 发布说明明确支持范围、限制、升级与回滚步骤。
+- 上线后 72 小时有人值守，监控失败绑定、采集延迟、磁盘水位、内存。
+
+---
+
+## 8. 准入判据（每个改动都要回答）
+
+> 它是在关闭一个已确认的缺陷，还是在创造一个新的设计方向？
+
+后者先暂停。当前队列中所有条目均为缺陷关闭或证据补齐，无一项是新设计方向。若出现「重设 Registry / Fiber / ALC 模型、引入工业专用 Host、把基线 SHA 落后当缺陷」，一律拒绝。

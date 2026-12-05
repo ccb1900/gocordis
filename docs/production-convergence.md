@@ -1,7 +1,7 @@
 # Gocordis Industrial V1 — 生产收敛报告
 
 - 状态：**进行中**（生产阻断项未全部关闭，禁止宣告 1.0）
-- 审查基准：`dotnet` 分支；本报告合入前的 HEAD 为 `3f775968`
+- 审查基准：`dotnet` 分支；本轮本地 HEAD 为 `57dcdc8077d2159394954896be1548169c2791aa`，工作树含未提交改动，不能作为候选发布 SHA。已核对的远端 `dotnet` HEAD 为 `0ac167b0a2bbb9ebf953ab9a5078402df584a3a3`。
 - 历史审查基准（仅作参考，不代表当前）：`b7c9749`、`dfc2f57c`、`0f5cfda2`
 - Go 只读对照仓库：`industrial-data-collector` @ `ccb81d3`（不作为开发目标）
 - 判据：**关闭已确认缺陷 / 补生产证据，不创造新设计方向**
@@ -37,12 +37,11 @@ D2 的兼容范围不能再按「只承诺 typed/file_key」裁剪——必须�
 
 | workflow | job | 结果 | 依据 |
 |---|---|---|---|
-| `ci` | `linux-tests`（`linux .NET + frontend`） | `0f5cfda2` 上 success | `gh api repos/ccb1900/gocordis/commits/0f5cfda2/check-runs` |
-| `windows-dotnet` | `windows-tests` | `0f5cfda2` 上 **failure**：1 个 Runtime + 8 个 Product 测试，全部 `UnauthorizedAccessException`（DLL 文件占用） | run `47496167274` |
-| `database-evidence` | 4 个 job | `b7c9749` 上 success | 历史结果 |
-| `windows-unc` / `windows-unc-browser` | — | 历史 success | 历史结果 |
-
-`dfc2f57c` 同为 9 个失败；`0f5cfda2` 未下降。`3f775968` 的 Windows 结果待回查。
+| `ci` | `linux .NET + frontend` | 远端 `0ac167b0` **failure**：`PlatformRunnerAllowedHostFlagsReachTheRouteGuard` 断言退出码期望 0、实际 1；同 job 其余 .NET / 前端步骤通过。当前工作树该用例本机连续 10 次通过，失败异常输出已补强 | run `47501074896`，job `145615007667` |
+| `windows-dotnet` | `windows-tests` | 远端 `0ac167b0` **failure**：Industrial Integration 7/198 失败；1 项用 `File.ReadAllBytes` 读取 SQLite 文件时被占用，另 6 项在删除临时目录时目标 DB 句柄仍打开。当前工作树改为用 `PRAGMA journal_mode` 检查并对测试 SQLite 连接禁用池化；仍待 Windows 重跑 | run `47501074923`，job `145615007954` |
+| `database-evidence` | 4 个 job | 远端 `0ac167b0` success | run `47501074876` |
+| `windows-unc` | — | 远端 `0ac167b0` success | run `47501074751` |
+| `windows-unc-browser` | `wide-regression` | 远端 `0ac167b0` **failure**：两个 viewport project 共用固定凭证 ID，后跑项目读到版本 5、用例期望版本 2。当前工作树为各 project 隔离持久化 ID，并重新启用两个 viewport project；仍待 Windows UNC 浏览器重跑 | run `47501074837` |
 
 ### 1.2 证据文件与绑定提交
 
@@ -60,9 +59,13 @@ D2 的兼容范围不能再按「只承诺 typed/file_key」裁剪——必须�
 
 - `dotnet build Gocordis.sln --nologo -m:1`：0 警告 / 0 错误
 - `DOTNET_ROLL_FORWARD=Major dotnet test Gocordis.sln --nologo --no-build -m:1`：703 passed / 1 skipped
-- `dotnet build/test industrial/Industrial.slnx`：309 passed / 1 skipped（既有 `CS8601` 告警一处）
+- `industrial/Industrial.slnx`：build 0 warning / 0 error；Contract 2、E2E 6、Integration 200、Unit 133 全通过，共 341 passed / 1 skipped。跳过的是需 SQL Server+MySQL 环境变量的 `MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase`；相同真实数据库部分失败用例已用本机 SQL Server + MySQL 容器单独通过。
 - `industrial/web` `tsc --noEmit`：通过
 - **本机为 macOS + .NET 11 roll-forward，Windows 文件锁行为本机无法证伪。**
+- 本轮 `industrial/Industrial.slnx` 完整结果：Contract 2、E2E 6、Integration 200 passed / 1 skipped、Unit 133 passed；新增 API 错误脱敏回归通过。跳过项为需 SQL Server+MySQL 环境变量的多目标测试，同一测试已用真实 SQL Server + MySQL 容器单独通过。
+- 本轮 `industrial/web`：Vitest 41 passed；`npm run build` 通过。Playwright 清单在两个 viewport project 各列出 102 条用例；本机未运行 Windows UNC 浏览器验收。
+- 本轮 Go 解析与 header 默认聚焦测试：26 passed；覆盖 Go bool/auto 编码、timestamp/date layout 和 MappingTransform 默认 strict。
+- 测试宿主在受限沙箱内因 loopback socket 权限失败；提权重跑后通过。完整验证须在候选提交和 CI 环境重发。
 
 ---
 
@@ -72,18 +75,18 @@ D2 的兼容范围不能再按「只承诺 typed/file_key」裁剪——必须�
 
 | 编号 | 项 | 代码位置 | 测试命令 | 证据文件 | 通过条件 | 状态 |
 |---|---|---|---|---|---|---|
-| P0-01 | Windows 插件卸载/升级后 DLL 可立即删除 | `src/Gocordis.Runtime.Managed/PluginLoadContext.cs`（`Unload`/`Detach`/`WaitForReclaim`）；`src/Gocordis.Platform/PlatformApplication.cs`（`StopAsync` 释放顺序）；`SharedAssemblyRegistry.cs`（按字节加载） | `dotnet test Gocordis.sln --nologo --no-build -m:1`（workflow `windows-dotnet` / job `windows-tests`） | CI run + 建议新增聚焦门禁 `卸载后文件可立即删除` | `windows-tests` 0 failed；**不**以偶然的临时目录清理失败作为信号 | 修复已提交 `3f775968`，**待 Windows CI** |
+| P0-01 | Windows 插件卸载/升级后 DLL 可立即删除 | `src/Gocordis.Runtime.Managed/PluginLoadContext.cs`（`Unload`/`Detach`/`WaitForReclaim`）；`src/Gocordis.Platform/PlatformApplication.cs`（`StopAsync` 释放顺序）；Industrial SQLite 文件锁 | `dotnet test Gocordis.sln --nologo --no-build -m:1`（workflow `windows-dotnet` / job `windows-tests`） | CI run + 聚焦文件释放门禁 | `windows-tests` 0 failed；临时目标库可在每个测试结束后立即删除 | 运行时 DLL 修复已提交；本轮补了 Industrial 测试连接 `Pooling=False` 和 SQLite PRAGMA 检查，远端仍在旧提交上，**待 Windows CI** |
 | P0-02 | 上传流在取消/异常时释放 | `src/Gocordis.Packaging/PluginControlService.cs` `UploadAsync`；回归测试 `tests/Gocordis.Product.Tests/ControlBoundaryTests.cs::CancellationBeforeGateEntryStillDisposesTheUploadStream` | 同上 | CI run | 取消 semaphore 等待时流被释放且未获取时不 `Release()` | 代码已修 + 测试通过，待 CI |
-| P0-03 | 更正文件状态机与多目标补偿 | `industrial/src/Industrial.Core/RecordSinks.cs:121-128,604-607`；`ExtendedIo.cs:172-175,621-624`；`OracleSink.cs:165-171`；`SinkWriteOptions.cs:25`；`IndustrialNodesComponent.cs:181`；已知缺陷记录 `docs/convergence-report.md:47,54` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | 状态机文档 + 故障注入测试报告 | 覆盖同内容重放、同路径新内容、迟到、手工更正、部分目标失败、崩溃恢复；决策「覆盖 or 保留版本」已书面化 | **未开始** |
-| P0-04 | 调度/恢复失败结构化持久化 | `industrial/src/Industrial.Elsa/IndustrialElsaComponent.cs:50,55`（`_lastRecovery`/`_lastScheduleError`，进程内）；`IndustrialElsaComponent.BindingScheduler.cs`、`.Schedules.cs`、`.Runs.cs`、`.Recovery.cs` | 同上 | 重启后可查询的失败证据 | 重启后仍能回答：哪些绑定连续失败、从何时、最后成功何时、是否重试中 | **未开始** |
-| P0-05 | 备份恢复 + 主密钥恢复演练 | `industrial/src/Industrial.Core/CredentialVault.cs:15,30-46`；`industrial/deploy/windows/install-service.ps1:48`（密钥写注册表）；`industrial/docs/operations/field-deployment.md:71-83`（仅人工步骤）；Go 对照 `app/backup/backup.go` | 演练脚本/手册 + 空环境恢复 | 恢复演练报告（含实测 RPO/RTO） | 空目录恢复台账+密钥+配置后，原凭证可用，历史日期重放幂等 | **未开始** |
+| P0-03 | 更正文件状态机与多目标补偿 | `industrial/src/Industrial.Core/RecordSinks.cs`；`ExtendedIo.cs`；`OracleSink.cs`；`SinkWriteOptions.cs`；`IndustrialElsaComponent.Runs.cs` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` + 真实 SQL Server/MySQL 故障注入 | 状态机文档 + 故障注入测试报告 | 覆盖同内容重放、同路径新内容、迟到、手工更正、部分目标失败、崩溃恢复；书面决策为同路径替换、成功日期自动重开且留痕 | 真实 SQL Server + MySQL 的“仅重试失败目标”已单独通过；更正版本的自动发现/成功日期重开/审计链尚未实现，**未关闭** |
+| P0-04 | 调度/恢复失败结构化持久化 | `industrial/src/Industrial.Elsa/IndustrialElsaComponent.cs`；`IndustrialElsaComponent.BindingScheduler.cs`、`.Schedules.cs`、`.Runs.cs`、`.Recovery.cs`；`CollectionLedger.cs` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | 重启后可查询的失败证据 | 重启后仍能回答：哪些绑定连续失败、从何时、最后成功何时、是否重试中 | 绑定级 fire 摘要现从持久化 ledger 投影，新增重启后无 tick 查询测试；全局 `_lastRecovery` 和顶层 scheduler error 仍是进程内状态，**部分关闭** |
+| P0-05 | 备份恢复 + 主密钥恢复演练 | `industrial/src/Industrial.Core/CredentialVault.cs:15,30-46`；`industrial/deploy/windows/install-service.ps1:48`（密钥写注册表）；`industrial/docs/operations/field-deployment.md:71-83`（仅人工步骤）；Go 对照 `app/backup/backup.go` | 演练脚本/手册 + 空环境恢复 | 恢复演练报告（含实测 RPO/RTO） | 空目录恢复台账+密钥+配置后，原凭证可用，历史日期重放幂等 | 未关闭：本轮未执行空环境恢复；须在独立目录/目标数据库完成并记录 RPO/RTO |
 | P0-06 | Windows 服务最小权限 ACL 进入正式安装 | `industrial/deploy/windows/install-service.ps1`（现已配置 `sidtype restricted`、`obj= NT SERVICE\…`、`icacls` F/RX）；`industrial/e2e-windows-scm.ps1:171-189`（验收做法）；`service-config.example.json`（新增 `logsDir`） | `pwsh industrial/e2e-windows-scm.ps1`（真机） | 刷新后的 `artifacts/windows-scm-result.json`，并清除 `windows-scm-blocker.md` 的矛盾文本 | 安装脚本自动配置受限服务 SID + data/store/logs/source 的 `icacls`；卸载/重装保持密钥一致 | 代码已补，**待真机验收** |
-| P0-07 | 日志敏感信息扫描 | `industrial/src/Industrial.Plugins/IndustrialUiComponent.cs:1251-1257,746`（仅样本预览脱敏）；测试目录无脱敏断言 | 新增自动化安全测试 | 扫描报告 | 注入测试密码后触发连接/解析/导入/FTP 失败，日志、审计、错误响应、导出均无敏感值 | **未开始** |
-| P0-08 | UI：1366×768 现场走查 + 破坏性操作保护 | `industrial/web/playwright.config.ts`（默认视口已改 1366×768，新增 `wide-regression` 1920×1080 项目）；`CredentialConsole.tsx`、`MachineConsole.tsx`、`ResourceConsole.tsx`（删除已加二次确认 Modal，含对象名与影响说明）；`user-stories.spec.ts`（16 条） | `npx playwright test`（两项目） | 走查记录（绑定候选提交） | 七条用户故事全通过；删除确认可见；无横向溢出与按钮遮挡 | 代码已补，`tsc`/vitest 绿；**待现场人工走查** |
-| P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/ci.yml`、`.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`release.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | **未开始** |
-| P0-10 | Go 文件身份 / 解析语义兼容（RC 阻断，共用生产表） | C# `industrial/src/Industrial.Core/FileSource.cs:102-118`（`resourceId|relative|Length|大写Hash`）；Go `app/model/model.go:136-140`（`SourceID|Path|Hash` 或 `SourceID|Path|Size|ModTimeUnixNano`）；headerCheck C# `Vocabulary.cs:266` 等默认 `warn` vs Go `table.go:109,133-136` 默认 `strict`；encoding C# `EncodingCatalog.cs:16-28` vs Go `encoding.go:9-19`；bool/date C# `SinkColumns.cs:120-122,148-150,168-169` vs Go `table.go:859-877` | 跨仓库黄金样本 + 同库重放 | 黄金样本报告 + 同库共存测试报告 | 同一文件双方身份字符串一致；Go 写→C# 重放、C# 写→Go 重放后行数与登记唯一；覆盖 SQLite/SQL Server/PostgreSQL（现场实际在用的 dialect 全部纳入） | **RC 阻断**：文件身份已对齐并在 `FileDiscoveryStabilityTests.IdentityKeyMatchesGoDefaultContentHashConvention` 钉死黄金样本（`SourceID|完整路径|小写 SHA256`，无长度）；bool 解析已对齐 Go `strconv.ParseBool` 全集，encoding `auto` 已对齐 BOM→严格 UTF-8→GB18030，均在 `GoParsingCompatibilityTests` 钉死黄金样本（非法 bool 报错，不静默转 false）；headerCheck 默认、timestamp/date 解析仍未开始；需现场确认生产 Go 配置 `dedupe_content_hash` 实际值（默认 true），若为 false 还需补无 hash 身份模式 |
+| P0-07 | 日志敏感信息扫描 | `industrial/src/Industrial.Core/SensitiveDataRedactor.cs`；`Industrial.Elsa` 错误出口；`CollectionLedger.cs`；`ResourceConnectionTester.cs` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | 安全扫描报告 | 注入测试密码后触发连接/解析/导入/FTP 失败，日志、审计、错误响应、导出均无敏感值 | 已加多格式脱敏、非回溯正则、超时安全降级、持久化/API 边界断言；新增 API 错误用例与完整套件通过。日志/审计/导出全链路注入扫描仍未关闭 |
+| P0-08 | UI：1366×768 现场走查 + 破坏性操作保护 | `industrial/web/playwright.config.ts`；`industrial/web/e2e/unc-browser-e2e.spec.ts`；`CredentialConsole.tsx`、`MachineConsole.tsx`、`ResourceConsole.tsx` | `npx playwright test`（两个 viewport project） | 绑定候选提交的走查记录 | 用户故事通过；删除确认可见；无横向溢出与按钮遮挡 | 本机 tsc/vitest/Playwright 清单通过，跨 viewport 固定 ID 冲突已隔离；仍待 Windows UNC 浏览器重跑和现场人工走查 |
+| P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/ci.yml`、`.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`release.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | 远端 `0ac167b0` 仍有 Linux/Windows/UNC-browser 失败；本地候选含未提交修复，**未开始候选 SHA 验收** |
+| P0-10 | Go 文件身份 / 解析语义兼容（RC 阻断，共用生产表） | C# `FileSource.cs` identity；Go `app/model/model.go` identity；`IndustrialDbContext.cs` HeaderCheck 默认；`EncodingCatalog.cs`；`SinkColumns.cs` bool/date/timestamp 解析 | 跨仓库黄金样本 + 同库重放 | 黄金样本报告 + 同库共存测试报告 | 同一文件双方身份字符串一致；Go 写→C# 重放、C# 写→Go 重放后行数与登记唯一；覆盖现场实际使用的目标数据库 | **实现层语义已对齐并有本地测试**：identity 为 `SourceID|完整路径|小写 SHA256`（无长度）；HeaderCheck 默认 strict；bool 对齐 Go `strconv.ParseBool`；encoding `auto` 对齐 BOM→严格 UTF-8→GB18030；日期与 timestamp 有 Go layout 测试。仍缺生产 Go 配置 `dedupe_content_hash` 实值、实际在用表/方言清单，以及真实 Go↔C# 同库历史数据重放；D2 未确认前仍是 RC 阻断 |
 
-P0-02 是唯一已关闭代码项；P0-01 正在关闭中；其余均未开始。
+P0-02 代码修复已完成但候选 CI 证据待更新；P0-01 的本地 SQLite 文件释放修复待 Windows CI；P0-10 的 identity、bool、auto encoding、strict 默认及 date/timestamp 格式已有本地语义测试，但生产表跨版本重放与现场配置仍阻断 RC。其他 P0 按各行状态跟踪，不能以本机绿色测试替代现场验收。
 
 ---
 

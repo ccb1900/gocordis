@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 using Gocordis.Builtin.WebConsole;
 using Gocordis.Core;
 using Gocordis.Extensions;
@@ -348,7 +349,19 @@ public sealed class BindingRunIntegrityTests
 
         // Break only the ledger store: the tick's binding scan succeeds, then
         // the fire scan throws at the top level of the one scheduler loop.
-        foreach (var path in Directory.GetFiles(temp.Root, "industrial-ledger.db*")) File.Delete(path);
+        // Corrupt the fire table's schema rather than delete the database:
+        // with Pooling=False a deleted database is transparently recreated
+        // (including ScheduleFires) and there would be no failure to record.
+        // CREATE TABLE IF NOT EXISTS in EnsureScheduleFireTable leaves the
+        // deliberately wrong shape in place, so the fire scan throws.
+        var ledgerPath = Path.Combine(temp.Root, "industrial-ledger.db");
+        await using (var connection = new SqliteConnection($"Data Source={ledgerPath};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "DROP TABLE IF EXISTS ScheduleFires; CREATE TABLE ScheduleFires (Bogus INTEGER);";
+            await command.ExecuteNonQueryAsync();
+        }
         Assert.True(await api.ExecuteAsync("industrial/binding-scheduler-tick", null));
         var status = Assert.IsType<JsonObject>(api.Query("industrial/binding-scheduler-status"));
         Assert.False(string.IsNullOrWhiteSpace(status["lastError"]?.GetValue<string>()));

@@ -55,7 +55,7 @@ internal static class ElsaRuntime
         try
         {
             using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
-                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = databasePath }.ToString());
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false }.ToString());
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA journal_mode=WAL;";
@@ -75,7 +75,7 @@ internal static class ElsaRuntime
         databasePath = Path.GetFullPath(databasePath
             ?? Path.Combine(Path.GetTempPath(), "gocordis-industrial-elsa.db"));
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
-        var connection = $"Data Source={databasePath}";
+        var connection = $"Data Source={databasePath};Pooling=False";
         var services = new ServiceCollection();
         services.AddElsa(elsa =>
         {

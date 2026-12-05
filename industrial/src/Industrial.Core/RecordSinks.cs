@@ -29,7 +29,7 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
         var path = Path.GetFullPath(databasePath);
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = path }.ToString();
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
         _options = options ?? SinkWriteOptions.From(null);
         _table = SqlIdentifier.Validate(
             string.IsNullOrWhiteSpace(_options.Table) ? "records" : _options.Table);

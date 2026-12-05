@@ -85,7 +85,7 @@ public sealed class ResourceConnectionTester(
                 case "sqlite":
                 {
                     var database = ResourceConnection.Require(resource, "database", "path");
-                    await using var connection = new SqliteConnection($"Data Source={database}");
+                    await using var connection = new SqliteConnection($"Data Source={database};Pooling=False");
                     await connection.OpenAsync(ct);
                     return new ResourceTestResult(true, "SQLite 数据库可打开");
                 }

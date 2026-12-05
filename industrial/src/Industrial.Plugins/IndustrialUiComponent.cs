@@ -2254,7 +2254,7 @@ public sealed class IndustrialUiComponent : Component
         }
         await using System.Data.Common.DbConnection connection = resource.Type switch
         {
-            "sqlite" => new SqliteConnection($"Data Source={Config("database", "path")}"),
+            "sqlite" => new SqliteConnection($"Data Source={Config("database", "path")};Pooling=False"),
             "sqlserver" => new SqlConnection(
                 await SqlServerSinkFactory.BuildConnectionStringAsync(resource, vault, ct)),
             "postgresql" => new NpgsqlConnection(

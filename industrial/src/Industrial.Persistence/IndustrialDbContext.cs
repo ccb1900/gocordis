@@ -407,7 +407,7 @@ public static class IndustrialStore
         where TContext : DbContext
     {
         var builder = new DbContextOptionsBuilder<TContext>()
-            .UseSqlite($"Data Source={path}", sql => sql.MigrationsAssembly("Industrial.Persistence"));
+            .UseSqlite($"Data Source={path};Pooling=False", sql => sql.MigrationsAssembly("Industrial.Persistence"));
         if (ignorePendingModelChanges)
             builder.ConfigureWarnings(warnings => warnings.Ignore(
                 Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));

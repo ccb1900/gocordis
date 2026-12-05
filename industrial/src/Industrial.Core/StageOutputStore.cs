@@ -461,7 +461,7 @@ public sealed class StageOutputStore : IStageOutputStore
                 }
                 catch (JsonException ex)
                 {
-                    failures.Add($"{label}: stage ref is not valid JSON: {ex.Message}");
+                    failures.Add($"{label}: stage ref is not valid JSON: {SensitiveDataRedactor.Redact(ex.Message)}");
                     continue;
                 }
                 if (dataset is null || !TryStagePath(row, dataset, stageRoot, out var spool))
@@ -488,7 +488,7 @@ public sealed class StageOutputStore : IStageOutputStore
             }
             catch (Exception ex) when (ex is DbUpdateException or IOException)
             {
-                failures.Add($"{label}: stage row could not be deleted: {ex.Message}");
+                failures.Add($"{label}: stage row could not be deleted: {SensitiveDataRedactor.Redact(ex.Message)}");
             }
         }
 
@@ -535,7 +535,7 @@ public sealed class StageOutputStore : IStageOutputStore
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    orphanFailures.Add($"{path}: {ex.Message}");
+                    orphanFailures.Add($"{path}: {SensitiveDataRedactor.Redact(ex.Message)}");
                 }
             }
         }
@@ -598,7 +598,7 @@ public sealed class StageOutputStore : IStageOutputStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            failures.Add($"{path}: {ex.Message}");
+            failures.Add($"{path}: {SensitiveDataRedactor.Redact(ex.Message)}");
             return false;
         }
     }

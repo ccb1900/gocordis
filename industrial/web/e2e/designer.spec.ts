@@ -115,3 +115,14 @@ test("operator toolbar stays reachable at the 1366x768 shop-floor viewport", asy
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(1366);
 });
+
+test("designer publish action stays reachable at a wide 1920x1080 viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const seeded = await page.request.post("/api/command/industrial/save-workflow", { data: validDefinition });
+  expect(seeded.ok()).toBe(true);
+  await page.goto("/industrial/designer?workflowId=browser-flow");
+  await expect(page.getByTestId("designer-publish")).toBeVisible();
+  const box = await page.getByTestId("designer-publish").boundingBox();
+  expect(box).toBeTruthy();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(1920);
+});

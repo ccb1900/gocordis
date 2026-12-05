@@ -10,6 +10,7 @@
 
 import {
   PORT_TYPES,
+  type BindingStatusView,
   type CollectionRow,
   type CommandResult,
   type BackfillPreviewRow,
@@ -369,6 +370,47 @@ export function parseTriggerStatus(raw: unknown): TriggerStatusRow[] {
       lastError: nullable("lastError"),
     };
   });
+}
+
+export function parseBindingStatus(raw: unknown): BindingStatusView {
+  const data = unwrapData(raw);
+  const o = asObj(data);
+  const nullable = (row: Obj, key: string) => pick(row, key) == null ? null : text(pick(row, key));
+  return {
+    runs: asArray(o.runs).map((item) => {
+      const row = asObj(item);
+      return {
+        workflowId: text(pick(row, "workflowId", "workflow_id"), "—"),
+        status: text(pick(row, "status"), "Unknown"),
+        startedAt: text(pick(row, "startedAt", "started_at"), ""),
+        error: nullable(row, "error"),
+      };
+    }),
+    deliveries: asArray(o.deliveries).map((item) => {
+      const row = asObj(item);
+      return {
+        targetId: text(pick(row, "targetId", "target_id"), "—"),
+        status: text(pick(row, "status"), "Unknown"),
+        error: nullable(row, "error"),
+      };
+    }),
+    scheduleSummary: asArray(o.scheduleSummary).map((item) => {
+      const row = asObj(item);
+      return {
+        bindingId: text(pick(row, "bindingId", "binding_id"), "—"),
+        consecutiveFailures: number(pick(row, "consecutiveFailures", "consecutive_failures")),
+        failureSinceDueAtUtc: nullable(row, "failureSinceDueAtUtc"),
+        lastSucceededAtUtc: nullable(row, "lastSucceededAtUtc"),
+        lastSucceededDueAtUtc: nullable(row, "lastSucceededDueAtUtc"),
+        lastAttemptDueAtUtc: nullable(row, "lastAttemptDueAtUtc"),
+        lastStatus: text(pick(row, "lastStatus"), "Unknown"),
+        attempts: number(pick(row, "attempts")),
+        retryInProgress: bool(pick(row, "retryInProgress")),
+        retryDueAtUtc: nullable(row, "retryDueAtUtc"),
+        lastError: nullable(row, "lastError"),
+      };
+    }),
+  };
 }
 
 export function parseBackfillPreview(raw: unknown): BackfillPreviewView | null {

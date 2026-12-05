@@ -1,12 +1,38 @@
 import { describe, expect, it } from "vitest";
 import {
-  canonicalPortType, parseBackfillPreview, parseCollections, parseCommandResult, parseCredentials,
+  canonicalPortType, parseBackfillPreview, parseBindingStatus, parseCollections, parseCommandResult, parseCredentials,
   parseExecution, parseExecutionCenter, parseFileDetails, parseNodeDescriptors, parseResourceOptions,
   parseResourceTests, parseResources, parseTriggerStatus, parseValidationIssues, parseWorkflow,
   parseWorkflowSummaries, unwrapData,
 } from "./dto";
 
 describe("hub envelope parsing", () => {
+  it("parses durable per-binding schedule diagnostics", () => {
+    const status = parseBindingStatus({ data: {
+      runs: [{ workflowId: "daily", status: "Failed", startedAt: "2026-12-04T00:00:00Z", error: "source unavailable" }],
+      deliveries: [{ targetId: "primary-db", status: "Failed", error: "connection reset" }],
+      scheduleSummary: [{ bindingId: "press-17", consecutiveFailures: "2",
+        failureSinceDueAtUtc: "2026-12-03T00:00:00Z",
+        lastSucceededAtUtc: "2026-12-02T00:00:02Z",
+        lastSucceededDueAtUtc: "2026-12-02T00:00:00Z",
+        lastAttemptDueAtUtc: "2026-12-04T00:00:00Z", lastStatus: "Running",
+        attempts: 2, retryInProgress: true, retryDueAtUtc: "2026-12-04T00:00:00Z",
+        lastError: "target unavailable" }],
+    } });
+
+    expect(status.runs[0]).toMatchObject({ workflowId: "daily", status: "Failed" });
+    expect(status.deliveries[0]).toMatchObject({ targetId: "primary-db", status: "Failed" });
+    expect(status.scheduleSummary[0]).toEqual({
+      bindingId: "press-17", consecutiveFailures: 2,
+      failureSinceDueAtUtc: "2026-12-03T00:00:00Z",
+      lastSucceededAtUtc: "2026-12-02T00:00:02Z",
+      lastSucceededDueAtUtc: "2026-12-02T00:00:00Z",
+      lastAttemptDueAtUtc: "2026-12-04T00:00:00Z", lastStatus: "Running",
+      attempts: 2, retryInProgress: true, retryDueAtUtc: "2026-12-04T00:00:00Z",
+      lastError: "target unavailable",
+    });
+  });
+
   it("parses trigger status, backfill preview and file-level diagnostics", () => {
     expect(parseTriggerStatus({ triggers: [{ workflowId: "flow", kind: "schedule",
       cron: "0 2 * * *", nextRun: "2026-11-27T02:00:00Z", lastStatus: "Succeeded" }] })[0])

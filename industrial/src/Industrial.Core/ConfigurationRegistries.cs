@@ -116,7 +116,7 @@ public sealed class FileProfileRegistry(Func<IndustrialDbContext> db) : IFilePro
         row.BusinessGroup ?? string.Empty,
         row.FileTable ?? string.Empty,
         JsonSerializer.Deserialize<List<FileColumnDefinition>>(row.ColumnsJson, Json) ?? [],
-        row.HeaderCheck ?? "warn",
+        row.HeaderCheck ?? "strict",
         row.AutoColumns != 0);
 
     private sealed class CountRow { public int Value { get; set; } }
@@ -142,7 +142,7 @@ public sealed class FileProfileRegistry(Func<IndustrialDbContext> db) : IFilePro
         public string BusinessGroup { get; set; } = "";
         public string FileTable { get; set; } = "";
         public string ColumnsJson { get; set; } = "[]";
-        public string HeaderCheck { get; set; } = "warn";
+        public string HeaderCheck { get; set; } = "strict";
         public int AutoColumns { get; set; }
         public int Enabled { get; set; } public string CreatedAt { get; set; } = "";
         public string UpdatedAt { get; set; } = "";

@@ -75,7 +75,7 @@ public sealed class CollectionLedger : ICollectionLedger
         };
         if (!allowed) return ToContract(run);
         run.Status = status;
-        run.Error = error;
+        run.Error = error is null ? null : SensitiveDataRedactor.Redact(error);
         if (CollectionStatus.IsTerminal(status)) run.FinishedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         return ToContract(run);
@@ -325,7 +325,7 @@ public sealed class CollectionLedger : ICollectionLedger
                    ClaimToken = NULL, LeaseExpiresAtUnixMs = 0
              WHERE Key = {3} AND ClaimToken = {4} AND Status = {5};
             """,
-            status, error ?? string.Empty, DateTimeOffset.UtcNow.ToString("O"),
+            status, SensitiveDataRedactor.Redact(error), DateTimeOffset.UtcNow.ToString("O"),
             key, token, ScheduleFireStatus.Running, ct);
     }
 
@@ -856,7 +856,8 @@ public sealed class CollectionLedger : ICollectionLedger
                 LeaseExpiresAt = NULL, LeaseExpiresAtUnixMs = 0, Error = {1}, Version = Version + 1
             WHERE Id = {2} AND Status = {3} AND ClaimToken = {4}
             """,
-            CollectionStatus.Failed, error, deliveryId, CollectionStatus.InProgress, claimToken, ct);
+            CollectionStatus.Failed, SensitiveDataRedactor.Redact(error), deliveryId,
+            CollectionStatus.InProgress, claimToken, ct);
         if (rows != 1)
         {
             await tx.RollbackAsync(ct);
@@ -864,7 +865,7 @@ public sealed class CollectionLedger : ICollectionLedger
         }
         await Exec(db,
             "UPDATE CollectionRunDeliveries SET Status = {0}, ClaimToken = NULL, LastError = {1} WHERE ClaimToken = {2}",
-            CollectionStatus.Failed, error, claimToken, ct);
+            CollectionStatus.Failed, SensitiveDataRedactor.Redact(error), claimToken, ct);
         var fileId = await db.FileDeliveries.AsNoTracking()
             .Where(x => x.Id == deliveryId).Select(x => x.CollectionFileId).SingleAsync(ct);
         await RollUpFileAsync(db, fileId, ct);
@@ -887,7 +888,7 @@ public sealed class CollectionLedger : ICollectionLedger
         await AttachRunDeliveryAsync(db, runId, deliveryId, "Contested", null, ct);
         await Exec(db,
             "UPDATE CollectionRunDeliveries SET LastError = {0} WHERE RunId = {1} AND DeliveryId = {2}",
-            reason, runId, deliveryId, ct);
+            SensitiveDataRedactor.Redact(reason), runId, deliveryId, ct);
     }
 
     public ValueTask<IReadOnlyList<FileDelivery>> GetRetrableDeliveriesAsync(CancellationToken ct = default) =>
@@ -1071,6 +1072,33 @@ public sealed class CollectionLedger : ICollectionLedger
         return rows.Select(ToContract).OrderBy(file => file.CollectedAt).ToArray();
     }
 
+    public async ValueTask<IReadOnlyList<CollectionFile>> ListFilesForResourceAsync(
+        string resourceId, DateOnly fromInclusive, DateOnly toInclusive,
+        CancellationToken ct = default)
+    {
+        if (fromInclusive > toInclusive) return [];
+        await using var db = _db();
+        var from = fromInclusive.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var to = toInclusive.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var rows = await db.Database.SqlQueryRaw<FilePageRow>(
+            """
+            SELECT Id, CollectionId, ResourceId, IdentityKey, RelativePath, Length,
+                   LastWriteUtc, ContentHash, SourceDate, CollectedAt, Status, SnapshotPath,
+                   ParsedRows
+              FROM CollectionFiles
+             WHERE ResourceId = {0}
+               AND substr(SourceDate, 1, 10) >= {1}
+               AND substr(SourceDate, 1, 10) <= {2}
+             ORDER BY SourceDate, RelativePath;
+            """, resourceId, from, to).ToListAsync(ct);
+        return rows.Select(row => new CollectionFile(
+            row.Id, row.CollectionId,
+            new FileIdentity(row.IdentityKey, row.RelativePath, row.Length,
+                ParseDate(row.LastWriteUtc)!.Value, row.ContentHash, row.ResourceId),
+            ParseDate(row.SourceDate)!.Value, ParseDate(row.CollectedAt)!.Value,
+            row.Status, row.SnapshotPath, row.ParsedRows)).ToArray();
+    }
+
     public async ValueTask<IReadOnlyList<CollectionDateState>> ListDatesAsync(CancellationToken ct = default)
     {
         await using var db = _db();
@@ -1159,6 +1187,11 @@ public sealed class CollectionLedger : ICollectionLedger
             CollectionDateStatus.Interrupted, CollectionDateStatus.Running,
             now.ToString("O"), CollectionDateStatus.NoData, ct);
         if (rows != 1) return null;
+        await Exec(db,
+            "UPDATE CollectionDateCorrections SET Status = 'Reprocessing', RunId = {0} " +
+            "WHERE BindingId = {1} AND BusinessDate = {2} " +
+            "AND Status IN ('Detected', 'RetryRequired');",
+            runId, bindingId, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ct);
         // Read the claimed row back: Attempts (and the lease) are owned by the
         // database, not by the caller's arithmetic. A competing claim that
         // replaced our token must not be reported as ours.
@@ -1191,9 +1224,20 @@ public sealed class CollectionLedger : ICollectionLedger
             """,
             new object[]
             {
-                status, files, error ?? string.Empty,
-                DateTimeOffset.UtcNow.ToString("O"), id, token, runId, ct,
+                status, files, SensitiveDataRedactor.Redact(error),
+                DateTimeOffset.UtcNow.ToString("O"), id, token, runId!, ct,
             });
+        if (runId is not null)
+        {
+            var correctionStatus = status == CollectionDateStatus.Succeeded
+                ? "Reprocessed" : "RetryRequired";
+            await Exec(db,
+                "UPDATE CollectionDateCorrections SET Status = {0}, RunId = {1} " +
+                "WHERE BindingId = (SELECT BindingId FROM CollectionDates WHERE Id = {2}) " +
+                "AND BusinessDate = (SELECT BusinessDate FROM CollectionDates WHERE Id = {2}) " +
+                "AND Status = 'Reprocessing';",
+                correctionStatus, runId, id, ct);
+        }
     }
 
     public async ValueTask<CollectionDateState> MarkDateMaintenanceAsync(
@@ -1228,7 +1272,7 @@ public sealed class CollectionLedger : ICollectionLedger
              WHERE Id = {3} AND Status <> {4}
                AND (ClaimToken IS NULL OR LeaseExpiresAt IS NULL OR LeaseExpiresAt <= {5});
             """,
-            CollectionDateStatus.Maintenance, reason, now, id,
+            CollectionDateStatus.Maintenance, SensitiveDataRedactor.Redact(reason), now, id,
             CollectionDateStatus.Succeeded, now, ct);
         var row = await db.Database.SqlQueryRaw<DateRow>(
             "SELECT * FROM CollectionDates WHERE Id = {0}", id).SingleAsync(ct);
@@ -1277,6 +1321,93 @@ public sealed class CollectionLedger : ICollectionLedger
         return row is null ? null : ToDateContract(row);
     }
 
+    public async ValueTask<bool> ReopenCorrectedDateAsync(
+        string bindingId, DateOnly date, string resourceId, string relativePath,
+        string previousIdentityKey, string currentIdentityKey,
+        DateTimeOffset detectedAtUtc, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(bindingId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(resourceId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
+        if (string.Equals(previousIdentityKey, currentIdentityKey, StringComparison.Ordinal)) return false;
+        var id = $"{bindingId}|{date:yyyy-MM-dd}";
+        await using var db = _db();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var changed = await Exec(db,
+            "UPDATE CollectionDates SET Status = {0}, ClaimToken = NULL, LeaseExpiresAt = NULL, " +
+            "Error = {1}, UpdatedAt = {2}, LastSourceProbeAtUtc = {2} " +
+            "WHERE Id = {3} AND Status = {4} AND " +
+            "(ClaimToken IS NULL OR LeaseExpiresAt IS NULL OR LeaseExpiresAt <= {2});",
+            CollectionDateStatus.Pending, "same-path content correction detected; automatic reprocessing queued",
+            detectedAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture), id,
+            CollectionDateStatus.Succeeded, ct);
+        if (changed != 1)
+        {
+            await transaction.RollbackAsync(ct);
+            return false;
+        }
+        await Exec(db,
+            "INSERT OR IGNORE INTO CollectionDateCorrections " +
+            "(Id, BindingId, BusinessDate, ResourceId, RelativePath, PreviousIdentityKey, " +
+            "CurrentIdentityKey, Status, DetectedAtUtc, RunId) " +
+            "VALUES ({0}, {1}, {2}, {3}, {4}, {5}, {6}, 'Detected', {7}, NULL);",
+            $"correction-{Guid.NewGuid():N}", bindingId,
+            date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), resourceId,
+            SensitiveDataRedactor.Redact(relativePath),
+            SensitiveDataRedactor.Redact(previousIdentityKey),
+            SensitiveDataRedactor.Redact(currentIdentityKey),
+            detectedAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture), ct);
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
+    public async ValueTask MarkDateSourceProbedAsync(
+        string id, DateTimeOffset probedAtUtc, CancellationToken ct = default)
+    {
+        await using var db = _db();
+        await Exec(db,
+            "UPDATE CollectionDates SET LastSourceProbeAtUtc = {0} " +
+            "WHERE Id = {1} AND Status = {2};",
+            probedAtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            id, CollectionDateStatus.Succeeded, ct);
+    }
+
+    public async ValueTask<IReadOnlyList<CollectionDateCorrection>> ListDateCorrectionsAsync(
+        string? bindingId = null, int limit = 100, CancellationToken ct = default)
+    {
+        var binding = string.IsNullOrWhiteSpace(bindingId) ? null : bindingId;
+        await using var db = _db();
+        var boundedLimit = Math.Clamp(limit, 1, 500);
+        var rows = await db.Database.SqlQuery<CorrectionRow>($"""
+            SELECT * FROM CollectionDateCorrections
+             WHERE ({binding} IS NULL OR BindingId = {binding})
+             ORDER BY DetectedAtUtc DESC
+             LIMIT {boundedLimit}
+            """).ToListAsync(ct);
+        return rows.Select(row => new CollectionDateCorrection(
+            row.Id, row.BindingId,
+            DateOnly.Parse(row.BusinessDate, CultureInfo.InvariantCulture), row.ResourceId,
+            row.RelativePath, row.PreviousIdentityKey, row.CurrentIdentityKey, row.Status,
+            DateTimeOffset.Parse(row.DetectedAtUtc, CultureInfo.InvariantCulture), row.RunId)).ToArray();
+    }
+
+    public async ValueTask<IReadOnlyList<CollectionDateCorrection>> ListOpenDateCorrectionsAsync(
+        string bindingId, CancellationToken ct = default)
+    {
+        await using var db = _db();
+        var rows = await db.Database.SqlQuery<CorrectionRow>($"""
+            SELECT * FROM CollectionDateCorrections
+             WHERE BindingId = {bindingId}
+               AND Status IN ('Detected', 'Reprocessing', 'RetryRequired')
+             ORDER BY BusinessDate, DetectedAtUtc
+            """).ToListAsync(ct);
+        return rows.Select(row => new CollectionDateCorrection(
+            row.Id, row.BindingId,
+            DateOnly.Parse(row.BusinessDate, CultureInfo.InvariantCulture), row.ResourceId,
+            row.RelativePath, row.PreviousIdentityKey, row.CurrentIdentityKey, row.Status,
+            DateTimeOffset.Parse(row.DetectedAtUtc, CultureInfo.InvariantCulture), row.RunId)).ToArray();
+    }
+
     private static bool LeaseActive(DateRow row, DateTimeOffset now) =>
         !string.IsNullOrWhiteSpace(row.ClaimToken) &&
         !string.IsNullOrWhiteSpace(row.LeaseExpiresAt) &&
@@ -1290,7 +1421,9 @@ public sealed class CollectionLedger : ICollectionLedger
             ? null : DateTimeOffset.Parse(row.LeaseExpiresAt, CultureInfo.InvariantCulture),
         row.LastRunId, row.Files, row.Error,
         string.IsNullOrWhiteSpace(row.UpdatedAt)
-            ? null : DateTimeOffset.Parse(row.UpdatedAt, CultureInfo.InvariantCulture));
+            ? null : DateTimeOffset.Parse(row.UpdatedAt, CultureInfo.InvariantCulture),
+        string.IsNullOrWhiteSpace(row.LastSourceProbeAtUtc)
+            ? null : DateTimeOffset.Parse(row.LastSourceProbeAtUtc, CultureInfo.InvariantCulture));
 
     private sealed class CountRow { public int Value { get; set; } }
 
@@ -1342,6 +1475,21 @@ public sealed class CollectionLedger : ICollectionLedger
         public int Files { get; set; }
         public string? Error { get; set; }
         public string UpdatedAt { get; set; } = "";
+        public string? LastSourceProbeAtUtc { get; set; }
+    }
+
+    private sealed class CorrectionRow
+    {
+        public string Id { get; set; } = "";
+        public string BindingId { get; set; } = "";
+        public string BusinessDate { get; set; } = "";
+        public string ResourceId { get; set; } = "";
+        public string RelativePath { get; set; } = "";
+        public string PreviousIdentityKey { get; set; } = "";
+        public string CurrentIdentityKey { get; set; } = "";
+        public string Status { get; set; } = "";
+        public string DetectedAtUtc { get; set; } = "";
+        public string? RunId { get; set; }
     }
 
     private static Task<int> Exec(IndustrialDbContext db, string sql, params object[] parameters)

@@ -108,6 +108,69 @@ public sealed class MySqlSinkTests
     }
 
     [MySqlFact]
+    public async Task MySqlReplaceCleansEarlierPathVersionsWhenCurrentIdentityAlreadyExists()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_MYSQL_CONNECTION")!;
+        var dataTable = $"industrial_corr_{Guid.NewGuid():N}"[..30];
+        var fileTable = $"industrial_corr_files_{Guid.NewGuid():N}"[..30];
+        var date = new DateOnly(2026, 11, 1);
+        var sourceDate = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var original = new FileIdentity("mysql-source|202611/corrected.csv|original",
+            "202611/corrected.csv", 1, sourceDate, "original", "mysql-source");
+        var correction = new FileIdentity("mysql-source|202611/corrected.csv|corrected",
+            "202611/corrected.csv", 1, sourceDate, "corrected", "mysql-source");
+        var appendOptions = SinkWriteOptions.From(new Dictionary<string, object?>
+        {
+            ["table"] = dataTable, ["fileTable"] = fileTable,
+        });
+        var replaceOptions = SinkWriteOptions.From(new Dictionary<string, object?>
+        {
+            ["table"] = dataTable, ["fileTable"] = fileTable, ["writeMode"] = "replace",
+        });
+        try
+        {
+            var append = new MySqlRecordSink(connectionString, "mysql", appendOptions);
+            await append.WriteAsync("original", Stream([CorrectionRecord(original, date, "old")]),
+                "original-delivery");
+            await append.WriteAsync("correction", Stream([CorrectionRecord(correction, date, "stale")]),
+                "correction-delivery");
+
+            await using var before = new MySqlConnection(connectionString);
+            await before.OpenAsync();
+            var correctionKey = await ScalarLongAsync(before,
+                $"SELECT file_key FROM `{fileTable}` WHERE file_id=@file;", correction.Key);
+
+            var replace = new MySqlRecordSink(connectionString, "mysql", replaceOptions);
+            await replace.WriteAsync("correction", Stream([CorrectionRecord(correction, date, "fixed")]),
+                "correction-retry");
+
+            await using var connection = new MySqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using (var data = new MySqlCommand(
+                $"SELECT COUNT(*), MAX(reading) FROM `{dataTable}`;", connection))
+            {
+                await using var reader = await data.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                Assert.Equal(1L, reader.GetInt64(0));
+                Assert.Equal("fixed", reader.GetString(1));
+            }
+            await using (var registry = new MySqlCommand(
+                $"SELECT COUNT(*) FROM `{fileTable}` WHERE path='202611/corrected.csv';", connection))
+                Assert.Equal(1L, Convert.ToInt64(await registry.ExecuteScalarAsync()));
+            Assert.Equal(correctionKey, await ScalarLongAsync(connection,
+                $"SELECT file_key FROM `{fileTable}` WHERE file_id=@file;", correction.Key));
+        }
+        finally
+        {
+            await using var cleanup = new MySqlConnection(connectionString);
+            await cleanup.OpenAsync();
+            await using var command = new MySqlCommand(
+                $"DROP TABLE IF EXISTS `{dataTable}`; DROP TABLE IF EXISTS `{fileTable}`;", cleanup);
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+
+    [MySqlFact]
     public async Task MySqlSinkBatchesMoreThanOneStatement()
     {
         var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_MYSQL_CONNECTION")!;
@@ -160,6 +223,18 @@ public sealed class MySqlSinkTests
         date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(1),
         ["record_id", "reading"],
         SourceDate: date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+
+    private static RecordEnvelope CorrectionRecord(FileIdentity identity, DateOnly date, string reading) => new(
+        new Dictionary<string, object?> { ["record_id"] = "correction-row", ["reading"] = reading },
+        identity, date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(1),
+        ["record_id", "reading"], SourceDate: date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+
+    private static async Task<long> ScalarLongAsync(MySqlConnection connection, string sql, string fileId)
+    {
+        await using var command = new MySqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@file", fileId);
+        return Convert.ToInt64(await command.ExecuteScalarAsync());
+    }
 
     private static async IAsyncEnumerable<RecordEnvelope> Stream(IEnumerable<RecordEnvelope> records)
     {

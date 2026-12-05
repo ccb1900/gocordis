@@ -91,7 +91,7 @@ const empty = (): ProfileRow => ({
   name: "", version: 0, fileNamePattern: "*.csv", format: "csv", delimiter: ",",
   hasHeader: true, encoding: "utf-8", enabled: true, mapping: {}, requiredFields: [],
   directoryPattern: "", datePattern: "", flat: false, targetTable: "records",
-  businessGroup: "", fileTable: "", columns: [], headerCheck: "warn", autoColumns: false,
+  businessGroup: "", fileTable: "", columns: [], headerCheck: "strict", autoColumns: false,
   metadataRules: [],
 });
 
@@ -100,7 +100,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
   const [draft, setDraft] = useState<ProfileRow | null>(null);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [columnRows, setColumnRows] = useState<ColumnRow[]>([]);
-  const [headerCheck, setHeaderCheck] = useState("warn");
+  const [headerCheck, setHeaderCheck] = useState("strict");
   const [autoColumns, setAutoColumns] = useState(false);
   const [required, setRequired] = useState("");
   const [metadataRules, setMetadataRules] = useState<RuleRow[]>([]);
@@ -172,7 +172,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
       required: Boolean(column.required), optional: Boolean(column.optional),
       aliases: (column.aliases ?? []).join(","), occurrence: column.occurrence ?? 0,
     })));
-    setHeaderCheck(value.headerCheck || "warn");
+    setHeaderCheck(value.headerCheck || "strict");
     setAutoColumns(Boolean(value.autoColumns));
     setRequired((value.requiredFields ?? []).join(","));
     setMetadataRules((value.metadataRules ?? []).map((rule) => ({ ...rule })));

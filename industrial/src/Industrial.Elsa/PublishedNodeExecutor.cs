@@ -416,8 +416,9 @@ private static IReadOnlySet<DateOnly> PlannedDates(IReadOnlyDictionary<string, o
         }
         catch (Exception ex)
         {
+            var safeError = SensitiveDataRedactor.Redact(ex.Message);
             view.Status = cancellationToken.IsCancellationRequested ? "Interrupted" : "Failed";
-            view.Error = ex.Message;
+            view.Error = safeError;
             throw;
         }
     }
@@ -898,7 +899,7 @@ private static IReadOnlySet<DateOnly> PlannedDates(IReadOnlyDictionary<string, o
                 _failedSources.TryAdd(ledgerFile.Identity.Key, outcome.Reason);
                 var view = View(node.Id);
                 view.Status = "Failed";
-                view.Error = outcome.Reason;
+                view.Error = SensitiveDataRedactor.Redact(outcome.Reason);
                 return (false, 0);
             }
             return (true, records);
@@ -910,12 +911,13 @@ private static IReadOnlySet<DateOnly> PlannedDates(IReadOnlyDictionary<string, o
         }
         catch (Exception ex)
         {
+            var safeError = SensitiveDataRedactor.Redact(ex.Message);
             Interlocked.Exchange(ref _anyFailure, 1);
-            _failedSources.TryAdd(ledgerFile.Identity.Key, ex.Message);
+            _failedSources.TryAdd(ledgerFile.Identity.Key, safeError);
             var view = View(node.Id);
             view.Status = "Failed";
-            view.Error = ex.Message;
-            await _ledger.FailDeliveryAsync(delivery.Id, claim.ClaimToken, ex.Message, ct);
+            view.Error = safeError;
+            await _ledger.FailDeliveryAsync(delivery.Id, claim.ClaimToken, safeError, ct);
             return (false, 0);
         }
     }

@@ -180,6 +180,7 @@ public sealed class PlatformApplicationTests
     {
         using var temp = new TempDir();
         var manifestPath = await WriteManifestAsync(temp);
+        Exception? failure = null;
         var code = await PlatformRunner.RunAsync(
         [
             "--manifest", manifestPath, "--store", temp.Path("allowed-host-store"),
@@ -188,6 +189,11 @@ public sealed class PlatformApplicationTests
         {
             WriteStartupBanner = false,
             WaitForShutdown = false,
+            FormatError = exception =>
+            {
+                failure = exception;
+                return exception.ToString();
+            },
             AfterStartAsync = async app =>
             {
                 using var client = new HttpClient(new HttpClientHandler { UseProxy = false })
@@ -203,7 +209,7 @@ public sealed class PlatformApplicationTests
                 Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(denied)).StatusCode);
             },
         });
-        Assert.Equal(0, code);
+        Assert.True(code == 0, failure?.ToString() ?? "platform runner returned a non-zero exit code");
     }
 
     [Fact]

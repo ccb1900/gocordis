@@ -239,7 +239,7 @@ public sealed class FileProfileRuntimeTests
             var deliveries = Assert.IsType<JsonArray>(api.Query("industrial/deliveries"));
             Assert.Equal(2, deliveries.Count(row => row!["status"]!.GetValue<string>() == "Succeeded"));
 
-            await using var connection = new SqliteConnection($"Data Source={targetDb}");
+            await using var connection = new SqliteConnection($"Data Source={targetDb};Pooling=False");
             await connection.OpenAsync();
             foreach (var expected in new[]
             {
@@ -356,7 +356,7 @@ public sealed class FileProfileRuntimeTests
             Assert.All(deliveries, row => Assert.True(
                 row!["status"]!.GetValue<string>() == "Succeeded", row.ToJsonString()));
 
-            await using var connection = new SqliteConnection($"Data Source={targetDb}");
+            await using var connection = new SqliteConnection($"Data Source={targetDb};Pooling=False");
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM records;";
@@ -493,7 +493,7 @@ public sealed class FileProfileRuntimeTests
             Assert.All(deliveries, row => Assert.True(
                 row!["status"]!.GetValue<string>() == "Succeeded", row.ToJsonString()));
 
-            await using var connection = new SqliteConnection($"Data Source={targetDb}");
+            await using var connection = new SqliteConnection($"Data Source={targetDb};Pooling=False");
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText =
@@ -564,7 +564,7 @@ public sealed class FileProfileRuntimeTests
                 $"no deliveries; execution={api.Query("industrial/execution")?.ToJsonString()}");
             Assert.All(deliveries, row => Assert.True(
                 row!["status"]!.GetValue<string>() == "Succeeded", row.ToJsonString()));
-            await using var connection = new SqliteConnection($"Data Source={targetDb}");
+            await using var connection = new SqliteConnection($"Data Source={targetDb};Pooling=False");
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT \"reading\" FROM \"records\" LIMIT 1;";
@@ -641,7 +641,7 @@ public sealed class FileProfileRuntimeTests
                 $"execution={api.Query("industrial/execution")?.ToJsonString()}");
             Assert.All(deliveries, row => Assert.True(
                 row!["status"]!.GetValue<string>() == "Succeeded", row.ToJsonString()));
-            await using var connection = new SqliteConnection($"Data Source={targetDb}");
+            await using var connection = new SqliteConnection($"Data Source={targetDb};Pooling=False");
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT \"value\" FROM \"records\" LIMIT 1;";
@@ -804,7 +804,7 @@ public sealed class FileProfileRuntimeTests
                 Assert.Equal(2, row["storedColumns"]!.GetValue<int>());
             });
 
-            await using var connection = new SqliteConnection($"Data Source={targetDb}");
+            await using var connection = new SqliteConnection($"Data Source={targetDb};Pooling=False");
             await connection.OpenAsync();
             await using var aaa = connection.CreateCommand();
             aaa.CommandText = "SELECT \"value\" FROM \"laser_aaa\" ORDER BY \"value\";";

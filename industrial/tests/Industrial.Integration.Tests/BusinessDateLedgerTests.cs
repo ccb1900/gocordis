@@ -10,6 +10,7 @@ using Industrial.Core;
 using Industrial.Elsa;
 using Industrial.TestSupport;
 using Industrial.Plugins;
+using Microsoft.Data.Sqlite;
 
 namespace Industrial.Tests;
 
@@ -124,6 +125,48 @@ public sealed class BusinessDateLedgerTests
         Assert.DoesNotContain(date,
             BusinessDatePlanner.Plan([reopened], "succeeded-binding",
                 DateOnly.FromDateTime(DateTime.UtcNow), 0));
+    }
+
+    [Fact]
+    public async Task CorrectedSucceededDateReopensWithDurableAuditAndRunOutcome()
+    {
+        using var temp = new TempDir();
+        await using var runtime = CreateRuntime(temp.Root, temp.SourceRoot,
+            out _, out var ledger);
+        var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-2);
+        var originalRun = await ledger.StartAsync("corrected-binding");
+        var initialClaim = await ledger.ClaimDateAsync("corrected-binding", date, originalRun.Id,
+            TimeSpan.FromMinutes(5));
+        Assert.NotNull(initialClaim);
+        await ledger.CompleteDateAsync(initialClaim.Id, initialClaim.LeaseToken!,
+            CollectionDateStatus.Succeeded, 1, null, runId: originalRun.Id);
+
+        var detectedAt = DateTimeOffset.UtcNow;
+        Assert.True(await ledger.ReopenCorrectedDateAsync(
+            "corrected-binding", date, "source-1", "line.csv",
+            "source-1|/source/line.csv|old-hash", "source-1|/source/line.csv|new-hash",
+            detectedAt));
+        var pending = Assert.Single(await ledger.ListDatesForBindingAsync("corrected-binding"));
+        Assert.Equal(CollectionDateStatus.Pending, pending.Status);
+        Assert.Equal(detectedAt.ToUniversalTime(), pending.LastSourceProbeAtUtc);
+
+        var eventRow = Assert.Single(await ledger.ListDateCorrectionsAsync("corrected-binding"));
+        Assert.Equal("Detected", eventRow.Status);
+        Assert.Equal("line.csv", eventRow.RelativePath);
+        Assert.Contains("old-hash", eventRow.PreviousIdentityKey);
+        Assert.Contains("new-hash", eventRow.CurrentIdentityKey);
+
+        var correctedRun = "correction-run-1";
+        var correctedClaim = await ledger.ClaimDateAsync("corrected-binding", date, correctedRun,
+            TimeSpan.FromMinutes(5));
+        Assert.NotNull(correctedClaim);
+        Assert.Equal("Reprocessing",
+            Assert.Single(await ledger.ListDateCorrectionsAsync("corrected-binding")).Status);
+        await ledger.CompleteDateAsync(correctedClaim.Id, correctedClaim.LeaseToken!,
+            CollectionDateStatus.Succeeded, 1, null, runId: correctedRun);
+        eventRow = Assert.Single(await ledger.ListDateCorrectionsAsync("corrected-binding"));
+        Assert.Equal("Reprocessed", eventRow.Status);
+        Assert.Equal(correctedRun, eventRow.RunId);
     }
 
     [Fact]
@@ -259,6 +302,98 @@ public sealed class BusinessDateLedgerTests
         Assert.Equal(TimeZoneInfo.Utc.Id, values["BusinessTimeZone"]!.GetValue<string>());
         Assert.Contains(yesterday.ToString("yyyy-MM-dd"),
             values["BusinessDates"]!.GetValue<string>().Split(','));
+    }
+
+    [Fact]
+    public async Task ScheduledCorrectionReopensDateAuditsAndReplacesTargetRows()
+    {
+        using var temp = new TempDir();
+        var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+        await BindingTestSupport.WriteDatedFileAsync(
+            temp.SourceRoot, date, "record_id,reading\n1,42\n");
+        await using var runtime = CreateRuntime(temp.Root, temp.SourceRoot,
+            out var api, out var ledger);
+        var targetDatabase = Path.Combine(temp.Root, "correction-target.db");
+        await BindingTestSupport.SaveTargetAsync(api, targetDatabase);
+        Assert.True(await api.ExecuteAsync("industrial/save-machine", new JsonObject
+        {
+            ["id"] = "machine", ["name"] = "Machine", ["endpoint"] = "10.0.0.1", ["enabled"] = true,
+        }));
+        Assert.True(await api.ExecuteAsync("industrial/save-file-profile", new JsonObject
+        {
+            ["id"] = "profile", ["name"] = "Profile", ["fileNamePattern"] = "*.csv",
+            ["format"] = "csv", ["delimiter"] = ",", ["hasHeader"] = true,
+            ["encoding"] = "utf-8", ["mapping"] = new JsonObject(), ["required"] = new JsonArray(),
+            ["table"] = BindingTestSupport.TargetTable,
+            ["fileTable"] = "IndustrialFiles", ["enabled"] = true,
+        }));
+        await BindingTestSupport.SaveAndPublishAsync(api,
+            BindingTestSupport.DeliveryTemplate("correction-template"));
+        Assert.True(await api.ExecuteAsync("industrial/import-bindings", new JsonObject
+        {
+            ["csv"] = "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
+                      "sourceResourceId,targetResourceIds,triggerKind,cron,timezone,parameters\n" +
+                      "correction-binding,Correction,machine,correction-template,1,profile,source-1," +
+                      "target,schedule,* * * * *,UTC,catchUpDays=0\n",
+        }));
+
+        var fireWorkflowId = BindingSchedule.FireWorkflowId("correction-binding");
+        var fireMinute = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60 * 60);
+        await ledger.SetScheduleCheckpointAsync(fireWorkflowId, BindingSchedule.FireVersion, fireMinute, 0);
+        Assert.True(await api.ExecuteAsync("industrial/binding-scheduler-tick", null));
+        Assert.Contains(await ledger.ListDatesForBindingAsync("correction-binding"), row =>
+            row.BusinessDate == date && row.Status == CollectionDateStatus.Succeeded);
+        Assert.Equal("42", await ReadTargetReadingAsync(targetDatabase));
+
+        await BindingTestSupport.WriteDatedFileAsync(
+            temp.SourceRoot, date, "record_id,reading\n1,84\n");
+        await ledger.SetScheduleCheckpointAsync(fireWorkflowId, BindingSchedule.FireVersion,
+            fireMinute.AddMinutes(-5), 0);
+        Assert.True(await api.ExecuteAsync("industrial/binding-scheduler-tick", null));
+
+        var state = Assert.Single(await ledger.ListDatesForBindingAsync("correction-binding"));
+        Assert.Equal(CollectionDateStatus.Succeeded, state.Status);
+        Assert.Equal("84", await ReadTargetReadingAsync(targetDatabase));
+        Assert.Equal(1, await ReadTargetRowCountAsync(targetDatabase));
+        Assert.Equal(1, await ReadTargetFileRegistryCountAsync(targetDatabase));
+        var audit = Assert.Single(await ledger.ListDateCorrectionsAsync("correction-binding"));
+        Assert.Equal("Reprocessed", audit.Status);
+        Assert.Equal(date, audit.BusinessDate);
+        Assert.EndsWith(".csv", audit.RelativePath, StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(audit.RunId);
+        var apiAudit = Assert.IsType<JsonArray>(api.Query("industrial/date-corrections-query",
+            new Dictionary<string, string> { ["bindingId"] = "correction-binding" }));
+        Assert.Single(apiAudit);
+    }
+
+    private static async Task<string?> ReadTargetReadingAsync(string path)
+    {
+        await using var connection = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT reading FROM IndustrialRecords;";
+        return (string?)await command.ExecuteScalarAsync();
+    }
+
+    private static async Task<long> ReadTargetRowCountAsync(string path)
+    {
+        await using var connection = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM IndustrialRecords;";
+        return Convert.ToInt64(await command.ExecuteScalarAsync());
+    }
+
+    private static async Task<long> ReadTargetFileRegistryCountAsync(string path)
+    {
+        await using var connection = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM IndustrialFiles;";
+        return Convert.ToInt64(await command.ExecuteScalarAsync());
     }
 
     [Fact]

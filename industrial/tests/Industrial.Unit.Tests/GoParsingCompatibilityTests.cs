@@ -1,4 +1,5 @@
 using System.Text;
+using Industrial.Contracts;
 using Industrial.Core;
 
 namespace Industrial.Unit.Tests;
@@ -41,5 +42,37 @@ public sealed class GoParsingCompatibilityTests
         Assert.Equal(Encoding.UTF8, EncodingCatalog.ResolveAuto("中文"u8));
         // 中 in GB18030; invalid as UTF-8, so auto must not decode it as UTF-8.
         Assert.Equal("gb18030", EncodingCatalog.ResolveAuto([0xD6, 0xD0]).WebName);
+    }
+
+    [Theory]
+    [InlineData("2026-12-05T10:11:12Z")]
+    [InlineData("2026-12-05T10:11:12+08:00")]
+    [InlineData("2026-12-05 10:11:12")]
+    [InlineData("2026-12-05T10:11:12")]
+    public void TimestampAcceptsGoLayouts(string value) =>
+        Assert.Equal(2026, SinkColumns.ParseGoTimestamp(value).Year);
+
+    [Fact]
+    public void DateAcceptsOnlyGoDateLayout()
+    {
+        Assert.Equal(new DateOnly(2026, 12, 5), SinkColumns.ParseGoDate("2026-12-05"));
+        Assert.Throws<FormatException>(() => SinkColumns.ParseGoDate("12/05/2026"));
+    }
+
+    [Fact]
+    public void HeaderCheckDefaultsToStrictAtProfileAndTransformBoundaries()
+    {
+        Assert.Equal("strict", new FileProfileDefinition("p", "profile", 1, "*.csv", "csv", ",",
+            true, "utf-8", new Dictionary<string, object?>(), [], true,
+            DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch).HeaderCheck);
+        var source = new FileIdentity("source|data.csv|1|hash", "data.csv", 1,
+            DateTimeOffset.UnixEpoch, "hash", "source");
+        var record = new RecordEnvelope(new Dictionary<string, object?> { ["known"] = "1" },
+            source, DateTimeOffset.UnixEpoch, ["known", "extra"]);
+        var transform = new MappingTransform(new Dictionary<string, object?>
+        {
+            ["columns"] = new[] { new FileColumnDefinition("known", "known", "text") },
+        });
+        Assert.Throws<InvalidOperationException>(() => transform.Apply(record));
     }
 }

@@ -216,6 +216,107 @@ public sealed class BindingSchedulerTests
     }
 
     [Fact]
+    public async Task BindingScheduleDiagnosticsSurviveRuntimeRestart()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"industrial-binding-diagnostics-{Guid.NewGuid():N}");
+        var sourceRoot = Path.Combine(root, "source");
+        Directory.CreateDirectory(sourceRoot);
+        var bindingId = "persisted-schedule";
+        var workflowId = BindingSchedule.FireWorkflowId(bindingId);
+        var successDue = DateTimeOffset.UtcNow.AddDays(-3);
+        var firstFailureDue = DateTimeOffset.UtcNow.AddDays(-2);
+        var retryDue = DateTimeOffset.UtcNow.AddDays(-1);
+        try
+        {
+            await using (var runtime = CreateRuntime(root, sourceRoot, concurrency: 2,
+                             out var api, out _, out var ledger, out _))
+            {
+                var success = await ledger.TryStartScheduleFireAsync(
+                    workflowId, BindingSchedule.FireVersion, successDue, TimeSpan.FromMinutes(5));
+                Assert.NotNull(success);
+                await ledger.CompleteScheduleFireAsync(
+                    success!.Key, success.Token, ScheduleFireStatus.Succeeded, null);
+
+                var firstFailure = await ledger.TryStartScheduleFireAsync(
+                    workflowId, BindingSchedule.FireVersion, firstFailureDue, TimeSpan.FromMinutes(5));
+                Assert.NotNull(firstFailure);
+                await ledger.CompleteScheduleFireAsync(
+                    firstFailure!.Key, firstFailure.Token, ScheduleFireStatus.Failed, "source unavailable");
+
+                var retry = await ledger.TryStartScheduleFireAsync(
+                    workflowId, BindingSchedule.FireVersion, retryDue, TimeSpan.FromMinutes(5));
+                Assert.NotNull(retry);
+                await ledger.CompleteScheduleFireAsync(
+                    retry!.Key, retry.Token, ScheduleFireStatus.Failed, "target unavailable");
+                var activeRetry = await ledger.TryStartScheduleFireAsync(
+                    workflowId, BindingSchedule.FireVersion, retryDue, TimeSpan.FromMinutes(5));
+                Assert.NotNull(activeRetry);
+
+                var status = Assert.IsType<JsonObject>(api.Query("industrial/binding-status"));
+                var summary = status["scheduleSummary"]!.AsArray()
+                    .Single(node => node!["bindingId"]!.GetValue<string>() == bindingId)!;
+                Assert.Equal(2, summary["consecutiveFailures"]!.GetValue<int>());
+                Assert.Equal(successDue.ToString("O"), summary["lastSucceededDueAtUtc"]!.GetValue<string>());
+                Assert.Equal(firstFailureDue.ToString("O"), summary["failureSinceDueAtUtc"]!.GetValue<string>());
+                Assert.True(summary["retryInProgress"]!.GetValue<bool>());
+                Assert.Equal(2, summary["attempts"]!.GetValue<int>());
+            }
+
+            // The next process converts the orphaned claim to a durable failure;
+            // the UI query must still explain the failure streak without a tick.
+            await using (var restarted = CreateRuntime(root, sourceRoot, concurrency: 2,
+                             out var api, out _, out _, out _))
+            {
+                var status = Assert.IsType<JsonObject>(api.Query("industrial/binding-status"));
+                var summary = status["scheduleSummary"]!.AsArray()
+                    .Single(node => node!["bindingId"]!.GetValue<string>() == bindingId)!;
+                Assert.Equal(2, summary["consecutiveFailures"]!.GetValue<int>());
+                Assert.NotNull(summary["lastSucceededAtUtc"]);
+                Assert.False(summary["retryInProgress"]!.GetValue<bool>());
+                Assert.Equal(ScheduleFireStatus.Failed, summary["lastStatus"]!.GetValue<string>());
+                Assert.Contains("process restarted", summary["lastError"]!.GetValue<string>());
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task ScheduleFailureDiagnosticsRedactCredentialsBeforeApiProjection()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"industrial-binding-redaction-{Guid.NewGuid():N}");
+        var sourceRoot = Path.Combine(root, "source");
+        Directory.CreateDirectory(sourceRoot);
+        try
+        {
+            await using var runtime = CreateRuntime(root, sourceRoot, concurrency: 1,
+                out var api, out _, out var ledger, out _);
+            var due = DateTimeOffset.UtcNow.AddMinutes(-1);
+            var claim = await ledger.TryStartScheduleFireAsync(
+                BindingSchedule.FireWorkflowId("redacted-binding"), BindingSchedule.FireVersion,
+                due, TimeSpan.FromMinutes(5));
+            Assert.NotNull(claim);
+            await ledger.CompleteScheduleFireAsync(claim!.Key, claim.Token, ScheduleFireStatus.Failed,
+                "login failed; User ID=collector; Password=industrial-test-secret; Token=industrial-api-token");
+
+            var status = Assert.IsType<JsonObject>(api.Query("industrial/binding-status"));
+            var summary = status["scheduleSummary"]!.AsArray().Single()!;
+            var error = summary["lastError"]!.GetValue<string>();
+            Assert.Contains("User ID=***", error, StringComparison.Ordinal);
+            Assert.Contains("Password=***", error, StringComparison.Ordinal);
+            Assert.Contains("Token=***", error, StringComparison.Ordinal);
+            Assert.DoesNotContain("industrial-test-secret", error, StringComparison.Ordinal);
+            Assert.DoesNotContain("industrial-api-token", error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public async Task WorkflowScheduleYieldsToBindingScheduleAuthority()
     {
         var root = Path.Combine(Path.GetTempPath(), $"industrial-authority-{Guid.NewGuid():N}");

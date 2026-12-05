@@ -436,6 +436,10 @@ test("a user manages machines end to end and credentials by type", async ({ page
   await page.goto("/industrial/machines");
   await page.getByRole("row").filter({ hasText: "managed-line-2" })
     .getByRole("button", { name: /删\s*除/ }).click();
+  await expect(page.getByRole("dialog", { name: "确认删除机台" }))
+    .toContainText("managed-line-2");
+  await page.getByRole("dialog", { name: "确认删除机台" })
+    .getByRole("button", { name: /删\s*除/ }).click();
   await expect(page.getByText("managed-line-2", { exact: true })).toHaveCount(0);
 });
 

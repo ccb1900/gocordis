@@ -166,11 +166,11 @@ public sealed partial class IndustrialElsaComponent
         {
             // A single top-level failure is a diagnostic, never a reason to
             // kill the timer. Manual ticks go through the same guarded path.
-            _lastScheduleError["binding-scheduler"] = ex.Message;
+            _lastScheduleError["binding-scheduler"] = SensitiveDataRedactor.Redact(ex.Message);
             _lastBindingTick = new JsonObject
             {
                 ["at"] = DateTimeOffset.UtcNow.ToString("O"),
-                ["lastError"] = ex.Message,
+                ["lastError"] = SensitiveDataRedactor.Redact(ex.Message),
             };
             foreach (var pair in counters.ToJson()) _lastBindingTick[pair.Key] = pair.Value?.DeepClone();
         }
@@ -210,7 +210,7 @@ public sealed partial class IndustrialElsaComponent
         catch (Exception ex)
         {
             counters.Failed();
-            _lastScheduleError[BindingSchedule.FireWorkflowId(binding.Id)] = ex.Message;
+            _lastScheduleError[BindingSchedule.FireWorkflowId(binding.Id)] = SensitiveDataRedactor.Redact(ex.Message);
         }
     }
 
@@ -340,9 +340,10 @@ public sealed partial class IndustrialElsaComponent
                 }
                 catch (Exception ex)
                 {
-                    await CompleteFireAsync(ledger, claim, ScheduleFireStatus.Failed, ex.Message);
+                    var safeError = SensitiveDataRedactor.Redact(ex.Message);
+                    await CompleteFireAsync(ledger, claim, ScheduleFireStatus.Failed, safeError);
                     counters.Failed();
-                    _lastScheduleError[key] = ex.Message;
+                    _lastScheduleError[key] = safeError;
                 }
             }
             finally

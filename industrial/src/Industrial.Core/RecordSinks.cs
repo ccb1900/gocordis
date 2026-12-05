@@ -50,8 +50,11 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(ct);
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        await EnsureSchemaAsync(connection, null, known, ct);
         var fileKeyMode = _fileTable.Length > 0;
+        if (_options.WriteMode == "replace" && !fileKeyMode)
+            throw new InvalidOperationException(
+                "same-path replacement requires a configured file table to locate earlier file versions");
+        await EnsureSchemaAsync(connection, null, known, ct);
         if (fileKeyMode) _snowflake ??= FileKeyGenerators.Get(
             $"{_connectionString}|{_fileTable}",
             () =>
@@ -69,10 +72,10 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
         var firstSource = SinkColumns.SourceId(firstRecord);
         var firstDate = SinkColumns.CollectionDate(firstRecord);
         var firstTuple = $"{firstSource}\u001f{firstDate}\u001f{firstRecord.Source.Key}";
-        var fileKey = fileKeyMode
-            ? await ResolveFileKeyAsync(connection, null, firstRecord, ct)
-            : 0L;
         await using var transaction = await connection.BeginTransactionAsync(ct);
+        var fileKey = fileKeyMode
+            ? await ResolveFileKeyAsync(connection, (SqliteTransaction)transaction, firstRecord, ct)
+            : 0L;
 
         await using var delete = connection.CreateCommand();
         delete.Transaction = (SqliteTransaction)transaction;
@@ -320,7 +323,7 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
     }
 
     private async ValueTask<long> ResolveFileKeyAsync(SqliteConnection connection,
-        System.Data.Common.DbTransaction? transaction, RecordEnvelope record, CancellationToken ct)
+        SqliteTransaction? transaction, RecordEnvelope record, CancellationToken ct)
     {
         var sourceId = SinkColumns.SourceId(record);
         var date = SinkColumns.CollectionDate(record);
@@ -328,7 +331,7 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
         async ValueTask<long?> LookupAsync(CancellationToken token)
         {
             await using var command = connection.CreateCommand();
-            command.Transaction = (SqliteTransaction?)transaction;
+            command.Transaction = transaction;
             command.CommandText = $"SELECT file_key FROM {Quote(_fileTable)} WHERE source_id=@source "
                                   + "AND collection_date=@date AND file_id=@file;";
             command.Parameters.Add("@source", SqliteType.Text).Value = sourceId;
@@ -337,11 +340,80 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
             var value = await command.ExecuteScalarAsync(token);
             return value is null or DBNull ? null : Convert.ToInt64(value);
         }
-        if (await LookupAsync(ct) is { } existing) return existing;
+        var existing = await LookupAsync(ct);
+
+        // A corrected file has a new content identity but the same logical
+        // source path. In replace mode the target's file_key is the stable
+        // logical file identity: remove every older version's rows, retain
+        // the newest key, and move its registry row to the new content id.
+        // All of this runs in the same transaction as the replacement rows.
+        if (_options.WriteMode == "replace")
+        {
+            var versions = new List<long>();
+            await using (var find = connection.CreateCommand())
+            {
+                find.Transaction = transaction;
+                find.CommandText = $"SELECT file_key FROM {Quote(_fileTable)} " +
+                                   "WHERE source_id=@source AND collection_date=@date " +
+                                   "AND path=@path AND file_key IS NOT NULL " +
+                                   "ORDER BY collected_at DESC, file_key DESC;";
+                find.Parameters.Add("@source", SqliteType.Text).Value = sourceId;
+                find.Parameters.Add("@date", SqliteType.Text).Value = date;
+                find.Parameters.Add("@path", SqliteType.Text).Value = record.Source.RelativePath;
+                await using var reader = await find.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct)) versions.Add(reader.GetInt64(0));
+            }
+
+            if (versions.Count > 0)
+            {
+                var retainedKey = existing ?? versions[0];
+                await using (var removeRows = connection.CreateCommand())
+                {
+                    removeRows.Transaction = transaction;
+                    removeRows.CommandText = $"DELETE FROM {Quote(_table)} WHERE file_key IN " +
+                        $"(SELECT file_key FROM {Quote(_fileTable)} WHERE source_id=@source " +
+                        "AND collection_date=@date AND path=@path);";
+                    removeRows.Parameters.Add("@source", SqliteType.Text).Value = sourceId;
+                    removeRows.Parameters.Add("@date", SqliteType.Text).Value = date;
+                    removeRows.Parameters.Add("@path", SqliteType.Text).Value = record.Source.RelativePath;
+                    await removeRows.ExecuteNonQueryAsync(ct);
+                }
+                await using (var removeVersions = connection.CreateCommand())
+                {
+                    removeVersions.Transaction = transaction;
+                    removeVersions.CommandText = $"DELETE FROM {Quote(_fileTable)} " +
+                        "WHERE source_id=@source AND collection_date=@date AND path=@path " +
+                        "AND file_key<>@key;";
+                    removeVersions.Parameters.Add("@source", SqliteType.Text).Value = sourceId;
+                    removeVersions.Parameters.Add("@date", SqliteType.Text).Value = date;
+                    removeVersions.Parameters.Add("@path", SqliteType.Text).Value = record.Source.RelativePath;
+                    removeVersions.Parameters.Add("@key", SqliteType.Integer).Value = retainedKey;
+                    await removeVersions.ExecuteNonQueryAsync(ct);
+                }
+                await using (var update = connection.CreateCommand())
+                {
+                    update.Transaction = transaction;
+                    update.CommandText = $"UPDATE {Quote(_fileTable)} SET file_id=@file, records=0, " +
+                        "header=@header, path=@path, name=@name, collected_at=@collected, " +
+                        "business_group=@group WHERE file_key=@key;";
+                    update.Parameters.Add("@file", SqliteType.Text).Value = record.Source.Key;
+                    update.Parameters.Add("@header", SqliteType.Text).Value = SinkColumns.FileHeader(record);
+                    update.Parameters.Add("@path", SqliteType.Text).Value = record.Source.RelativePath;
+                    update.Parameters.Add("@name", SqliteType.Text).Value = Path.GetFileName(record.Source.RelativePath);
+                    update.Parameters.Add("@collected", SqliteType.Text).Value = DateTimeOffset.UtcNow.ToString("O");
+                    update.Parameters.Add("@group", SqliteType.Text).Value = _businessGroup;
+                    update.Parameters.Add("@key", SqliteType.Integer).Value = retainedKey;
+                    await update.ExecuteNonQueryAsync(ct);
+                }
+                return retainedKey;
+            }
+        }
+        if (existing is { } exact) return exact;
+
         var next = _snowflake!.Next();
         await using (var insert = connection.CreateCommand())
         {
-            insert.Transaction = (SqliteTransaction?)transaction;
+            insert.Transaction = transaction;
             insert.CommandText = $"""
                 INSERT INTO {Quote(_fileTable)}
                     (source_id, collection_date, file_id, file_key, path, name, records,
@@ -364,7 +436,7 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
         // Existing registry rows created before file_key mode keep a NULL key.
         await using (var backfill = connection.CreateCommand())
         {
-            backfill.Transaction = (SqliteTransaction?)transaction;
+            backfill.Transaction = transaction;
             backfill.CommandText = $"UPDATE {Quote(_fileTable)} SET file_key=@key "
                                    + "WHERE source_id=@source AND collection_date=@date "
                                    + "AND file_id=@file AND file_key IS NULL;";
@@ -546,9 +618,6 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
         var firstSource = SinkColumns.SourceId(firstRecord);
         var firstDate = SinkColumns.CollectionDate(firstRecord);
         var firstTuple = $"{firstSource}\u001f{firstDate}\u001f{firstRecord.Source.Key}";
-        var fileKey = fileKeyMode
-            ? await ResolveFileKeyAsync(connection, null, firstRecord, ct)
-            : 0L;
         // Establish the first record's columns before any replace transaction
         // starts. DDL inside that transaction holds schema locks while the
         // transaction already holds row/table locks, which can deadlock with
@@ -557,6 +626,12 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
         await using System.Data.Common.DbTransaction? transaction = _writeMode == "replace"
             ? await connection.BeginTransactionAsync(ct)
             : null;
+        if (_writeMode == "replace" && !fileKeyMode)
+            throw new InvalidOperationException(
+                "same-path replacement requires a configured file table to locate earlier file versions");
+        var fileKey = fileKeyMode
+            ? await ResolveFileKeyAsync(connection, transaction, firstRecord, ct)
+            : 0L;
 
         await using var delete = connection.CreateCommand();
         delete.Transaction = (SqlTransaction?)transaction;
@@ -921,7 +996,65 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
             var value = await command.ExecuteScalarAsync(token);
             return value is null or DBNull ? null : Convert.ToInt64(value);
         }
-        if (await LookupAsync(ct) is { } existing) return existing;
+        var existing = await LookupAsync(ct);
+
+        if (_writeMode == "replace")
+        {
+            long? retainedKey;
+            await using (var find = connection.CreateCommand())
+            {
+                find.Transaction = (SqlTransaction?)transaction;
+                find.CommandText = $"SELECT TOP (1) file_key FROM {ft} WITH (UPDLOCK, HOLDLOCK) " +
+                    "WHERE source_id=@source AND collection_date=@date AND path=@path " +
+                    "AND file_key IS NOT NULL ORDER BY collected_at DESC, file_key DESC;";
+                find.Parameters.Add("@source", System.Data.SqlDbType.NVarChar, 100).Value = sourceId;
+                find.Parameters.Add("@date", System.Data.SqlDbType.Date).Value = date;
+                find.Parameters.Add("@path", System.Data.SqlDbType.NVarChar, 1000).Value = record.Source.RelativePath;
+                var value = await find.ExecuteScalarAsync(ct);
+                retainedKey = existing ?? (value is null or DBNull ? null : Convert.ToInt64(value));
+            }
+            if (retainedKey is { } key)
+            {
+                await using (var removeRows = connection.CreateCommand())
+                {
+                    removeRows.Transaction = (SqlTransaction?)transaction;
+                    removeRows.CommandText = $"DELETE FROM {_table} WHERE file_key IN " +
+                        $"(SELECT file_key FROM {ft} WHERE source_id=@source AND collection_date=@date AND path=@path);";
+                    removeRows.Parameters.Add("@source", System.Data.SqlDbType.NVarChar, 100).Value = sourceId;
+                    removeRows.Parameters.Add("@date", System.Data.SqlDbType.Date).Value = date;
+                    removeRows.Parameters.Add("@path", System.Data.SqlDbType.NVarChar, 1000).Value = record.Source.RelativePath;
+                    await removeRows.ExecuteNonQueryAsync(ct);
+                }
+                await using (var removeVersions = connection.CreateCommand())
+                {
+                    removeVersions.Transaction = (SqlTransaction?)transaction;
+                    removeVersions.CommandText = $"DELETE FROM {ft} WHERE source_id=@source " +
+                        "AND collection_date=@date AND path=@path AND file_key<>@key;";
+                    removeVersions.Parameters.Add("@source", System.Data.SqlDbType.NVarChar, 100).Value = sourceId;
+                    removeVersions.Parameters.Add("@date", System.Data.SqlDbType.Date).Value = date;
+                    removeVersions.Parameters.Add("@path", System.Data.SqlDbType.NVarChar, 1000).Value = record.Source.RelativePath;
+                    removeVersions.Parameters.Add("@key", System.Data.SqlDbType.BigInt).Value = key;
+                    await removeVersions.ExecuteNonQueryAsync(ct);
+                }
+                await using (var update = connection.CreateCommand())
+                {
+                    update.Transaction = (SqlTransaction?)transaction;
+                    update.CommandText = $"UPDATE {ft} SET file_id=@file, records=0, header=@header, " +
+                        "path=@path, name=@name, collected_at=@collected, business_group=@group WHERE file_key=@key;";
+                    update.Parameters.Add("@file", System.Data.SqlDbType.NVarChar, 255).Value = fileId;
+                    update.Parameters.Add("@header", System.Data.SqlDbType.NVarChar, 4000).Value = SinkColumns.FileHeader(record);
+                    update.Parameters.Add("@path", System.Data.SqlDbType.NVarChar, 1000).Value = record.Source.RelativePath;
+                    update.Parameters.Add("@name", System.Data.SqlDbType.NVarChar, 255).Value = Path.GetFileName(record.Source.RelativePath);
+                    update.Parameters.Add("@collected", System.Data.SqlDbType.DateTime2).Value = DateTime.UtcNow;
+                    update.Parameters.Add("@group", System.Data.SqlDbType.NVarChar, 255).Value = _businessGroup;
+                    update.Parameters.Add("@key", System.Data.SqlDbType.BigInt).Value = key;
+                    await update.ExecuteNonQueryAsync(ct);
+                }
+                return key;
+            }
+        }
+        if (existing is { } exact) return exact;
+
         var next = _snowflake!.Next();
         await using (var insert = connection.CreateCommand())
         {

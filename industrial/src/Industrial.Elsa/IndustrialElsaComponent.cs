@@ -74,7 +74,7 @@ public sealed partial class IndustrialElsaComponent : Component
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Housekeeping only; the next day tries again.
-            _lastScheduleError["schedule-fires"] = ex.Message;
+            _lastScheduleError["schedule-fires"] = SensitiveDataRedactor.Redact(ex.Message);
         }
     }
     private IMachineRegistry? _machines;
@@ -314,7 +314,7 @@ public sealed partial class IndustrialElsaComponent : Component
                     {
                         ["expiredLeases"] = 0,
                         ["recovered"] = 0,
-                        ["failures"] = new JsonArray(JsonValue.Create(ex.Message)),
+                        ["failures"] = new JsonArray(JsonValue.Create(SensitiveDataRedactor.Redact(ex.Message))),
                     });
                 }
             },
@@ -381,10 +381,11 @@ public sealed partial class IndustrialElsaComponent : Component
                             source, reader, stage, sinkFactories, sink, archive, ElsaDbPath,
                             callerCt: context.CancellationToken);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        _lastError = ex.Message;
-                        throw;
+                        var safeError = SensitiveDataRedactor.Redact(ex.Message);
+                        _lastError = safeError;
+                        throw new InvalidOperationException(safeError);
                     }
                 }, owner);
                 api.RegisterCommand("industrial/run-binding", async payload =>
@@ -395,10 +396,11 @@ public sealed partial class IndustrialElsaComponent : Component
                             ledger, resources, vault, planner, source, reader, stage,
                             sinkFactories, sink, archive, ElsaDbPath, context.CancellationToken);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        _lastError = ex.Message;
-                        throw;
+                        var safeError = SensitiveDataRedactor.Redact(ex.Message);
+                        _lastError = safeError;
+                        throw new InvalidOperationException(safeError);
                     }
                 }, owner);
                 // Operator-triggered re-check. It uses the same verifier as the
@@ -641,7 +643,8 @@ public sealed partial class IndustrialElsaComponent : Component
         _lastDefinitionId = outcome.DefinitionId;
         _lastExecution = new ElsaWorkflowExecutor.Result(outcome.Executed, outcome.Status);
         _lastNodeViews = outcome.NodeViews;
-        _lastError = outcome.Error ?? outcome.LedgerError;
+        var error = outcome.Error ?? outcome.LedgerError;
+        _lastError = error is null ? null : SensitiveDataRedactor.Redact(error);
     }
 
     private static PublishedNodeExecutor CreateExecutor(

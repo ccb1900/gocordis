@@ -263,7 +263,7 @@ public sealed record FileProfileDefinition(
     /// <summary>Structured typed column contract. When present it is the
     /// authoritative mapping; Mapping/RequiredFields remain the legacy view.</summary>
     IReadOnlyList<FileColumnDefinition>? Columns = null,
-    string HeaderCheck = "warn",
+    string HeaderCheck = "strict",
     bool AutoColumns = false);
 
 /// <summary>Binds a machine + file profile + workflow template version to the
@@ -704,7 +704,20 @@ public sealed record CollectionDateState(
     string? LastRunId,
     int Files,
     string? Error,
-    DateTimeOffset? UpdatedAt = null);
+    DateTimeOffset? UpdatedAt = null,
+    DateTimeOffset? LastSourceProbeAtUtc = null);
+
+public sealed record CollectionDateCorrection(
+    string Id,
+    string BindingId,
+    DateOnly BusinessDate,
+    string ResourceId,
+    string RelativePath,
+    string PreviousIdentityKey,
+    string CurrentIdentityKey,
+    string Status,
+    DateTimeOffset DetectedAtUtc,
+    string? RunId);
 
 /// <summary>Bounded operator query over the business-date ledger. Dates are
 /// stored as ISO text, so filtering and paging stay in SQLite.</summary>
@@ -918,6 +931,19 @@ public interface ICollectionLedger
     /// <summary>Reopen a terminal date for a late or corrected file.</summary>
     ValueTask<CollectionDateState?> ReopenDateAsync(
         string bindingId, DateOnly date, CancellationToken ct = default);
+    /// <summary>Atomically reopens a successful day after a new content identity
+    /// is discovered at a previously collected source path and records the
+    /// correction in durable audit history.</summary>
+    ValueTask<bool> ReopenCorrectedDateAsync(
+        string bindingId, DateOnly date, string resourceId, string relativePath,
+        string previousIdentityKey, string currentIdentityKey,
+        DateTimeOffset detectedAtUtc, CancellationToken ct = default);
+    ValueTask MarkDateSourceProbedAsync(
+        string id, DateTimeOffset probedAtUtc, CancellationToken ct = default);
+    ValueTask<IReadOnlyList<CollectionDateCorrection>> ListDateCorrectionsAsync(
+        string? bindingId = null, int limit = 100, CancellationToken ct = default);
+    ValueTask<IReadOnlyList<CollectionDateCorrection>> ListOpenDateCorrectionsAsync(
+        string bindingId, CancellationToken ct = default);
     ValueTask<int> RecoverExpiredLeasesAsync(DateTimeOffset now, CancellationToken ct = default);
     ValueTask<int> RecoverAbandonedLeasesAsync(CancellationToken ct = default);
     /// <summary>Atomic at-most-once claim for a scheduled cron occurrence.
@@ -1044,6 +1070,9 @@ public interface ICollectionLedger
         IReadOnlyList<string> fileIds, CancellationToken ct = default);
     ValueTask<IReadOnlyList<CollectionFile>> ListFilesAsync(string collectionId, CancellationToken ct = default);
     ValueTask<IReadOnlyList<CollectionFile>> ListAllFilesAsync(CancellationToken ct = default);
+    ValueTask<IReadOnlyList<CollectionFile>> ListFilesForResourceAsync(
+        string resourceId, DateOnly fromInclusive, DateOnly toInclusive,
+        CancellationToken ct = default);
 }
 
 public interface IHistoricalRangePlanner

@@ -257,7 +257,7 @@ public sealed class FileConsistencyVerifier(ICollectionLedger ledger)
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
                         status = FileCheckStatus.Error;
-                        notePrefix = "统计库中行数失败：" + exception.Message;
+                        notePrefix = "统计库中行数失败：" + SensitiveDataRedactor.Redact(exception.Message);
                         fileCounts = null;
                     }
                     counts[countKey] = fileCounts;
@@ -361,7 +361,7 @@ public sealed class FileConsistencyVerifier(ICollectionLedger ledger)
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return (null, "文件扫描失败：" + exception.Message);
+            return (null, "文件扫描失败：" + SensitiveDataRedactor.Redact(exception.Message));
         }
     }
 

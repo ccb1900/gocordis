@@ -1318,7 +1318,7 @@ public sealed class CrashRecoveryTests
 
     private static async Task<string[]> ValuesOfAsync(string databasePath)
     {
-        await using var connection = new SqliteConnection($"Data Source={databasePath}");
+        await using var connection = new SqliteConnection($"Data Source={databasePath};Pooling=False");
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT \"value\" FROM \"Records\" ORDER BY \"value\"";

@@ -158,7 +158,8 @@ public static class CsvPreamble
             catch (ArgumentException ex)
             {
                 throw new InvalidOperationException(
-                    $"preamble endPattern '{endPattern}' is invalid: {ex.Message}", ex);
+                    SensitiveDataRedactor.Redact(
+                        $"preamble endPattern '{endPattern}' is invalid: {ex.Message}"), ex);
             }
         }
         var separators = Strings(root, "separators");

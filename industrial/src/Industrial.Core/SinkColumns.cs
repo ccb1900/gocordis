@@ -118,9 +118,8 @@ public static partial class SinkColumns
                 "float" or "double" or "decimal" =>
                     double.Parse(value, CultureInfo.InvariantCulture),
                 "bool" or "boolean" => ParseBool(value),
-                "timestamp" or "datetime" => DateTimeOffset.Parse(
-                    value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-                "date" => DateOnly.Parse(value, CultureInfo.InvariantCulture),
+                "timestamp" or "datetime" => ParseGoTimestamp(value),
+                "date" => ParseGoDate(value),
                 _ => value,
             };
         }
@@ -144,9 +143,8 @@ public static partial class SinkColumns
                 "float" or "double" or "decimal" =>
                     double.Parse(value, CultureInfo.InvariantCulture),
                 "bool" or "boolean" => ParseBool(value),
-                "timestamp" or "datetime" => DateTime.Parse(
-                    value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-                "date" => DateOnly.Parse(value, CultureInfo.InvariantCulture),
+                "timestamp" or "datetime" => ParseGoTimestamp(value).DateTime,
+                "date" => ParseGoDate(value),
                 _ => value,
             };
         }
@@ -175,6 +173,20 @@ public static partial class SinkColumns
         "0" or "f" or "F" or "FALSE" or "false" or "False" => false,
         _ => throw new FormatException($"value '{value}' is not a valid bool"),
     };
+
+    // Go's collector accepts an explicit layout set. Require an ISO date or
+    // timestamp with an explicit zone so host locale/time zone cannot alter
+    // values written to shared production tables.
+    public static DateOnly ParseGoDate(string value) =>
+        DateOnly.ParseExact(value.Trim(), "yyyy-MM-dd",
+            CultureInfo.InvariantCulture, DateTimeStyles.None);
+
+    public static DateTimeOffset ParseGoTimestamp(string value) =>
+        DateTimeOffset.ParseExact(value.Trim(),
+            ["yyyy-MM-dd'T'HH:mm:ssK", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK",
+             "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF",
+             "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss.FFFFFFF"],
+            CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
 
     public static string Sqlite(string name) => $"\"{name.Replace("\"", "\"\"")}\"";
     public static string SqlServer(string name) => $"[{name.Replace("]", "]]")}]";

@@ -134,7 +134,7 @@ public static class SnapshotMaintenance
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            failures.Add($"{path}: {ex.Message}");
+            failures.Add($"{path}: {SensitiveDataRedactor.Redact(ex.Message)}");
         }
     }
 

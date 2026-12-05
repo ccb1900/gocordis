@@ -109,7 +109,7 @@ public sealed partial class IndustrialElsaComponent
                     _lastDefinitionId = result.DefinitionId;
                     _lastExecution = new ElsaWorkflowExecutor.Result(result.Executed, result.Status);
                     _lastNodeViews = executor.NodeViews;
-                    _lastError = result.Error;
+                    _lastError = result.Error is null ? null : SensitiveDataRedactor.Redact(result.Error);
                     recovered++;
                 }
                 catch (Exception ex)
@@ -123,7 +123,7 @@ public sealed partial class IndustrialElsaComponent
                             $"{instance.InstanceId}: recovery lease was lost; remaining recoveries stopped");
                         break;
                     }
-                    failures.Add($"{instance.InstanceId}: {ex.Message}");
+                    failures.Add($"{instance.InstanceId}: {SensitiveDataRedactor.Redact(ex.Message)}");
                 }
             }
             _lastRecovery = System.Text.Json.JsonSerializer.Serialize(new JsonObject

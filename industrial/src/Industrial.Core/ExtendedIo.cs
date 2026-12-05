@@ -108,12 +108,15 @@ public sealed class PostgreSqlRecordSink : IRecordSink, IRecordSinkInspector
         var firstSource = SinkColumns.SourceId(firstRecord);
         var firstDate = SinkColumns.CollectionDate(firstRecord);
         var firstTuple = $"{firstSource}\u001f{firstDate}\u001f{firstRecord.Source.Key}";
-        var fileKey = fileKeyMode
-            ? await ResolveFileKeyAsync(connection, firstRecord, ct)
-            : 0L;
         await using var transaction = _options.WriteMode == "replace"
             ? await connection.BeginTransactionAsync(ct)
             : null;
+        if (_options.WriteMode == "replace" && !fileKeyMode)
+            throw new InvalidOperationException(
+                "same-path replacement requires a configured file table to locate earlier file versions");
+        var fileKey = fileKeyMode
+            ? await ResolveFileKeyAsync(connection, (NpgsqlTransaction?)transaction, firstRecord, ct)
+            : 0L;
 
         await using var delete = connection.CreateCommand();
         delete.Transaction = transaction;
@@ -321,7 +324,7 @@ public sealed class PostgreSqlRecordSink : IRecordSink, IRecordSinkInspector
     }
 
     private async ValueTask<long> ResolveFileKeyAsync(NpgsqlConnection connection,
-        RecordEnvelope record, CancellationToken ct)
+        NpgsqlTransaction? transaction, RecordEnvelope record, CancellationToken ct)
     {
         var sourceId = SinkColumns.SourceId(record);
         var date = DateOnly.ParseExact(SinkColumns.CollectionDate(record),
@@ -330,6 +333,7 @@ public sealed class PostgreSqlRecordSink : IRecordSink, IRecordSinkInspector
         async ValueTask<long?> LookupAsync(CancellationToken token)
         {
             await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = $"SELECT file_key FROM \"{_fileTable}\" WHERE source_id=@source "
                                   + "AND collection_date=@date AND file_id=@file;";
             command.Parameters.Add("@source", NpgsqlTypes.NpgsqlDbType.Text).Value = sourceId;
@@ -338,10 +342,71 @@ public sealed class PostgreSqlRecordSink : IRecordSink, IRecordSinkInspector
             var value = await command.ExecuteScalarAsync(token);
             return value is null or DBNull ? null : Convert.ToInt64(value, CultureInfo.InvariantCulture);
         }
-        if (await LookupAsync(ct) is { } existing) return existing;
+        var existing = await LookupAsync(ct);
+
+        if (_options.WriteMode == "replace")
+        {
+            long? retainedKey;
+            await using (var find = connection.CreateCommand())
+            {
+                find.Transaction = transaction;
+                find.CommandText = $"SELECT file_key FROM \"{_fileTable}\" WHERE source_id=@source " +
+                    "AND collection_date=@date AND path=@path AND file_key IS NOT NULL " +
+                    "ORDER BY collected_at DESC, file_key DESC LIMIT 1 FOR UPDATE;";
+                find.Parameters.Add("@source", NpgsqlTypes.NpgsqlDbType.Text).Value = sourceId;
+                find.Parameters.Add("@date", NpgsqlTypes.NpgsqlDbType.Date).Value = date;
+                find.Parameters.Add("@path", NpgsqlTypes.NpgsqlDbType.Text).Value = record.Source.RelativePath;
+                var value = await find.ExecuteScalarAsync(ct);
+                retainedKey = existing ?? (value is null or DBNull
+                    ? null : Convert.ToInt64(value, CultureInfo.InvariantCulture));
+            }
+            if (retainedKey is { } key)
+            {
+                await using (var removeRows = connection.CreateCommand())
+                {
+                    removeRows.Transaction = transaction;
+                    removeRows.CommandText = $"DELETE FROM {_table} WHERE file_key IN " +
+                        $"(SELECT file_key FROM \"{_fileTable}\" WHERE source_id=@source " +
+                        "AND collection_date=@date AND path=@path);";
+                    removeRows.Parameters.Add("@source", NpgsqlTypes.NpgsqlDbType.Text).Value = sourceId;
+                    removeRows.Parameters.Add("@date", NpgsqlTypes.NpgsqlDbType.Date).Value = date;
+                    removeRows.Parameters.Add("@path", NpgsqlTypes.NpgsqlDbType.Text).Value = record.Source.RelativePath;
+                    await removeRows.ExecuteNonQueryAsync(ct);
+                }
+                await using (var removeVersions = connection.CreateCommand())
+                {
+                    removeVersions.Transaction = transaction;
+                    removeVersions.CommandText = $"DELETE FROM \"{_fileTable}\" WHERE source_id=@source " +
+                        "AND collection_date=@date AND path=@path AND file_key<>@key;";
+                    removeVersions.Parameters.Add("@source", NpgsqlTypes.NpgsqlDbType.Text).Value = sourceId;
+                    removeVersions.Parameters.Add("@date", NpgsqlTypes.NpgsqlDbType.Date).Value = date;
+                    removeVersions.Parameters.Add("@path", NpgsqlTypes.NpgsqlDbType.Text).Value = record.Source.RelativePath;
+                    removeVersions.Parameters.Add("@key", NpgsqlTypes.NpgsqlDbType.Bigint).Value = key;
+                    await removeVersions.ExecuteNonQueryAsync(ct);
+                }
+                await using (var update = connection.CreateCommand())
+                {
+                    update.Transaction = transaction;
+                    update.CommandText = $"UPDATE \"{_fileTable}\" SET file_id=@file, records=0, header=@header, " +
+                        "path=@path, name=@name, collected_at=@collected, business_group=@group WHERE file_key=@key;";
+                    update.Parameters.Add("@file", NpgsqlTypes.NpgsqlDbType.Text).Value = fileId;
+                    update.Parameters.Add("@header", NpgsqlTypes.NpgsqlDbType.Text).Value = SinkColumns.FileHeader(record);
+                    update.Parameters.Add("@path", NpgsqlTypes.NpgsqlDbType.Text).Value = record.Source.RelativePath;
+                    update.Parameters.Add("@name", NpgsqlTypes.NpgsqlDbType.Text).Value = Path.GetFileName(record.Source.RelativePath);
+                    update.Parameters.Add("@collected", NpgsqlTypes.NpgsqlDbType.TimestampTz).Value = DateTimeOffset.UtcNow;
+                    update.Parameters.Add("@group", NpgsqlTypes.NpgsqlDbType.Text).Value = _options.BusinessGroup;
+                    update.Parameters.Add("@key", NpgsqlTypes.NpgsqlDbType.Bigint).Value = key;
+                    await update.ExecuteNonQueryAsync(ct);
+                }
+                return key;
+            }
+        }
+        if (existing is { } exact) return exact;
+
         var next = _snowflake!.Next();
         await using (var insert = connection.CreateCommand())
         {
+            insert.Transaction = transaction;
             insert.CommandText = $"""
                 INSERT INTO "{_fileTable}"
                     (source_id, collection_date, file_id, file_key, path, name, records,
@@ -365,6 +430,7 @@ public sealed class PostgreSqlRecordSink : IRecordSink, IRecordSinkInspector
         if (await LookupAsync(ct) is { } inserted) return inserted;
         await using (var backfill = connection.CreateCommand())
         {
+            backfill.Transaction = transaction;
             backfill.CommandText = $"UPDATE \"{_fileTable}\" SET file_key=@key "
                                    + "WHERE source_id=@source AND collection_date=@date "
                                    + "AND file_id=@file AND file_key IS NULL;";
@@ -557,12 +623,15 @@ public sealed class MySqlRecordSink : IRecordSink, IRecordSinkInspector
         var firstSource = SinkColumns.SourceId(firstRecord);
         var firstDate = SinkColumns.CollectionDate(firstRecord);
         var firstTuple = $"{firstSource}\u001f{firstDate}\u001f{firstRecord.Source.Key}";
-        var fileKey = fileKeyMode
-            ? await ResolveFileKeyAsync(connection, firstRecord, ct)
-            : 0L;
         await using var transaction = _options.WriteMode == "replace"
             ? await connection.BeginTransactionAsync(ct)
             : null;
+        if (_options.WriteMode == "replace" && !fileKeyMode)
+            throw new InvalidOperationException(
+                "same-path replacement requires a configured file table to locate earlier file versions");
+        var fileKey = fileKeyMode
+            ? await ResolveFileKeyAsync(connection, (MySqlTransaction?)transaction, firstRecord, ct)
+            : 0L;
 
         await using var delete = connection.CreateCommand();
         delete.Transaction = transaction;
@@ -765,7 +834,7 @@ public sealed class MySqlRecordSink : IRecordSink, IRecordSinkInspector
     }
 
     private async ValueTask<long> ResolveFileKeyAsync(MySqlConnection connection,
-        RecordEnvelope record, CancellationToken ct)
+        MySqlTransaction? transaction, RecordEnvelope record, CancellationToken ct)
     {
         var sourceId = SinkColumns.SourceId(record);
         var date = DateOnly.ParseExact(SinkColumns.CollectionDate(record),
@@ -774,6 +843,7 @@ public sealed class MySqlRecordSink : IRecordSink, IRecordSinkInspector
         async ValueTask<long?> LookupAsync(CancellationToken token)
         {
             await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = $"SELECT file_key FROM `{_fileTable}` WHERE source_id=@source "
                                   + "AND collection_date=@date AND file_id=@file;";
             command.Parameters.Add("@source", MySqlDbType.VarChar, 100).Value = sourceId;
@@ -782,10 +852,71 @@ public sealed class MySqlRecordSink : IRecordSink, IRecordSinkInspector
             var value = await command.ExecuteScalarAsync(token);
             return value is null or DBNull ? null : Convert.ToInt64(value, CultureInfo.InvariantCulture);
         }
-        if (await LookupAsync(ct) is { } existing) return existing;
+        var existing = await LookupAsync(ct);
+
+        if (_options.WriteMode == "replace")
+        {
+            long? retainedKey;
+            await using (var find = connection.CreateCommand())
+            {
+                find.Transaction = transaction;
+                find.CommandText = $"SELECT file_key FROM `{_fileTable}` WHERE source_id=@source " +
+                    "AND collection_date=@date AND path=@path AND file_key IS NOT NULL " +
+                    "ORDER BY collected_at DESC, file_key DESC LIMIT 1 FOR UPDATE;";
+                find.Parameters.Add("@source", MySqlDbType.VarChar, 100).Value = sourceId;
+                find.Parameters.Add("@date", MySqlDbType.Date).Value = date.ToDateTime(TimeOnly.MinValue);
+                find.Parameters.Add("@path", MySqlDbType.Text).Value = record.Source.RelativePath;
+                var value = await find.ExecuteScalarAsync(ct);
+                retainedKey = existing ?? (value is null or DBNull
+                    ? null : Convert.ToInt64(value, CultureInfo.InvariantCulture));
+            }
+            if (retainedKey is { } key)
+            {
+                await using (var removeRows = connection.CreateCommand())
+                {
+                    removeRows.Transaction = transaction;
+                    removeRows.CommandText = $"DELETE FROM {_table} WHERE file_key IN " +
+                        $"(SELECT file_key FROM `{_fileTable}` WHERE source_id=@source " +
+                        "AND collection_date=@date AND path=@path);";
+                    removeRows.Parameters.Add("@source", MySqlDbType.VarChar, 100).Value = sourceId;
+                    removeRows.Parameters.Add("@date", MySqlDbType.Date).Value = date.ToDateTime(TimeOnly.MinValue);
+                    removeRows.Parameters.Add("@path", MySqlDbType.Text).Value = record.Source.RelativePath;
+                    await removeRows.ExecuteNonQueryAsync(ct);
+                }
+                await using (var removeVersions = connection.CreateCommand())
+                {
+                    removeVersions.Transaction = transaction;
+                    removeVersions.CommandText = $"DELETE FROM `{_fileTable}` WHERE source_id=@source " +
+                        "AND collection_date=@date AND path=@path AND file_key<>@key;";
+                    removeVersions.Parameters.Add("@source", MySqlDbType.VarChar, 100).Value = sourceId;
+                    removeVersions.Parameters.Add("@date", MySqlDbType.Date).Value = date.ToDateTime(TimeOnly.MinValue);
+                    removeVersions.Parameters.Add("@path", MySqlDbType.Text).Value = record.Source.RelativePath;
+                    removeVersions.Parameters.Add("@key", MySqlDbType.Int64).Value = key;
+                    await removeVersions.ExecuteNonQueryAsync(ct);
+                }
+                await using (var update = connection.CreateCommand())
+                {
+                    update.Transaction = transaction;
+                    update.CommandText = $"UPDATE `{_fileTable}` SET file_id=@file, records=0, header=@header, " +
+                        "path=@path, name=@name, collected_at=@collected, business_group=@group WHERE file_key=@key;";
+                    update.Parameters.Add("@file", MySqlDbType.VarChar, 400).Value = fileId;
+                    update.Parameters.Add("@header", MySqlDbType.Text).Value = SinkColumns.FileHeader(record);
+                    update.Parameters.Add("@path", MySqlDbType.Text).Value = record.Source.RelativePath;
+                    update.Parameters.Add("@name", MySqlDbType.VarChar, 400).Value = Path.GetFileName(record.Source.RelativePath);
+                    update.Parameters.Add("@collected", MySqlDbType.DateTime).Value = DateTime.UtcNow;
+                    update.Parameters.Add("@group", MySqlDbType.VarChar, 100).Value = _options.BusinessGroup;
+                    update.Parameters.Add("@key", MySqlDbType.Int64).Value = key;
+                    await update.ExecuteNonQueryAsync(ct);
+                }
+                return key;
+            }
+        }
+        if (existing is { } exact) return exact;
+
         var next = _snowflake!.Next();
         await using (var insert = connection.CreateCommand())
         {
+            insert.Transaction = transaction;
             insert.CommandText = $"""
                 INSERT IGNORE INTO `{_fileTable}`
                     (source_id, collection_date, file_id, file_key, path, name, records,

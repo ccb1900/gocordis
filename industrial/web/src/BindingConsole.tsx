@@ -1,9 +1,10 @@
 // Bulk collection binding console. 80 machines x 10 file profiles creates 800
 // binding rows, never 800 workflow definitions.
 
-import { Alert, Button, Checkbox, Collapse, Input, InputNumber, Modal, Select, Space, Table, Typography, Upload } from "./facade-antd";
+import { Alert, Button, Checkbox, Collapse, Input, InputNumber, Modal, Select, Space, Table, Tag, Typography, Upload } from "./facade-antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { unwrapData } from "./dto";
+import { parseBindingStatus, unwrapData } from "./dto";
+import type { BindingStatusView } from "./types";
 import { Field } from "./FormField";
 
 interface Context {
@@ -14,6 +15,12 @@ interface Context {
 const rows = (raw: unknown): any[] => {
   const data = unwrapData(raw) as unknown;
   return Array.isArray(data) ? data : [];
+};
+
+const diagnosticTime = (value: string | null): string => {
+  if (!value) return "暂无";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
 };
 
 const workbookBase64 = (file: File) => new Promise<string>((resolve, reject) => {
@@ -52,7 +59,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [packageMeta, setPackageMeta] = useState<any>(null);
   const [resourceMap, setResourceMap] = useState("");
   const [credentialMap, setCredentialMap] = useState("");
-  const [status, setStatus] = useState<any>(null);
+  const [status, setStatus] = useState<BindingStatusView | null>(null);
   const [triggerKind, setTriggerKind] = useState("manual");
   const [cron, setCron] = useState("");
   const [timezone, setTimezone] = useState("");
@@ -73,6 +80,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
   const [maintenanceBinding, setMaintenanceBinding] = useState<string | undefined>();
   const [maintenanceDate, setMaintenanceDate] = useState("");
   const [maintenanceReason, setMaintenanceReason] = useState("设备维护");
+  const [dateCorrections, setDateCorrections] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const previewCache = useRef<{ signature: string; report: any } | null>(null);
@@ -86,7 +94,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       setProfiles(rows(await ctx.hubQuery("industrial/file-profiles")));
       setWorkflows(rows(await ctx.hubQuery("industrial/workflows")));
       setResourceOptions(rows(await ctx.hubQuery("industrial/resources")));
-      try { setStatus(await ctx.hubQuery("industrial/binding-status")); } catch { /* diagnostics only */ }
+      try { setStatus(parseBindingStatus(await ctx.hubQuery("industrial/binding-status"))); } catch { /* diagnostics only */ }
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   }, [ctx]);
 
@@ -124,6 +132,23 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       setBindingSearchOptions(Array.isArray(data?.items) ? data.items : []);
     } catch { /* the maintenance picker keeps the current page on failure */ }
   }, [ctx]);
+
+  const loadDateCorrections = useCallback(async (bindingId?: string) => {
+    if (!bindingId) {
+      setDateCorrections([]);
+      return;
+    }
+    try {
+      setDateCorrections(rows(await ctx.hubQuery("industrial/date-corrections-query", {
+        bindingId,
+        limit: "100",
+      })));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [ctx]);
+
+  useEffect(() => { void loadDateCorrections(maintenanceBinding); }, [loadDateCorrections, maintenanceBinding]);
 
   // Cross-page handoffs preselect the workflow from the quick wizard and the
   // machine row from the machine console.
@@ -240,10 +265,11 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
         bindingId: maintenanceBinding, date: maintenanceDate, reason: maintenanceReason,
       });
       await load();
+      await loadDateCorrections(maintenanceBinding);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally { setBusy(false); }
-  }, [ctx, load, maintenanceBinding, maintenanceDate, maintenanceReason]);
+  }, [ctx, load, loadDateCorrections, maintenanceBinding, maintenanceDate, maintenanceReason]);
 
   const validateSchedule = () => {
     if (triggerKind !== "schedule") return null;
@@ -343,7 +369,7 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
       await ctx.hubCommand("industrial/run-binding", {
         bindingId: binding.id, lookbackDays,
       });
-      setStatus(await ctx.hubQuery("industrial/binding-status"));
+      setStatus(parseBindingStatus(await ctx.hubQuery("industrial/binding-status")));
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
   }, [ctx]);
@@ -817,6 +843,28 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
             </Space>
           ) },
           { title: "排障", key: "diagnostics", render: (_: unknown, row: any) => {
+            const schedule = status?.scheduleSummary.find((item) => item.bindingId === row.id);
+            if (schedule) {
+              const failed = schedule.consecutiveFailures > 0;
+              const stateLabel = schedule.retryInProgress
+                ? failed ? "重试中" : "运行中"
+                : failed ? `连续失败 ${schedule.consecutiveFailures} 次` : null;
+              const detail = failed
+                ? `失败起点 ${diagnosticTime(schedule.failureSinceDueAtUtc)} · 最近成功 ${diagnosticTime(schedule.lastSucceededAtUtc)}`
+                : `最近成功 ${diagnosticTime(schedule.lastSucceededAtUtc)}`;
+              return (
+                <Space direction="vertical" size={0} style={{ maxWidth: 240 }}>
+                  {stateLabel && <Tag color={schedule.retryInProgress ? "blue" : "red"}>{stateLabel}</Tag>}
+                  <Typography.Text type="secondary" style={{ fontSize: 11 }}>{detail}</Typography.Text>
+                  {schedule.lastError && (
+                    <Typography.Text type="danger" title={schedule.lastError} style={{
+                      display: "block", maxWidth: 220, overflow: "hidden",
+                      textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11,
+                    }}>{schedule.lastError}</Typography.Text>
+                  )}
+                </Space>
+              );
+            }
             const runs = (status?.runs ?? []).filter((run: any) =>
               run.workflowId === row.workflowId);
             return <Typography.Text style={{ fontSize: 11 }}>
@@ -945,6 +993,28 @@ export function BindingConsole({ block, ctx }: { block?: { query?: string }; ctx
               onClick={() => void changeDateState("industrial/reopen-date")}>重开日期</Button>
           </Space>
         </Space>
+        <Typography.Title level={5} style={{ margin: "16px 0 0" }}>自动更正审计</Typography.Title>
+        <Typography.Text type="secondary" style={{ display: "block" }}>
+          定时运行发现已成功日期的同路径文件内容变化后，会重开该日期并记录处理状态。
+        </Typography.Text>
+        <Table
+          rowKey="id"
+          size="small"
+          pagination={false}
+          dataSource={dateCorrections}
+          locale={{ emptyText: maintenanceBinding ? "暂无更正记录" : "先选择绑定" }}
+          columns={[
+            { title: "业务日期", dataIndex: "businessDate", width: 110 },
+            { title: "文件路径", dataIndex: "relativePath", ellipsis: true },
+            { title: "状态", dataIndex: "status", width: 120,
+              render: (value: string) => <Tag color={value === "Reprocessed" ? "green" :
+                value === "RetryRequired" ? "red" : "blue"}>{value}</Tag> },
+            { title: "发现时间", dataIndex: "detectedAtUtc", width: 180,
+              render: (value: string) => diagnosticTime(value) },
+            { title: "运行", dataIndex: "runId", width: 150,
+              render: (value: string | null) => value || "等待重处理" },
+          ]}
+        />
       </div>
     </Space>
   );

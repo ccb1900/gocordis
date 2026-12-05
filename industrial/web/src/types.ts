@@ -178,6 +178,26 @@ export interface TriggerStatusRow {
   lastError: string | null;
 }
 
+export interface BindingScheduleSummary {
+  bindingId: string;
+  consecutiveFailures: number;
+  failureSinceDueAtUtc: string | null;
+  lastSucceededAtUtc: string | null;
+  lastSucceededDueAtUtc: string | null;
+  lastAttemptDueAtUtc: string | null;
+  lastStatus: string;
+  attempts: number;
+  retryInProgress: boolean;
+  retryDueAtUtc: string | null;
+  lastError: string | null;
+}
+
+export interface BindingStatusView {
+  runs: Array<{ workflowId: string; status: string; startedAt: string; error: string | null }>;
+  deliveries: Array<{ targetId: string; status: string; error: string | null }>;
+  scheduleSummary: BindingScheduleSummary[];
+}
+
 export interface BackfillPreviewRow {
   path: string;
   sourceDate: string;

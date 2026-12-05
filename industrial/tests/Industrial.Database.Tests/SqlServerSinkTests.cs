@@ -192,6 +192,67 @@ public sealed class SqlServerSinkTests
     }
 
     [SqlServerFact]
+    public async Task SqlServerReplaceCleansEarlierPathVersionsWhenCurrentIdentityAlreadyExists()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_SQLSERVER_CONNECTION")!;
+        var suffix = Guid.NewGuid().ToString("N");
+        var dataTable = $"IndustrialCorrection_{suffix}";
+        var fileTable = $"IndustrialCorrectionFiles_{suffix}";
+        var sourceDate = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
+        var original = new FileIdentity("sqlserver-source|202611/corrected.log|original",
+            "202611/corrected.log", 1, sourceDate, "original", "sqlserver-source");
+        var correction = new FileIdentity("sqlserver-source|202611/corrected.log|corrected",
+            "202611/corrected.log", 1, sourceDate, "corrected", "sqlserver-source");
+        var appendOptions = SinkWriteOptions.From(new Dictionary<string, object?>
+        {
+            ["table"] = dataTable, ["fileTable"] = fileTable,
+        });
+        var replaceOptions = SinkWriteOptions.From(new Dictionary<string, object?>
+        {
+            ["table"] = dataTable, ["fileTable"] = fileTable, ["writeMode"] = "replace",
+        });
+        try
+        {
+            var append = new SqlServerRecordSink(connectionString, dataTable, "sqlserver-correction-append",
+                "append", appendOptions);
+            await append.WriteAsync("original", Stream([RecordFor(original, sourceDate, "row", "old")]),
+                "original-delivery");
+            await append.WriteAsync("correction", Stream([RecordFor(correction, sourceDate, "row", "stale")]),
+                "correction-delivery");
+
+            await using var before = new SqlConnection(connectionString);
+            await before.OpenAsync();
+            var correctionKey = await ScalarLongAsync(before,
+                $"SELECT file_key FROM dbo.[{fileTable}] WHERE file_id=@file;", correction.Key);
+
+            var replace = new SqlServerRecordSink(connectionString, dataTable, "sqlserver-correction-replace",
+                "replace", replaceOptions);
+            await replace.WriteAsync("correction", Stream([RecordFor(correction, sourceDate, "row", "fixed")]),
+                "correction-retry");
+
+            await using var connection = new SqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using (var data = connection.CreateCommand())
+            {
+                data.CommandText = $"SELECT COUNT(*), MAX(reading) FROM dbo.[{dataTable}];";
+                await using var reader = await data.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                Assert.Equal(1, reader.GetInt32(0));
+                Assert.Equal("fixed", reader.GetString(1));
+            }
+            Assert.Equal(1, await ScalarIntAsync(connection,
+                $"SELECT COUNT(*) FROM dbo.[{fileTable}] WHERE path=N'202611/corrected.log';"));
+            Assert.Equal(correctionKey, await ScalarLongAsync(connection,
+                $"SELECT file_key FROM dbo.[{fileTable}] WHERE file_id=@file;", correction.Key));
+        }
+        finally
+        {
+            await DropTableAsync(connectionString, dataTable);
+            await DropTableAsync(connectionString, fileTable);
+        }
+    }
+
+    [SqlServerFact]
     public async Task SqlServerConcurrentFileKeyAllocationStaysUnique()
     {
         var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_SQLSERVER_CONNECTION")!;
@@ -403,6 +464,21 @@ public sealed class SqlServerSinkTests
         await using var command = connection.CreateCommand();
         command.CommandText = $"DROP TABLE IF EXISTS dbo.[{table}];";
         await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<int> ScalarIntAsync(SqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToInt32(await command.ExecuteScalarAsync());
+    }
+
+    private static async Task<long> ScalarLongAsync(SqlConnection connection, string sql, string fileId)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.Parameters.Add("@file", System.Data.SqlDbType.NVarChar, 255).Value = fileId;
+        return Convert.ToInt64(await command.ExecuteScalarAsync());
     }
 
     private static RecordEnvelope Record(string id) => new(

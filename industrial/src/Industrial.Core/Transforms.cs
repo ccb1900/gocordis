@@ -27,7 +27,7 @@ public sealed class MappingTransform
                 JsonSerializer.Serialize(columns),
                 new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? []
             : [];
-        _headerCheck = reader.GetString("headerCheck", "warn");
+        _headerCheck = reader.GetString("headerCheck", "strict");
         _autoColumns = reader.GetBool("autoColumns", false);
         _metadataRules = config.TryGetValue("metadataRules", out var rules) && rules is not null
             ? JsonSerializer.Deserialize<List<MetadataRule>>(JsonSerializer.Serialize(rules),

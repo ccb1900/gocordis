@@ -33,6 +33,8 @@ namespace Industrial.Elsa;
 
 public sealed partial class IndustrialElsaComponent
 {
+    private static readonly TimeSpan CorrectionProbeInterval = TimeSpan.FromHours(6);
+
     private async ValueTask RetryDeliveryAsync(
         string? deliveryId, string? targetId,
         IWorkflowRegistry workflows, ICollectionLedger ledger,
@@ -166,8 +168,9 @@ public sealed partial class IndustrialElsaComponent
         _lastDefinitionId = result.DefinitionId;
         _lastExecution = new ElsaWorkflowExecutor.Result(result.Executed, result.Status);
         _lastNodeViews = executor.NodeViews;
-        _lastError = result.Error;
-        if (result.Error is not null) throw new InvalidOperationException(result.Error);
+        var safeError = result.Error is null ? null : SensitiveDataRedactor.Redact(result.Error);
+        _lastError = safeError;
+        if (safeError is not null) throw new InvalidOperationException(safeError);
     }
     /// <summary>Runs a binding by substituting its machine/profile/resource
     /// values into an immutable published template snapshot. The published
@@ -316,6 +319,14 @@ public sealed partial class IndustrialElsaComponent
         // per binding per day and a tick plans every due binding.
         var knownDates = await ledger.ListDatesForBindingAsync(binding.Id, ct);
         var lateProbeDays = ResolveLateProbeDays(id, binding.Parameters);
+        var correctionDates = automatic
+            ? await ProbeSucceededDateCorrectionsAsync(binding, runProfile, zone, target,
+                lateProbeDays, knownDates, ledger, source, ct)
+            : new HashSet<DateOnly>();
+        foreach (var correction in await ledger.ListOpenDateCorrectionsAsync(binding.Id, ct))
+            correctionDates.Add(correction.BusinessDate);
+        if (correctionDates.Count > 0)
+            knownDates = await ledger.ListDatesForBindingAsync(binding.Id, ct);
         var businessDates = BusinessDatePlanner.Plan(
             knownDates, binding.Id, target, catchUpDays,
             lateProbeDays: lateProbeDays, deferFailedRetries: automatic);
@@ -397,6 +408,25 @@ public sealed partial class IndustrialElsaComponent
             .Select(pair => KeyValuePair.Create<string, JsonNode?>(pair.Key, JsonValue.Create(pair.Value))));
         var bound = WorkflowBinding.ApplyFileProfile(
             WorkflowBinding.BindParameters(published.Definition, values), profile);
+        if (businessDates.Any(correctionDates.Contains))
+        {
+            // A correction retry must keep replacement semantics after a
+            // restart or partial multi-target failure, even when the template
+            // normally appends new files.
+            bound = bound with
+            {
+                Nodes = bound.Nodes.Select(node =>
+                {
+                    if (!IndustrialNodeKinds.IsSink(node.Type) || IndustrialNodeKinds.IsArchive(node.Type))
+                        return node;
+                    var config = new Dictionary<string, object?>(node.Config, StringComparer.Ordinal)
+                    {
+                        ["writeMode"] = "replace",
+                    };
+                    return node with { Config = config };
+                }).ToArray(),
+            };
+        }
         var dateValues = businessDates.Select(date => (object?)date.ToString("yyyy-MM-dd")).ToArray();
         object? verifyAfterCollect = null;
         if (binding.Parameters is not null)
@@ -534,7 +564,7 @@ public sealed partial class IndustrialElsaComponent
             foreach (var claim in dateClaims.Where(claim => !settled.Contains(claim.Id)))
             {
                 await CompleteDateClaimAsync(ledger, claim.Id, claim.Token,
-                    CollectionDateStatus.Failed, 0, ex.Message);
+                    CollectionDateStatus.Failed, 0, SensitiveDataRedactor.Redact(ex.Message));
                 settled.Add(claim.Id);
             }
             throw;
@@ -546,6 +576,92 @@ public sealed partial class IndustrialElsaComponent
         string.Empty, binding.WorkflowId, "Completed", [],
         new Dictionary<DateOnly, int>(), new HashSet<DateOnly>(), [],
         null, null, null, null, false, string.Empty, string.Empty);
+
+    /// <summary>Periodically compares the current identities of recently
+    /// successful source paths with the identities that produced their
+    /// delivered dates. A changed same-path file reopens only its own date;
+    /// the ledger event keeps the correction auditable and retryable.</summary>
+    private async ValueTask<HashSet<DateOnly>> ProbeSucceededDateCorrectionsAsync(
+        CollectionBindingDefinition binding,
+        FileProfileDefinition? profile,
+        TimeZoneInfo zone,
+        DateOnly target,
+        int lateProbeDays,
+        IReadOnlyList<CollectionDateState> knownDates,
+        ICollectionLedger ledger,
+        IFileSource source,
+        CancellationToken ct)
+    {
+        var reopened = new HashSet<DateOnly>();
+        var now = DateTimeOffset.UtcNow;
+        var firstDate = target.AddDays(-(lateProbeDays - 1));
+        var candidates = knownDates.Where(row =>
+                row.Status == CollectionDateStatus.Succeeded && row.Files > 0 &&
+                row.BusinessDate >= firstDate && row.BusinessDate <= target &&
+                (row.LastSourceProbeAtUtc is null ||
+                 row.LastSourceProbeAtUtc <= now - CorrectionProbeInterval))
+            .OrderBy(row => row.BusinessDate).ToArray();
+        if (candidates.Length == 0) return reopened;
+
+        var leaseName = $"correction-probe:{binding.Id}";
+        var leaseToken = $"probe-{Guid.NewGuid():N}";
+        if (!await ledger.TryClaimMaintenanceAsync(leaseName, leaseToken,
+                TimeSpan.FromMinutes(10), ct))
+            return reopened;
+        try
+        {
+            // Another host may have completed this scan while this host was
+            // waiting for the binding schedule lock.
+            var freshDates = await ledger.ListDatesForBindingAsync(binding.Id, ct);
+            var dueDates = freshDates.Where(row =>
+                    row.Status == CollectionDateStatus.Succeeded && row.Files > 0 &&
+                    row.BusinessDate >= firstDate && row.BusinessDate <= target &&
+                    (row.LastSourceProbeAtUtc is null ||
+                     row.LastSourceProbeAtUtc <= now - CorrectionProbeInterval))
+                .OrderBy(row => row.BusinessDate).ToArray();
+            if (dueDates.Length == 0) return reopened;
+
+            var dates = dueDates.Select(row => row.BusinessDate).ToHashSet();
+            var minDate = dates.Min();
+            var maxDate = dates.Max();
+            var range = new SourceDateRange(
+                minDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddDays(-1),
+                maxDate.AddDays(2).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+            var historicalFiles = await ledger.ListFilesForResourceAsync(
+                binding.SourceResourceId, minDate, maxDate, ct);
+            var discovered = await source.DiscoverAsync(
+                binding.SourceResourceId, range, profile, dates, zone, ct);
+            var previousByPath = historicalFiles
+                .Where(file => dates.Contains(DateOnly.FromDateTime(file.SourceDate.UtcDateTime)))
+                .GroupBy(file => (Date: DateOnly.FromDateTime(file.SourceDate.UtcDateTime),
+                    file.Identity.RelativePath))
+                .ToDictionary(group => group.Key,
+                    group => group.OrderByDescending(file => file.CollectedAt).First());
+
+            foreach (var file in discovered)
+            {
+                ct.ThrowIfCancellationRequested();
+                var date = DateOnly.FromDateTime(file.SourceDate.UtcDateTime);
+                if (!dates.Contains(date) ||
+                    !previousByPath.TryGetValue((date, file.Identity.RelativePath), out var previous) ||
+                    string.Equals(previous.Identity.Key, file.Identity.Key, StringComparison.Ordinal))
+                    continue;
+
+                if (await ledger.ReopenCorrectedDateAsync(binding.Id, date,
+                        binding.SourceResourceId, file.Identity.RelativePath,
+                        previous.Identity.Key, file.Identity.Key, now, ct))
+                    reopened.Add(date);
+            }
+
+            foreach (var row in dueDates)
+                await ledger.MarkDateSourceProbedAsync(row.Id, now, ct);
+            return reopened;
+        }
+        finally
+        {
+            await ledger.ReleaseMaintenanceAsync(leaseName, leaseToken, CancellationToken.None);
+        }
+    }
 
     /// <summary>File triggers poll the single configured resource with the
     /// existing timer and the same FileStability quiet period used by manual
@@ -594,7 +710,7 @@ public sealed partial class IndustrialElsaComponent
             }
             catch (Exception ex)
             {
-                _lastScheduleError[diagKey] = ex.Message;
+                _lastScheduleError[diagKey] = SensitiveDataRedactor.Redact(ex.Message);
                 continue;
             }
             // Discovery recovered: clear any previous watch diagnostic even if
@@ -621,7 +737,7 @@ public sealed partial class IndustrialElsaComponent
             }
             catch (Exception ex)
             {
-                _lastScheduleError[diagKey] = ex.Message;
+                _lastScheduleError[diagKey] = SensitiveDataRedactor.Redact(ex.Message);
             }
             finally
             {

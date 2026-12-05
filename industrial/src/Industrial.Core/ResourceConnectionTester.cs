@@ -119,6 +119,9 @@ public sealed class ResourceConnectionTester(
         DirectoryNotFoundException or IOException => "目录不可访问，请检查路径和权限。",
         UnauthorizedAccessException => "没有访问权限，请检查账号和共享权限。",
         OperationCanceledException => "连接测试已取消。",
-        _ => ex.Message,
+        InvalidOperationException or ArgumentException => SensitiveDataRedactor.Redact(ex.Message),
+        // Unknown provider/client exceptions can include connection strings
+        // or authentication details. Do not return the raw driver message.
+        _ => "连接测试失败，请检查资源配置和服务日志。",
     };
 }

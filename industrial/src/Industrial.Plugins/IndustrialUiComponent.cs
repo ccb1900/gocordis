@@ -89,6 +89,45 @@ public sealed class IndustrialUiComponent : Component
         return (Math.Max(0, offset ?? 0), take);
     }
 
+    private static JsonArray BindingScheduleSummary(IEnumerable<ScheduleFireView> fires)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var groups = fires
+            .Select(fire => (Fire: fire, BindingId: BindingSchedule.BindingIdFromFireWorkflowId(fire.WorkflowId)))
+            .Where(item => item.BindingId is not null)
+            .GroupBy(item => item.BindingId!, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal);
+        return new JsonArray(groups.Select(group =>
+        {
+            var ordered = group.Select(item => item.Fire).OrderBy(fire => fire.DueAtUtc).ToArray();
+            var latestSuccess = ordered.LastOrDefault(fire => fire.Status == ScheduleFireStatus.Succeeded);
+            var failuresSinceSuccess = ordered
+                .Where(fire => latestSuccess is null || fire.DueAtUtc > latestSuccess.DueAtUtc)
+                .Where(fire => fire.Status == ScheduleFireStatus.Failed ||
+                               fire.Status == ScheduleFireStatus.Running && fire.Attempts > 1)
+                .ToArray();
+            var latestFailure = failuresSinceSuccess.LastOrDefault();
+            var activeRetry = ordered.LastOrDefault(fire =>
+                fire.Status == ScheduleFireStatus.Running && fire.LeaseExpiresAtUnixMs > now);
+            var latest = ordered[^1];
+            return (JsonNode?)new JsonObject
+            {
+                ["bindingId"] = group.Key,
+                ["consecutiveFailures"] = failuresSinceSuccess.Length,
+                ["failureSinceDueAtUtc"] = failuresSinceSuccess.FirstOrDefault() is { } firstFailure
+                    ? JsonValue.Create(firstFailure.DueAtUtc.ToString("O")) : null,
+                ["lastSucceededAtUtc"] = latestSuccess?.FinishedAtUtc?.ToString("O"),
+                ["lastSucceededDueAtUtc"] = latestSuccess?.DueAtUtc.ToString("O"),
+                ["lastAttemptDueAtUtc"] = latest.DueAtUtc.ToString("O"),
+                ["lastStatus"] = latest.Status,
+                ["attempts"] = latest.Attempts,
+                ["retryInProgress"] = activeRetry is not null,
+                ["retryDueAtUtc"] = activeRetry?.DueAtUtc.ToString("O"),
+                ["lastError"] = latestFailure?.Error,
+            };
+        }).ToArray());
+    }
+
     private string SnapshotRoot
     {
         get
@@ -162,7 +201,7 @@ public sealed class IndustrialUiComponent : Component
             catch (Exception ex)
             {
                 // Maintenance is best-effort and retryable on the next tick.
-                _snapshotMaintenanceError = ex.Message;
+                _snapshotMaintenanceError = SensitiveDataRedactor.Redact(ex.Message);
             }
             // One maintenance failure must not suppress the other cleanup.
             await RunStageMaintenanceAsync(ledger, stageStore, stageRetention, context.CancellationToken);
@@ -525,9 +564,33 @@ public sealed class IndustrialUiComponent : Component
                         ["lastRunId"] = row.LastRunId,
                         ["error"] = row.Error is null ? null : JsonValue.Create(row.Error),
                         ["updatedAt"] = row.UpdatedAt?.ToString("O"),
+                        ["lastSourceProbeAtUtc"] = row.LastSourceProbeAtUtc?.ToString("O"),
                     };
                 }).ToArray()),
             };
+        }
+
+        JsonNode? DateCorrectionsQuery(IReadOnlyDictionary<string, string> query)
+        {
+            var bindingId = (query.GetValueOrDefault("bindingId") ?? string.Empty).Trim();
+            var limit = int.TryParse(query.GetValueOrDefault("limit"), out var requestedLimit)
+                ? Math.Clamp(requestedLimit, 1, 500) : IndustrialPageSize;
+            var corrections = ledger.ListDateCorrectionsAsync(
+                string.IsNullOrWhiteSpace(bindingId) ? null : bindingId, limit)
+                .GetAwaiter().GetResult();
+            return new JsonArray(corrections.Select(correction => (JsonNode?)new JsonObject
+            {
+                ["id"] = correction.Id,
+                ["bindingId"] = correction.BindingId,
+                ["businessDate"] = correction.BusinessDate.ToString("yyyy-MM-dd"),
+                ["resourceId"] = correction.ResourceId,
+                ["relativePath"] = correction.RelativePath,
+                ["previousIdentityKey"] = correction.PreviousIdentityKey,
+                ["currentIdentityKey"] = correction.CurrentIdentityKey,
+                ["status"] = correction.Status,
+                ["detectedAtUtc"] = correction.DetectedAtUtc.ToString("O"),
+                ["runId"] = correction.RunId,
+            }).ToArray());
         }
 
         JsonNode? BindingPageQuery(IReadOnlyDictionary<string, string> query)
@@ -787,40 +850,45 @@ public sealed class IndustrialUiComponent : Component
             ("industrial/file-profiles", () => new JsonArray(fileProfiles.ListAsync()
                 .GetAwaiter().GetResult()
                 .Select(profile => (JsonNode?)JsonSerializer.SerializeToNode(profile, WireJson)).ToArray())),
-            ("industrial/binding-status", () => new JsonObject
+            ("industrial/binding-status", () =>
             {
-                ["bindings"] = new JsonArray(bindings.ListAsync().GetAwaiter().GetResult()
-                    .Select(binding => (JsonNode?)new JsonObject
-                    {
-                        ["id"] = binding.Id,
-                        ["enabled"] = binding.Enabled,
-                        ["machineId"] = binding.MachineId,
-                        ["fileProfileId"] = binding.FileProfileId,
-                        ["workflowVersion"] = binding.WorkflowVersion,
-                    }).ToArray()),
-                ["runs"] = new JsonArray(ledger.ListRunsAsync().GetAwaiter().GetResult()
-                    .Select(run => (JsonNode?)new JsonObject
-                    {
-                        ["id"] = run.Id, ["workflowId"] = run.WorkflowId,
-                        ["status"] = run.Status, ["startedAt"] = run.StartedAt.ToString("O"),
-                        ["error"] = run.Error is null ? null : JsonValue.Create(run.Error),
-                    }).ToArray()),
-                ["deliveries"] = new JsonArray(ledger.ListAllDeliveriesAsync().GetAwaiter().GetResult()
-                    .Select(delivery => (JsonNode?)new JsonObject
-                    {
-                        ["id"] = delivery.Id, ["targetId"] = delivery.TargetId,
-                        ["status"] = delivery.Status, ["error"] = delivery.Error is null
-                            ? null : JsonValue.Create(delivery.Error),
-                    }).ToArray()),
-                ["scheduledFires"] = new JsonArray(ledger.ListScheduleFiresAsync().GetAwaiter().GetResult()
-                    .Select(fire => (JsonNode?)new JsonObject
-                    {
-                        ["bindingId"] = BindingSchedule.BindingIdFromFireWorkflowId(fire.WorkflowId),
-                        ["dueAtUtc"] = fire.DueAtUtc.ToString("O"),
-                        ["status"] = fire.Status,
-                        ["attempts"] = fire.Attempts,
-                        ["error"] = fire.Error is null ? null : JsonValue.Create(fire.Error),
-                    }).Where(node => node!["bindingId"] is not null).ToArray()),
+                var fires = ledger.ListScheduleFiresAsync().GetAwaiter().GetResult();
+                return new JsonObject
+                {
+                    ["bindings"] = new JsonArray(bindings.ListAsync().GetAwaiter().GetResult()
+                        .Select(binding => (JsonNode?)new JsonObject
+                        {
+                            ["id"] = binding.Id,
+                            ["enabled"] = binding.Enabled,
+                            ["machineId"] = binding.MachineId,
+                            ["fileProfileId"] = binding.FileProfileId,
+                            ["workflowVersion"] = binding.WorkflowVersion,
+                        }).ToArray()),
+                    ["runs"] = new JsonArray(ledger.ListRunsAsync().GetAwaiter().GetResult()
+                        .Select(run => (JsonNode?)new JsonObject
+                        {
+                            ["id"] = run.Id, ["workflowId"] = run.WorkflowId,
+                            ["status"] = run.Status, ["startedAt"] = run.StartedAt.ToString("O"),
+                            ["error"] = run.Error is null ? null : JsonValue.Create(run.Error),
+                        }).ToArray()),
+                    ["deliveries"] = new JsonArray(ledger.ListAllDeliveriesAsync().GetAwaiter().GetResult()
+                        .Select(delivery => (JsonNode?)new JsonObject
+                        {
+                            ["id"] = delivery.Id, ["targetId"] = delivery.TargetId,
+                            ["status"] = delivery.Status, ["error"] = delivery.Error is null
+                                ? null : JsonValue.Create(delivery.Error),
+                        }).ToArray()),
+                    ["scheduledFires"] = new JsonArray(fires
+                        .Select(fire => (JsonNode?)new JsonObject
+                        {
+                            ["bindingId"] = BindingSchedule.BindingIdFromFireWorkflowId(fire.WorkflowId),
+                            ["dueAtUtc"] = fire.DueAtUtc.ToString("O"),
+                            ["status"] = fire.Status,
+                            ["attempts"] = fire.Attempts,
+                            ["error"] = fire.Error is null ? null : JsonValue.Create(fire.Error),
+                        }).Where(node => node!["bindingId"] is not null).ToArray()),
+                    ["scheduleSummary"] = BindingScheduleSummary(fires),
+                };
             }),
             ("industrial/bindings", () => Bindings()),
             ("industrial/resource-tests", () => new JsonArray(_resourceTests
@@ -844,7 +912,8 @@ public sealed class IndustrialUiComponent : Component
                  {
                      ("industrial/bindings-query", BindingPageQuery),
                      ("industrial/file-details-query", FileDetailsQuery),
-                      ("industrial/business-dates-query", BusinessDatesQuery),
+                     ("industrial/business-dates-query", BusinessDatesQuery),
+                     ("industrial/date-corrections-query", DateCorrectionsQuery),
                  })
         {
             await context.EffectAsync(
@@ -1055,7 +1124,7 @@ public sealed class IndustrialUiComponent : Component
         catch (Exception ex)
         {
             // A maintenance tick is retryable; record it for snapshot-status.
-            _stageMaintenanceError = ex.Message;
+            _stageMaintenanceError = SensitiveDataRedactor.Redact(ex.Message);
         }
     }
 
@@ -1211,7 +1280,8 @@ public sealed class IndustrialUiComponent : Component
         try { _ = new Regex(NormalizeRegex(pattern)); }
         catch (ArgumentException ex)
         {
-            throw new InvalidOperationException($"{where}: invalid metadata regex '{pattern}': {ex.Message}");
+            throw new InvalidOperationException(SensitiveDataRedactor.Redact(
+                $"{where}: invalid metadata regex '{pattern}': {ex.Message}"));
         }
     }
 
@@ -1986,7 +2056,7 @@ public sealed class IndustrialUiComponent : Component
                 BusinessGroup: Field("businessGroup", string.Empty),
                 FileTable: Field("fileTable", string.Empty),
                 Columns: ParseColumns(Field("columns", "[]")),
-                HeaderCheck: Field("headerCheck", "warn"),
+                HeaderCheck: Field("headerCheck", "strict"),
                 AutoColumns: bool.TryParse(Field("autoColumns", "false"), out var auto) && auto));
         }
     }
@@ -2352,7 +2422,8 @@ public sealed class IndustrialUiComponent : Component
         }
         catch (JsonException exception)
         {
-            throw new InvalidOperationException($"file profile columns are not valid JSON: {exception.Message}", exception);
+            throw new InvalidOperationException(SensitiveDataRedactor.Redact(
+                $"file profile columns are not valid JSON: {exception.Message}"));
         }
     }
 
@@ -2406,7 +2477,7 @@ public sealed class IndustrialUiComponent : Component
                 ? ParseColumns(columns.ToJsonString())
                 : existing?.Columns ?? [],
             HeaderCheck: Text(body, "headerCheck") is { Length: > 0 } headerCheck
-                ? headerCheck : existing?.HeaderCheck ?? "warn",
+                ? headerCheck : existing?.HeaderCheck ?? "strict",
             AutoColumns: body["autoColumns"] is JsonValue auto && auto.TryGetValue<bool>(out var autoColumns)
                 ? autoColumns : existing?.AutoColumns ?? false);
         var rules = profile.MetadataRules ?? [];

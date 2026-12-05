@@ -297,15 +297,16 @@ public sealed partial class IndustrialElsaComponent
                     }
                     catch (Exception ex)
                     {
-                        await CompleteFireAsync(ledger, claim, ScheduleFireStatus.Failed, ex.Message);
-                        _lastScheduleError[key] = ex.Message;
+                        var safeError = SensitiveDataRedactor.Redact(ex.Message);
+                        await CompleteFireAsync(ledger, claim, ScheduleFireStatus.Failed, safeError);
+                        _lastScheduleError[key] = safeError;
                     }
                 }
             }
         }
         catch (Exception ex)
         {
-            _lastScheduleError["scheduler"] = ex.Message;
+            _lastScheduleError["scheduler"] = SensitiveDataRedactor.Redact(ex.Message);
         }
     }
 

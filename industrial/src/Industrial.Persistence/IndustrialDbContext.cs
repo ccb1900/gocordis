@@ -472,7 +472,8 @@ public static class IndustrialStore
                 Files INTEGER NOT NULL DEFAULT 0,
                 Error TEXT NULL,
                 CreatedAt TEXT NOT NULL,
-                UpdatedAt TEXT NOT NULL);
+                UpdatedAt TEXT NOT NULL,
+                LastSourceProbeAtUtc TEXT NULL);
             CREATE INDEX IF NOT EXISTS IX_CollectionDates_Binding
                 ON CollectionDates(BindingId, BusinessDate);
             """);
@@ -522,7 +523,7 @@ public static class IndustrialStore
                 BusinessGroup TEXT NOT NULL DEFAULT '',
                 FileTable TEXT NOT NULL DEFAULT '',
                 ColumnsJson TEXT NOT NULL DEFAULT '[]',
-                HeaderCheck TEXT NOT NULL DEFAULT 'warn',
+                HeaderCheck TEXT NOT NULL DEFAULT 'strict',
                 AutoColumns INTEGER NOT NULL DEFAULT 0,
                 CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL);
             """);
@@ -567,6 +568,25 @@ public static class IndustrialStore
         Execute(context, "ALTER TABLE CollectionRuns ADD COLUMN BusinessDates TEXT NULL;");
         Execute(context, "CREATE INDEX IF NOT EXISTS IX_CollectionRuns_Binding ON CollectionRuns(BindingId);");
         Execute(context, "CREATE INDEX IF NOT EXISTS IX_CollectionRuns_StartedAt ON CollectionRuns(StartedAt);");
+        Execute(context, "ALTER TABLE CollectionDates ADD COLUMN LastSourceProbeAtUtc TEXT NULL;");
+        Execute(context, """
+            CREATE TABLE IF NOT EXISTS CollectionDateCorrections (
+                Id TEXT NOT NULL PRIMARY KEY,
+                BindingId TEXT NOT NULL,
+                BusinessDate TEXT NOT NULL,
+                ResourceId TEXT NOT NULL,
+                RelativePath TEXT NOT NULL,
+                PreviousIdentityKey TEXT NOT NULL,
+                CurrentIdentityKey TEXT NOT NULL,
+                Status TEXT NOT NULL DEFAULT 'Detected',
+                DetectedAtUtc TEXT NOT NULL,
+                RunId TEXT NULL);
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_CollectionDateCorrections_Identity
+                ON CollectionDateCorrections(BindingId, BusinessDate, ResourceId,
+                    RelativePath, PreviousIdentityKey, CurrentIdentityKey);
+            CREATE INDEX IF NOT EXISTS IX_CollectionDateCorrections_Date
+                ON CollectionDateCorrections(BindingId, BusinessDate, DetectedAtUtc);
+            """);
         Execute(context, "ALTER TABLE CollectionFiles ADD COLUMN SnapshotPath TEXT NULL;");
         Execute(context, "ALTER TABLE CollectionFiles ADD COLUMN ParsedRows INTEGER NOT NULL DEFAULT 0;");
         Execute(context, """
@@ -621,7 +641,7 @@ public static class IndustrialStore
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN BusinessGroup TEXT NOT NULL DEFAULT '';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN FileTable TEXT NOT NULL DEFAULT '';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN ColumnsJson TEXT NOT NULL DEFAULT '[]';");
-        Execute(context, "ALTER TABLE FileProfiles ADD COLUMN HeaderCheck TEXT NOT NULL DEFAULT 'warn';");
+        Execute(context, "ALTER TABLE FileProfiles ADD COLUMN HeaderCheck TEXT NOT NULL DEFAULT 'strict';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN AutoColumns INTEGER NOT NULL DEFAULT 0;");
         Execute(context, "CREATE INDEX IF NOT EXISTS IX_CollectionRuns_InstanceId ON CollectionRuns(InstanceId);");
         Execute(context, """

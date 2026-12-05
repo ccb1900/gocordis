@@ -67,6 +67,9 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
         var firstSource = SinkColumns.SourceId(firstRecord);
         var firstDate = SinkColumns.CollectionDate(firstRecord);
         var firstTuple = $"{firstSource}\u001f{firstDate}\u001f{firstRecord.Source.Key}";
+        if (_options.WriteMode == "replace" && !fileKeyMode)
+            throw new InvalidOperationException(
+                "same-path replacement requires a configured file table to locate earlier file versions");
 
         // One explicit local transaction per file. It is committed only after
         // the verification count, and rolled back on any failure, so a failed
@@ -370,7 +373,68 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
             var value = await command.ExecuteScalarAsync(token);
             return value is null or DBNull ? null : Convert.ToInt64(value, CultureInfo.InvariantCulture);
         }
-        if (await LookupAsync(ct) is { } existing) return existing;
+        var existing = await LookupAsync(ct);
+
+        if (_options.WriteMode == "replace")
+        {
+            var versions = new List<long>();
+            await using (var find = connection.CreateCommand())
+            {
+                find.Transaction = transaction;
+                find.CommandText = $"SELECT FILE_KEY FROM {_fileTable} WHERE SOURCE_ID=:s " +
+                    "AND COLLECTION_DATE=:d AND PATH=:p AND FILE_KEY IS NOT NULL " +
+                    "ORDER BY COLLECTED_AT DESC, FILE_KEY DESC FOR UPDATE";
+                find.Parameters.Add("s", OracleDbType.Varchar2).Value = sourceId;
+                find.Parameters.Add("d", OracleDbType.Date).Value = date;
+                find.Parameters.Add("p", OracleDbType.Varchar2).Value = record.Source.RelativePath;
+                await using var reader = await find.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct)) versions.Add(reader.GetInt64(0));
+            }
+            if (versions.Count > 0)
+            {
+                var retainedKey = existing ?? versions[0];
+                await using (var removeRows = connection.CreateCommand())
+                {
+                    removeRows.Transaction = transaction;
+                    removeRows.CommandText = $"DELETE FROM {_table} WHERE FILE_KEY IN " +
+                        $"(SELECT FILE_KEY FROM {_fileTable} WHERE SOURCE_ID=:s " +
+                        "AND COLLECTION_DATE=:d AND PATH=:p)";
+                    removeRows.Parameters.Add("s", OracleDbType.Varchar2).Value = sourceId;
+                    removeRows.Parameters.Add("d", OracleDbType.Date).Value = date;
+                    removeRows.Parameters.Add("p", OracleDbType.Varchar2).Value = record.Source.RelativePath;
+                    await removeRows.ExecuteNonQueryAsync(ct);
+                }
+                await using (var removeVersions = connection.CreateCommand())
+                {
+                    removeVersions.Transaction = transaction;
+                    removeVersions.CommandText = $"DELETE FROM {_fileTable} WHERE SOURCE_ID=:s " +
+                        "AND COLLECTION_DATE=:d AND PATH=:p AND FILE_KEY<>:k";
+                    removeVersions.Parameters.Add("s", OracleDbType.Varchar2).Value = sourceId;
+                    removeVersions.Parameters.Add("d", OracleDbType.Date).Value = date;
+                    removeVersions.Parameters.Add("p", OracleDbType.Varchar2).Value = record.Source.RelativePath;
+                    removeVersions.Parameters.Add("k", OracleDbType.Int64).Value = retainedKey;
+                    await removeVersions.ExecuteNonQueryAsync(ct);
+                }
+                await using (var update = connection.CreateCommand())
+                {
+                    update.Transaction = transaction;
+                    update.CommandText = $"UPDATE {_fileTable} SET FILE_ID=:file, RECORDS=0, HEADER=:header, " +
+                        "PATH=:path, NAME=:name, COLLECTED_AT=:collected, BUSINESS_GROUP=:bgroup " +
+                        "WHERE FILE_KEY=:key";
+                    update.Parameters.Add("file", OracleDbType.Varchar2).Value = fileId;
+                    update.Parameters.Add("header", OracleDbType.Varchar2).Value = SinkColumns.FileHeader(record);
+                    update.Parameters.Add("path", OracleDbType.Varchar2).Value = record.Source.RelativePath;
+                    update.Parameters.Add("name", OracleDbType.Varchar2).Value = Path.GetFileName(record.Source.RelativePath);
+                    update.Parameters.Add("collected", OracleDbType.TimeStamp).Value = DateTime.UtcNow;
+                    update.Parameters.Add("bgroup", OracleDbType.Varchar2).Value = _options.BusinessGroup;
+                    update.Parameters.Add("key", OracleDbType.Int64).Value = retainedKey;
+                    await update.ExecuteNonQueryAsync(ct);
+                }
+                return retainedKey;
+            }
+        }
+        if (existing is { } exact) return exact;
+
         var next = _snowflake!.Next();
         await using (var insert = connection.CreateCommand())
         {

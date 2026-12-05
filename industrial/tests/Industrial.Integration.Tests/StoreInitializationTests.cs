@@ -68,27 +68,30 @@ public sealed class StoreInitializationTests
     private static void CreateLegacyFile(string path)
     {
         using var connection = new SqliteConnection(
-            new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         connection.Open();
         using var command = connection.CreateCommand();
         command.CommandText = "CREATE TABLE zz_previous_version (id INTEGER)";
         command.ExecuteNonQuery();
     }
 
-    /// <summary>The journal mode as it is stored in the file: header bytes
-    /// 18/19 hold the file format read/write version, 2 meaning WAL. A pooled
-    /// connection opened before the switch would keep reporting the old mode
-    /// from its own cache, so the bytes are read instead of asking SQLite.</summary>
-    private static Task<string> JournalModeAsync(string path)
+    /// <summary>Ask SQLite for the journal mode. Reading the database header
+    /// through File.ReadAllBytes bypasses SQLite's locking protocol and can fail
+    /// on Windows while another connection still owns a compatible file handle.</summary>
+    private static async Task<string> JournalModeAsync(string path)
     {
-        var header = File.ReadAllBytes(path);
-        return Task.FromResult(header[18] == 2 && header[19] == 2 ? "wal" : "delete");
+        await using var connection = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA journal_mode;";
+        return Convert.ToString(await command.ExecuteScalarAsync()) ?? string.Empty;
     }
 
     /// <summary>Holds the database's RESERVED lock from a second connection.</summary>
     private static async Task<SqliteConnection> HoldWriteLockAsync(string path)
     {
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         await connection.OpenAsync();
         await using var begin = connection.CreateCommand();
         begin.CommandText = "BEGIN IMMEDIATE";
@@ -119,7 +122,6 @@ public sealed class StoreInitializationTests
 
         public void Dispose()
         {
-            SqliteConnection.ClearAllPools();
             if (Directory.Exists(Root)) Directory.Delete(Root, true);
         }
     }

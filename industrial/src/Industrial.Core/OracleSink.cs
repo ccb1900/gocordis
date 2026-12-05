@@ -8,7 +8,8 @@ namespace Industrial.Core;
 /// the registry table and snowflake keys; without one it keeps the four-key
 /// skeleton. Identifiers are quoted uppercase; append/upsert use one batched
 /// MERGE per window (idempotent replay safe), replace deletes per file and
-/// uses a multi-row INSERT ALL.</summary>
+/// uses a multi-row INSERT ALL. One file's delete and inserts share one
+/// transaction that is committed only after the verification count.</summary>
 public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
 {
     private const int BatchSize = 100;
@@ -45,6 +46,8 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
         await connection.OpenAsync(ct);
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var fileKeyMode = _fileTable.Length > 0;
+        // Schema DDL first: in Oracle a CREATE/ALTER commits implicitly, so
+        // it must never run inside the file's data transaction.
         await EnsureSchemaAsync(connection, known, fileKeyMode, ct);
         if (fileKeyMode) _snowflake ??= FileKeyGenerators.Get(
             $"{_connectionString}|{_fileTable}",
@@ -64,10 +67,40 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
         var firstSource = SinkColumns.SourceId(firstRecord);
         var firstDate = SinkColumns.CollectionDate(firstRecord);
         var firstTuple = $"{firstSource}\u001f{firstDate}\u001f{firstRecord.Source.Key}";
-        var fileKey = fileKeyMode
-            ? await ResolveFileKeyAsync(connection, firstRecord, ct)
-            : 0L;
 
+        // One explicit local transaction per file. It is committed only after
+        // the verification count, and rolled back on any failure, so a failed
+        // delivery leaves the target exactly as it was. Without it ODP.NET
+        // commits whatever is pending when the connection closes, which made
+        // a replace that died mid-file persist its DELETE and part of its
+        // INSERTs.
+        OracleTransaction? transaction = null;
+        async ValueTask<OracleTransaction> TransactionAsync()
+        {
+            if (transaction is null)
+                transaction = (OracleTransaction)await connection.BeginTransactionAsync(ct);
+            return transaction;
+        }
+        async ValueTask CommitAsync()
+        {
+            if (transaction is null) return;
+            await transaction.CommitAsync(ct);
+            await transaction.DisposeAsync();
+            transaction = null;
+        }
+        // A column that first appears in a later batch needs an ALTER, which
+        // commits implicitly. The rows so far are committed first, so a
+        // replace never leaves its delete without the inserts that belong to
+        // the same window.
+        async ValueTask SettleColumnsAsync(
+            IReadOnlyList<(string Name, string? Value)> business)
+        {
+            if (!business.Any(column => !known.Contains(ColumnKey(column.Name)))) return;
+            await CommitAsync();
+            await EnsureColumnsAsync(connection, business, known, ct);
+        }
+
+        var fileKey = 0L;
         var replacedFile = false;
         var fileTuple = fileKeyMode ? firstTuple : string.Empty;
         var rowFallback = 0L;
@@ -82,9 +115,10 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
         {
             if (pending.Count == 0) return;
             var business = SinkColumns.Business(pending[0].Record.Values);
-            await EnsureColumnsAsync(connection, business, known, ct);
+            await SettleColumnsAsync(business);
             await using var command = BuildWindow(connection, business,
                 fileKeyMode, pending, fileKey);
+            command.Transaction = await TransactionAsync();
             try
             {
                 inserted += await command.ExecuteNonQueryAsync(ct);
@@ -99,7 +133,14 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
             pending.Clear();
         }
 
+        try
         {
+            if (fileKeyMode)
+            {
+                fileKey = await ResolveFileKeyAsync(
+                    connection, await TransactionAsync(), firstRecord, ct);
+            }
+
             await foreach (var record in RecordStream.WithFirst(firstRecord, enumerator, ct))
             {
                 var sourceId = SinkColumns.SourceId(record);
@@ -120,9 +161,13 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
                 if (!seenRows.Add(rowNumber)) continue;
                 processed++;
                 first ??= record;
+                var business = SinkColumns.Business(record.Values);
                 if (_options.WriteMode == "replace" && !replacedFile)
                 {
                     await FlushAsync();
+                    // Settle this window's columns BEFORE the delete: an ALTER
+                    // afterwards would commit the delete on its own.
+                    await SettleColumnsAsync(business);
                     replacedFile = true;
                     await using var delete = connection.CreateCommand();
                     delete.CommandText = fileKeyMode
@@ -138,10 +183,9 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
                         delete.Parameters.Add("d", OracleDbType.Date).Value = ParseDate(date);
                         delete.Parameters.Add("f", OracleDbType.Varchar2).Value = fileId;
                     }
+                    delete.Transaction = await TransactionAsync();
                     await delete.ExecuteNonQueryAsync(ct);
                 }
-                var business = SinkColumns.Business(record.Values);
-                await EnsureColumnsAsync(connection, business, known, ct);
                 var signature = string.Join('\u001f', business.Select(column => column.Name));
                 if (pending.Count > 0 &&
                     (!string.Equals(signature, pendingSignature, StringComparison.Ordinal) ||
@@ -169,13 +213,28 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
                     verify.Parameters.Add("d", OracleDbType.Date).Value = ParseDate(parts[1]);
                     verify.Parameters.Add("f", OracleDbType.Varchar2).Value = parts[2];
                 }
+                verify.Transaction = await TransactionAsync();
                 var stored = Convert.ToInt64(await verify.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture);
                 if (stored < processed)
                     throw new InvalidOperationException(
                         $"target verification failed: wrote {processed} rows but found {stored}");
                 if (fileKeyMode && first is not null)
-                    await UpdateFileRegistryAsync(connection, first, fileKey, processed, ct);
+                    await UpdateFileRegistryAsync(
+                        connection, await TransactionAsync(), first, fileKey, processed, ct);
             }
+            await CommitAsync();
+        }
+        catch
+        {
+            // Nothing of a failed delivery becomes visible. The token may be
+            // the one that was cancelled, so the rollback uses none.
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                await transaction.DisposeAsync();
+                transaction = null;
+            }
+            throw;
         }
         return new DeliveryResultRef(idempotencyKey, TargetId, inserted);
     }
@@ -292,7 +351,8 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
     }
 
     private async ValueTask<long> ResolveFileKeyAsync(
-        OracleConnection connection, RecordEnvelope record, CancellationToken ct)
+        OracleConnection connection, OracleTransaction transaction,
+        RecordEnvelope record, CancellationToken ct)
     {
         var sourceId = SinkColumns.SourceId(record);
         var date = ParseDate(SinkColumns.CollectionDate(record));
@@ -300,6 +360,7 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
         async ValueTask<long?> LookupAsync(CancellationToken token)
         {
             await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText =
                 $"SELECT FILE_KEY FROM {_fileTable} WHERE SOURCE_ID = :s " +
                 "AND COLLECTION_DATE = :d AND FILE_ID = :f";
@@ -313,6 +374,7 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
         var next = _snowflake!.Next();
         await using (var insert = connection.CreateCommand())
         {
+            insert.Transaction = transaction;
             insert.CommandText = $"""
                 MERGE INTO {_fileTable} t
                 USING (SELECT :s AS SOURCE_ID, :d AS COLLECTION_DATE, :f AS FILE_ID,
@@ -343,10 +405,11 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
     }
 
     private async ValueTask UpdateFileRegistryAsync(
-        OracleConnection connection, RecordEnvelope record, long fileKey,
-        int processed, CancellationToken ct)
+        OracleConnection connection, OracleTransaction transaction, RecordEnvelope record,
+        long fileKey, int processed, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = $"UPDATE {_fileTable} SET RECORDS = :records, HEADER = :header, " +
                               "PATH = :path, NAME = :name, COLLECTED_AT = :collected, " +
                               "BUSINESS_GROUP = :bgroup WHERE FILE_KEY = :key";
@@ -467,7 +530,11 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
     {
         foreach (var column in business)
         {
-            if (!known.Add(SinkColumns.Oracle(column.Name))) continue;
+            // `known` holds bare uppercase names, the same form
+            // USER_TAB_COLUMNS returns. Retrying an ALTER for a column that
+            // exists is not harmless: Oracle commits the open transaction
+            // before it runs, even when the ALTER then fails.
+            if (!known.Add(ColumnKey(column.Name))) continue;
             var configured = _options.ColumnTypes is not null &&
                              _options.ColumnTypes.TryGetValue(column.Name, out var type)
                 ? type : null;
@@ -478,6 +545,8 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
             catch (OracleException exception) when (exception.Number is 1430 or 955) { }
         }
     }
+
+    private static string ColumnKey(string name) => name.Trim().ToUpperInvariant();
 
     private static async Task<bool> TableExistsAsync(
         OracleConnection connection, string tableName, CancellationToken ct)

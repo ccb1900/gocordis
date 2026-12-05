@@ -980,9 +980,14 @@ public sealed class RoutingFileSource : IFileSource, IAsyncDisposable
         string resourceId, SourceDateRange range, CancellationToken ct = default) =>
         DiscoverAsync(resourceId, range, null, null, ct);
 
+    public ValueTask<IReadOnlyList<DiscoveredFile>> DiscoverAsync(
+        string resourceId, SourceDateRange range, FileProfileDefinition? profile,
+        IReadOnlySet<DateOnly>? businessDates, CancellationToken ct = default) =>
+        DiscoverAsync(resourceId, range, profile, businessDates, null, ct);
+
     public async ValueTask<IReadOnlyList<DiscoveredFile>> DiscoverAsync(
         string resourceId, SourceDateRange range, FileProfileDefinition? profile,
-        IReadOnlySet<DateOnly>? businessDates, CancellationToken ct = default)
+        IReadOnlySet<DateOnly>? businessDates, TimeZoneInfo? businessZone, CancellationToken ct = default)
     {
         var resource = await _resources.GetAsync(resourceId, ct)
                        ?? throw new InvalidOperationException($"resource '{resourceId}' not found");
@@ -990,7 +995,7 @@ public sealed class RoutingFileSource : IFileSource, IAsyncDisposable
         if (string.Equals(resource.Type, "ftp", StringComparison.OrdinalIgnoreCase))
         {
             if (_ftp is null) throw new InvalidOperationException("FTP source requires a credential vault");
-            return await _ftp.DiscoverAsync(resourceId, range, profile, businessDates, ct);
+            return await _ftp.DiscoverAsync(resourceId, range, profile, businessDates, businessZone, ct);
         }
         if (!string.IsNullOrWhiteSpace(root) && root.StartsWith(@"\\", StringComparison.Ordinal))
         {
@@ -999,10 +1004,10 @@ public sealed class RoutingFileSource : IFileSource, IAsyncDisposable
                 throw new PlatformNotSupportedException("UNC sources require a Windows host");
             }
 
-            return await _unc.DiscoverAsync(resourceId, range, profile, businessDates, ct);
+            return await _unc.DiscoverAsync(resourceId, range, profile, businessDates, businessZone, ct);
         }
 
-        return await _local.DiscoverAsync(resourceId, range, profile, businessDates, ct);
+        return await _local.DiscoverAsync(resourceId, range, profile, businessDates, businessZone, ct);
     }
 
     /// <summary>One session scope for the whole workflow execution, regardless

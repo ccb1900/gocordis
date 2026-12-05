@@ -616,7 +616,10 @@ public sealed record CollectionRun(
     string Status,
     string? Error,
     DateTimeOffset? FinishedAt = null,
-    string? InstanceId = null);
+    string? InstanceId = null,
+    string? BindingId = null,
+    string? MachineId = null,
+    string? BusinessDates = null);
 
 public sealed record CollectionFile(
     string Id,
@@ -700,7 +703,22 @@ public sealed record CollectionDateState(
     DateTimeOffset? LeaseExpiresAt,
     string? LastRunId,
     int Files,
-    string? Error);
+    string? Error,
+    DateTimeOffset? UpdatedAt = null);
+
+/// <summary>Bounded operator query over the business-date ledger. Dates are
+/// stored as ISO text, so filtering and paging stay in SQLite.</summary>
+public sealed record CollectionDateFilter(
+    string? BindingId = null,
+    DateOnly? From = null,
+    DateOnly? To = null,
+    string? Status = null,
+    int Limit = 100,
+    int Offset = 0);
+
+public sealed record CollectionDatePage(
+    int Total,
+    IReadOnlyList<CollectionDateState> Items);
 
 public static class CollectionDateStatus
 {
@@ -761,6 +779,16 @@ public interface IFileSource
     ValueTask<IReadOnlyList<DiscoveredFile>> DiscoverAsync(
         string resourceId, SourceDateRange range, FileProfileDefinition? profile,
         IReadOnlySet<DateOnly>? businessDates, CancellationToken ct = default);
+
+    /// <summary>Zone-aware discovery. A file whose path carries no date belongs
+    /// to the business date of its last write IN THE BUSINESS ZONE; a null
+    /// zone keeps the legacy behaviour (the real write time). Sources that
+    /// predate the zone keep working through this default implementation.</summary>
+    ValueTask<IReadOnlyList<DiscoveredFile>> DiscoverAsync(
+        string resourceId, SourceDateRange range, FileProfileDefinition? profile,
+        IReadOnlySet<DateOnly>? businessDates, TimeZoneInfo? businessZone,
+        CancellationToken ct = default) =>
+        DiscoverAsync(resourceId, range, profile, businessDates, ct);
 
     /// <summary>Holds any credentialed source session (SMB) for the whole
     /// workflow execution. Sources without a session return null.</summary>
@@ -858,6 +886,9 @@ public sealed record IndustrialNodeExecutionContext(
 public interface ICollectionLedger
 {
     ValueTask<CollectionRun> StartAsync(string workflowId, CancellationToken ct = default);
+    ValueTask<CollectionRun> StartAsync(
+        string workflowId, string? bindingId, string? machineId, string? businessDates,
+        CancellationToken ct = default);
     ValueTask<CollectionRun> BeginRunAsync(string runId, CancellationToken ct = default);
     ValueTask<CollectionRun> CompleteRunAsync(
         string runId, string status, string? error, CancellationToken ct = default);
@@ -865,10 +896,21 @@ public interface ICollectionLedger
     ValueTask<CollectionRun> CancelRunAsync(string runId, string reason, CancellationToken ct = default);
     /// <summary>Business-date ledger: ids are bindingId|YYYY-MM-DD.</summary>
     ValueTask<IReadOnlyList<CollectionDateState>> ListDatesAsync(CancellationToken ct = default);
+
+    /// <summary>One binding's dates only. A binding run needs nothing else, and
+    /// the table grows by one row per binding per day.</summary>
+    ValueTask<IReadOnlyList<CollectionDateState>> ListDatesForBindingAsync(
+        string bindingId, CancellationToken ct = default);
+
+    ValueTask<CollectionDatePage> ListDatesPageAsync(
+        CollectionDateFilter filter, CancellationToken ct = default);
+
+    ValueTask<CollectionDateState?> GetDateStateAsync(string id, CancellationToken ct = default);
     ValueTask<CollectionDateState?> ClaimDateAsync(
         string bindingId, DateOnly date, string runId, TimeSpan lease, CancellationToken ct = default);
     ValueTask CompleteDateAsync(
-        string id, string token, string status, int files, string? error, CancellationToken ct = default);
+        string id, string token, string status, int files, string? error,
+        CancellationToken ct = default, string? runId = null);
     /// <summary>Audit an expected no-data day (machine maintenance). The row is
     /// terminal for planning but remains visible and can be reopened.</summary>
     ValueTask<CollectionDateState> MarkDateMaintenanceAsync(
@@ -897,6 +939,16 @@ public interface ICollectionLedger
     /// <summary>Startup-only: turn claims whose owner died into recoverable failures.</summary>
     ValueTask<int> AbandonScheduleFiresAsync(CancellationToken ct = default);
     ValueTask<IReadOnlyList<ScheduleFireView>> ListScheduleFiresAsync(CancellationToken ct = default);
+    /// <summary>Only the fires that may still run: pending, failed below the
+    /// attempt ceiling, or running on an expired lease. The scheduler asks on
+    /// every tick; the full list grows with every cron occurrence ever fired.</summary>
+    ValueTask<IReadOnlyList<ScheduleFireView>> ListRecoverableScheduleFiresAsync(
+        DateTimeOffset now, CancellationToken ct = default);
+    /// <summary>Deletes SUCCEEDED fire rows whose occurrence lies before the
+    /// cutoff. A fire row is scheduler bookkeeping (one per cron occurrence),
+    /// unlike runs and deliveries, which are audit data and are never pruned.
+    /// Failed and pending rows stay: they are still retryable evidence.</summary>
+    ValueTask<int> PruneScheduleFiresAsync(DateTimeOffset dueBefore, CancellationToken ct = default);
     /// <summary>Per-version scan position for cron catch-up. Skipped is the
     /// cumulative count of overdue fires exceeding the bounded catch-up limit.
     /// </summary>
@@ -933,6 +985,14 @@ public interface ICollectionLedger
     ValueTask WaitForMaintenanceClearAsync(
         string name, TimeSpan timeout, CancellationToken ct = default);
 
+    /// <summary>Bounded summary reads for a status screen that is polled:
+    /// totals come from the database instead of loading every row.</summary>
+    ValueTask<int> CountRunsAsync(CancellationToken ct = default);
+    ValueTask<IReadOnlyDictionary<string, int>> CountDeliveriesByStatusAsync(CancellationToken ct = default);
+    /// <summary>The newest deliveries (insertion order), so a status screen
+    /// shows recent evidence without reading the whole delivery history.</summary>
+    ValueTask<IReadOnlyList<PagedDelivery>> ListRecentDeliveriesPageAsync(
+        int skip, int take, CancellationToken ct = default);
     ValueTask<bool> SetRunInstanceAsync(string runId, string instanceId, CancellationToken ct = default);
     ValueTask<string?> GetRunInstanceAsync(string runId, CancellationToken ct = default);
     /// <summary>The exact definition snapshot used by the run, including

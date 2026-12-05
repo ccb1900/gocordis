@@ -60,6 +60,9 @@ private static IReadOnlySet<DateOnly> PlannedDates(IReadOnlyDictionary<string, o
 }
     private readonly string _workflowId;
     private readonly string _resourceId;
+    private readonly string? _bindingId;
+    private readonly string? _machineId;
+    private readonly string? _businessDates;
     private readonly WorkflowDefinition _definition;
     private readonly ICollectionLedger _ledger;
     private readonly IResourceRegistry _resources;
@@ -93,6 +96,35 @@ private static IReadOnlySet<DateOnly> PlannedDates(IReadOnlyDictionary<string, o
     private readonly bool _hasDeliveryNodes;
     public bool HasDeliveryNodes => _hasDeliveryNodes;
     private int _anyFailure;
+    private readonly TimeZoneInfo? _defaultBusinessZone;
+    // Identity keys → reason of the files whose delivery to a target did not
+    // finish in THIS execution. They decide which business dates fail; the
+    // other dates planned by the same run keep their own outcome.
+    private readonly ConcurrentDictionary<string, string> _failedSources = new(StringComparer.Ordinal);
+
+    /// <summary>Business dates of the files that failed delivery, each with
+    /// the reason. Empty when the run itself did not complete: then every
+    /// planned date fails.</summary>
+    public IReadOnlyDictionary<DateOnly, string> FailedDateErrors
+    {
+        get
+        {
+            if (_failedSources.IsEmpty) return new Dictionary<DateOnly, string>();
+            var errors = new Dictionary<DateOnly, List<string>>();
+            foreach (var files in _files.Values)
+            {
+                foreach (var file in files)
+                {
+                    if (!_failedSources.TryGetValue(file.Identity.Key, out var reason)) continue;
+                    var date = DateOnly.FromDateTime(file.SourceDate.UtcDateTime);
+                    if (!errors.TryGetValue(date, out var reasons)) errors[date] = reasons = [];
+                    reasons.Add($"{file.Identity.RelativePath}: {reason}");
+                }
+            }
+            return errors.ToDictionary(pair => pair.Key,
+                pair => string.Join("; ", pair.Value.Distinct(StringComparer.Ordinal)));
+        }
+    }
 
     public PublishedNodeExecutor(
         string workflowId, string resourceId, WorkflowDefinition definition,
@@ -107,8 +139,14 @@ private static IReadOnlySet<DateOnly> PlannedDates(IReadOnlyDictionary<string, o
         Action<IReadOnlySet<DateOnly>>? onSkippedDates = null,
         string? definitionJson = null, string? definitionHash = null,
         string? snapshotRoot = null, TimeSpan? leaseHeartbeat = null,
-        IReadOnlyDictionary<string, NodeDescriptor>? nodeTypes = null)
+        IReadOnlyDictionary<string, NodeDescriptor>? nodeTypes = null,
+        TimeZoneInfo? defaultBusinessZone = null,
+        string? bindingId = null, string? machineId = null, string? businessDates = null)
     {
+        _defaultBusinessZone = defaultBusinessZone;
+        _bindingId = bindingId;
+        _machineId = machineId;
+        _businessDates = businessDates;
         _leaseHeartbeat = leaseHeartbeat is { } heartbeat && heartbeat > TimeSpan.Zero
             ? heartbeat : TimeSpan.FromSeconds(60);
         _handlers = handlers;
@@ -466,7 +504,8 @@ private static IReadOnlySet<DateOnly> PlannedDates(IReadOnlyDictionary<string, o
 
         if (_runId is null)
         {
-            _runId = (await _ledger.StartAsync(_workflowId, ct)).Id;
+            _runId = (await _ledger.StartAsync(
+                _workflowId, _bindingId, _machineId, _businessDates, ct)).Id;
             await _ledger.BeginRunAsync(_runId, ct);
             await _ledger.SetRunInstanceAsync(_runId, _instanceId, ct);
             await _ledger.SetRunDefinitionAsync(_runId, _definitionJson, ct);
@@ -508,9 +547,11 @@ private static IReadOnlySet<DateOnly> PlannedDates(IReadOnlyDictionary<string, o
         // Profile date rules are applied inside discovery, before the
         // range filter, so a late directory/file with an old mtime is not
         // lost before FileProfileDiscovery can read its business date.
+        // A dateless file belongs to the day of its last write in the
+        // business zone of the run, never to its UTC day.
         var discovered = await _source.DiscoverAsync(
             resourceId, range, fileProfile,
-            plannedDates.Count > 0 ? plannedDates : null, ct);
+            plannedDates.Count > 0 ? plannedDates : null, ResolveBusinessZone(node.Config), ct);
         discovered = FileProfileDiscovery.Apply(fileProfile, discovered, discoveryRoot);
         var fileNamePattern = new NodeConfigReader(node.Config).GetString("fileNamePattern", string.Empty);
         if (!string.IsNullOrWhiteSpace(fileNamePattern))
@@ -777,58 +818,28 @@ private static IReadOnlySet<DateOnly> PlannedDates(IReadOnlyDictionary<string, o
                 stageComplete = false;
                 continue;
             }
-            var key = $"{sourceKey}->{sink.TargetId}";
-            var delivery = await _ledger.StartDeliveryAsync(
-                ledgerFile.Id, sink.TargetId, key, "record", _runId, ct);
-            if (_retryDeliveryId is not null && delivery.Id != _retryDeliveryId)
+            var (completed, records) = await DeliverFileAsync(node, ledgerFile, sink.TargetId, "record",
+                async token => (await sink.WriteAsync(ledgerFile.Id,
+                    _stage.ReadAsync(datasets[sourceKey], token),
+                    $"{sourceKey}->{sink.TargetId}", token)).Records, ct);
+            if (!completed) stageComplete = false;
+            else delivered += records;
+        }
+        // A file without data rows (header only, or every row dropped by a
+        // validation rule) is a finished day, not a missing delivery. It gets
+        // a zero-row delivery so the ledger, the run status and the business
+        // date agree that the file was collected.
+        foreach (var file in FilesFrom(node.Id))
+        {
+            if (datasets.ContainsKey(file.Identity.Key)) continue;
+            if (!_ledgerFiles.TryGetValue(file.Identity.Key, out var ledgerFile))
             {
-                if (delivery.Status != "Succeeded") stageComplete = false;
-                continue;
-            }
-            if (_retryTargetId is not null &&
-                !string.Equals(sink.TargetId, _retryTargetId, StringComparison.Ordinal))
-            {
-                if (delivery.Status != "Succeeded") stageComplete = false;
-                continue;
-            }
-            if (delivery.Status == "Succeeded") continue;
-            var claim = await _ledger.TryClaimDeliveryAsync(
-                _runId!, delivery.Id, TimeSpan.FromMinutes(5), ct);
-            if (claim is null)
-            {
-                await _ledger.MarkDeliveryContestedAsync(
-                    _runId!, delivery.Id, "delivery is held by another run", ct);
                 stageComplete = false;
                 continue;
             }
-            try
-            {
-                // One time-based heartbeat covers the WHOLE write, not every
-                // 250 records: a stalled or slow sink still keeps its claim.
-                var result = await DeliveryLeaseHeartbeat.RunAsync(
-                    delivery.Id,
-                    token => sink.WriteAsync(ledgerFile.Id,
-                        _stage.ReadAsync(datasets[sourceKey], token), key, token),
-                    token => _ledger.RenewDeliveryLeaseAsync(
-                        delivery.Id, claim.ClaimToken, DeliveryLease, token),
-                    _leaseHeartbeat, ct);
-                await _ledger.CompleteDeliveryAsync(delivery.Id, claim.ClaimToken, result.Records, ct);
-                delivered += result.Records;
-            }
-            catch (OperationCanceledException)
-            {
-                FatalExit = true;
-                throw;
-            }
-            catch (Exception ex)
-            {
-                Interlocked.Exchange(ref _anyFailure, 1);
-                stageComplete = false;
-                var view = View(node.Id);
-                view.Status = "Failed";
-                view.Error = ex.Message;
-                await _ledger.FailDeliveryAsync(delivery.Id, claim.ClaimToken, ex.Message, ct);
-            }
+            var (completed, _) = await DeliverFileAsync(node, ledgerFile, sink.TargetId, "record",
+                _ => new ValueTask<int>(0), ct);
+            if (!completed) stageComplete = false;
         }
         View(node.Id).Records = delivered;
         if (stageComplete)
@@ -838,6 +849,85 @@ private static IReadOnlySet<DateOnly> PlannedDates(IReadOnlyDictionary<string, o
                     IdempotencyKey: string.Empty), ct);
         }
         await FinishRunIfComplete(ct);
+    }
+
+    /// <summary>One file to one target under the ledger claim. A write failure
+    /// marks ONLY this file's business date as failed; a delivery held by
+    /// another run, or whose completion the ledger rejects, is outstanding
+    /// work and is never reported as a success.</summary>
+    private async ValueTask<(bool Completed, int Records)> DeliverFileAsync(
+        WorkflowNode node, CollectionFile ledgerFile, string targetId, string targetKind,
+        Func<CancellationToken, ValueTask<int>> write, CancellationToken ct)
+    {
+        var key = $"{ledgerFile.Identity.Key}->{targetId}";
+        var delivery = await _ledger.StartDeliveryAsync(
+            ledgerFile.Id, targetId, key, targetKind, _runId, ct);
+        if (_retryDeliveryId is not null && delivery.Id != _retryDeliveryId)
+            return (delivery.Status == "Succeeded", 0);
+        if (_retryTargetId is not null &&
+            !string.Equals(targetId, _retryTargetId, StringComparison.Ordinal))
+            return (delivery.Status == "Succeeded", 0);
+        if (delivery.Status == "Succeeded") return (true, 0);
+        var claim = await _ledger.TryClaimDeliveryAsync(
+            _runId!, delivery.Id, TimeSpan.FromMinutes(5), ct);
+        if (claim is null)
+        {
+            const string contested = "delivery is held by another run";
+            await _ledger.MarkDeliveryContestedAsync(
+                _runId!, delivery.Id, contested, ct);
+            _failedSources.TryAdd(ledgerFile.Identity.Key, contested);
+            return (false, 0);
+        }
+        try
+        {
+            // One time-based heartbeat covers the WHOLE write, not every
+            // 250 records: a stalled or slow sink still keeps its claim.
+            var records = await DeliveryLeaseHeartbeat.RunAsync(
+                delivery.Id,
+                write,
+                token => _ledger.RenewDeliveryLeaseAsync(
+                    delivery.Id, claim.ClaimToken, DeliveryLease, token),
+                _leaseHeartbeat, ct);
+            var outcome = await _ledger.CompleteDeliveryAsync(
+                delivery.Id, claim.ClaimToken, records, ct);
+            if (!outcome.Accepted)
+            {
+                // The rows were written but the claim was fenced meanwhile.
+                // The delivery stays unfinished in the ledger; the retry
+                // path (keyed by file + target) makes it safe to replay.
+                _failedSources.TryAdd(ledgerFile.Identity.Key, outcome.Reason);
+                var view = View(node.Id);
+                view.Status = "Failed";
+                view.Error = outcome.Reason;
+                return (false, 0);
+            }
+            return (true, records);
+        }
+        catch (OperationCanceledException)
+        {
+            FatalExit = true;
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Interlocked.Exchange(ref _anyFailure, 1);
+            _failedSources.TryAdd(ledgerFile.Identity.Key, ex.Message);
+            var view = View(node.Id);
+            view.Status = "Failed";
+            view.Error = ex.Message;
+            await _ledger.FailDeliveryAsync(delivery.Id, claim.ClaimToken, ex.Message, ct);
+            return (false, 0);
+        }
+    }
+
+    /// <summary>The business zone of a run. The binding runner writes the
+    /// binding's zone into every source node; a run without one uses the
+    /// deployment default, and a deployment without one the host's zone.</summary>
+    private TimeZoneInfo ResolveBusinessZone(IReadOnlyDictionary<string, object?> config)
+    {
+        var configured = new NodeConfigReader(config).GetString("businessTimeZone", string.Empty);
+        if (string.IsNullOrWhiteSpace(configured)) return _defaultBusinessZone ?? TimeZoneInfo.Local;
+        return TimeZoneInfo.FindSystemTimeZoneById(configured);
     }
 
     private async ValueTask ExecuteArchiveAsync(WorkflowNode node, CancellationToken ct)
@@ -862,61 +952,16 @@ private static IReadOnlySet<DateOnly> PlannedDates(IReadOnlyDictionary<string, o
                 stageComplete = false;
                 continue;
             }
-            var key = $"{file.Identity.Key}->{_archive.TargetId}";
-            var delivery = await _ledger.StartDeliveryAsync(
-                ledgerFile.Id, _archive.TargetId, key, "archive", _runId, ct);
-            if (_retryDeliveryId is not null && delivery.Id != _retryDeliveryId)
-            {
-                if (delivery.Status != "Succeeded") stageComplete = false;
-                continue;
-            }
-            if (_retryTargetId is not null &&
-                !string.Equals(_archive.TargetId, _retryTargetId, StringComparison.Ordinal))
-            {
-                if (delivery.Status != "Succeeded") stageComplete = false;
-                continue;
-            }
-            if (delivery.Status == "Succeeded") continue;
-            var claim = await _ledger.TryClaimDeliveryAsync(
-                _runId!, delivery.Id, TimeSpan.FromMinutes(5), ct);
-            if (claim is null)
-            {
-                await _ledger.MarkDeliveryContestedAsync(
-                    _runId!, delivery.Id, "delivery is held by another run", ct);
-                stageComplete = false;
-                continue;
-            }
-            try
-            {
-                // Archive delivery uses the same single ledger lease and the
-                // same time-based heartbeat as record delivery.
-                await DeliveryLeaseHeartbeat.RunAsync(
-                    delivery.Id,
-                    async token =>
-                    {
-                        await _archive.ArchiveAsync(file, key, token);
-                        return 1;
-                    },
-                    token => _ledger.RenewDeliveryLeaseAsync(
-                        delivery.Id, claim.ClaimToken, DeliveryLease, token),
-                    _leaseHeartbeat, ct);
-                await _ledger.CompleteDeliveryAsync(delivery.Id, claim.ClaimToken, 1, ct);
-                archived++;
-            }
-            catch (OperationCanceledException)
-            {
-                FatalExit = true;
-                throw;
-            }
-            catch (Exception ex)
-            {
-                Interlocked.Exchange(ref _anyFailure, 1);
-                stageComplete = false;
-                var view = View(node.Id);
-                view.Status = "Failed";
-                view.Error = ex.Message;
-                await _ledger.FailDeliveryAsync(delivery.Id, claim.ClaimToken, ex.Message, ct);
-            }
+            var (completed, _) = await DeliverFileAsync(node, ledgerFile, _archive.TargetId, "archive",
+                async token =>
+                {
+                    // Archive delivery uses the same single ledger lease and
+                    // the same time-based heartbeat as record delivery.
+                    await _archive.ArchiveAsync(file, $"{file.Identity.Key}->{_archive.TargetId}", token);
+                    return 1;
+                }, ct);
+            if (!completed) stageComplete = false;
+            else archived++;
         }
         View(node.Id).Files = archived;
         if (stageComplete)

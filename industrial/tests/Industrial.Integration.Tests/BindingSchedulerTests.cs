@@ -137,16 +137,19 @@ public sealed class BindingSchedulerTests
             tick = Assert.IsType<JsonObject>(api.Query("industrial/binding-scheduler-status"));
             Assert.Equal(100, tick["scanned"]!.GetValue<int>());
 
-            // Explicit backfill still works for a healthy binding, and the bad
-            // binding stays independently diagnosable.
+            // Explicit backfill of a day outside the catch-up window still
+            // works for a healthy binding, and the bad binding stays
+            // independently diagnosable.
             var runsBefore = (await ledger.ListRunsAsync()).Count;
             Assert.True(await api.ExecuteAsync("industrial/run-binding", new JsonObject
             {
-                ["bindingId"] = "b-sched-1", ["lookbackDays"] = 7,
+                ["bindingId"] = "b-sched-1",
+                ["businessDate"] = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-4).ToString("yyyy-MM-dd"),
             }));
             Assert.True((await ledger.ListRunsAsync()).Count > runsBefore);
             Assert.Contains("missing-source",
                 (await ledger.ListScheduleFiresAsync()).Single(fire => fire.Key == failed.Key).Error);
+
         }
         finally
         {

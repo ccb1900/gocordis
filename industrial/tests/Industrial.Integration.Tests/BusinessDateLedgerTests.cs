@@ -38,12 +38,14 @@ public sealed class BusinessDateLedgerTests
             new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 18),
         }, planned);
 
-        // NoData inside the late-file window stays re-probeable; Maintenance is terminal.
+        // NoData inside the late-file window stays re-probeable. catchUpDays 0
+        // means "the target date and nothing synthesized before it", so the
+        // target is planned next to the re-probed day.
         var noData = new[] { State("b", target.AddDays(-1), CollectionDateStatus.NoData) };
-        Assert.Equal(new[] { target.AddDays(-1) },
+        Assert.Equal(new[] { target.AddDays(-1), target },
             BusinessDatePlanner.Plan(noData, "b", target, 0));
         var reopened = new[] { State("b", target.AddDays(-1), CollectionDateStatus.Pending) };
-        Assert.Equal(new[] { target.AddDays(-1) },
+        Assert.Equal(new[] { target.AddDays(-1), target },
             BusinessDatePlanner.Plan(reopened, "b", target, 0));
 
         var bounded = BusinessDatePlanner.Plan([], "b", target, 3);
@@ -147,7 +149,9 @@ public sealed class BusinessDateLedgerTests
         var target = new DateOnly(2026, 11, 20);
         var stale = new[] { State("b", target.AddDays(-31), CollectionDateStatus.NoData) };
 
-        Assert.Empty(BusinessDatePlanner.Plan(stale, "b", target, 0, lateProbeDays: 30));
+        // The stale day stays terminal; only the target itself is planned.
+        Assert.Equal(new[] { target },
+            BusinessDatePlanner.Plan(stale, "b", target, 0, lateProbeDays: 30));
     }
 
     [Fact]
@@ -191,13 +195,14 @@ public sealed class BusinessDateLedgerTests
         Assert.Equal(new DateOnly(2026, 11, 28),
             BusinessDatePlanner.LastCompletedBusinessDate(ahead, now));
 
+        // Without a binding zone the caller's deployment default applies.
         Assert.Equal(TimeZoneInfo.Utc.Id,
-            BusinessDatePlanner.ResolveBusinessZone(null).Id);
+            BusinessDatePlanner.ResolveBusinessZone(null, defaultZone: TimeZoneInfo.Utc).Id);
         Assert.Equal(TimeZoneInfo.Utc.Id,
             BusinessDatePlanner.ResolveBusinessZone(new Dictionary<string, object?>
             {
                 ["timezone"] = " ",
-            }).Id);
+            }, defaultZone: TimeZoneInfo.Utc).Id);
         Assert.Throws<InvalidOperationException>(() =>
             BusinessDatePlanner.ResolveBusinessZone(new Dictionary<string, object?>
             {
@@ -219,7 +224,12 @@ public sealed class BusinessDateLedgerTests
         await WriteDatedFileAsync(temp.SourceRoot, today);
         await WriteDatedFileAsync(temp.SourceRoot, yesterday);
         await using var runtime = CreateRuntime(temp.Root, temp.SourceRoot, out var api, out var ledger);
-        await SaveAndPublishAsync(api, SourceOnlyTemplate("date-template"));
+        // A template that really delivers: "yesterday succeeded" is then a
+        // collection that reached the target, not a side effect of a
+        // source-only run being re-fired.
+        var targetDatabase = Path.Combine(temp.Root, "automatic-target.db");
+        await BindingTestSupport.SaveTargetAsync(api, targetDatabase);
+        await SaveAndPublishAsync(api, BindingTestSupport.DeliveryTemplate("date-template"));
         Assert.True(await api.ExecuteAsync("industrial/import-bindings", new JsonObject
         {
             ["csv"] = "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
@@ -227,15 +237,21 @@ public sealed class BusinessDateLedgerTests
                       "date-binding,Date binding,date-machine,date-template,1,profile,source-1," +
                       "target,schedule,* * * * *,UTC\n",
         }));
+        // Exactly one due occurrence: the cron fires on the minute and the
+        // checkpoint sits on that boundary. A tick that owed two fires would
+        // run the binding twice, and the second run legitimately plans
+        // neither the day the first one completed nor its parameters.
+        var minute = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60 * 60);
         await ledger.SetScheduleCheckpointAsync(
             BindingSchedule.FireWorkflowId("date-binding"), BindingSchedule.FireVersion,
-            DateTimeOffset.UtcNow.AddMinutes(-2), 0);
+            minute, 0);
         Assert.True(await api.ExecuteAsync("industrial/binding-scheduler-tick", null));
 
         var dates = await ledger.ListDatesAsync();
         Assert.DoesNotContain(dates, date => date.BusinessDate == today);
         Assert.Contains(dates, date => date.BusinessDate == yesterday &&
             date.Status == CollectionDateStatus.Succeeded && date.Files == 1);
+        Assert.Equal(1, await BindingTestSupport.CountRowsAsync(targetDatabase));
         Assert.All(await ledger.ListAllFilesAsync(), file =>
             Assert.NotEqual(today, DateOnly.FromDateTime(file.SourceDate.UtcDateTime)));
         var values = Assert.IsType<JsonObject>(api.Query("industrial/binding-run-parameters"));
@@ -341,10 +357,15 @@ public sealed class BusinessDateLedgerTests
 
         Assert.True(await api.ExecuteAsync("industrial/run-binding",
             new JsonObject { ["bindingId"] = "b-late" }));
-        var state = Assert.Single(await ledger.ListDatesAsync());
+        var dates = await ledger.ListDatesAsync();
+        // The stale NoData day is outside its 3-day late window: it was NOT
+        // re-probed, so its attempts and original reason are untouched.
+        var state = Assert.Single(dates, row => row.BusinessDate == stale);
         Assert.Equal(CollectionDateStatus.NoData, state.Status);
         Assert.Equal(attempts, state.Attempts);
         Assert.Contains("upstream file not present", state.Error ?? string.Empty);
+        // catchUpDays=0 still plans the target date itself.
+        Assert.Contains(dates, row => row.BusinessDate == stale.AddDays(5));
     }
 
     [Fact]
@@ -354,14 +375,14 @@ public sealed class BusinessDateLedgerTests
         await WriteDatedFileAsync(temp.SourceRoot, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1));
         await using var runtime = CreateRuntime(temp.Root, temp.SourceRoot, out var api, out _);
         await SaveAndPublishAsync(api, SourceOnlyTemplate("window-template"));
+        const string header = "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
+                              "sourceResourceId,targetResourceIds,triggerKind,cron,parameters\n";
         Assert.True(await api.ExecuteAsync("industrial/import-bindings", new JsonObject
         {
-            ["csv"] = "id,name,machineId,workflowId,workflowVersion,fileProfileId," +
-                      "sourceResourceId,targetResourceIds,triggerKind,cron,parameters\n" +
-                      "b-normal,Normal,machine,window-template,1,p,source-1,target,manual,\n" +
-                      "b-wide,Wide,machine,window-template,1,p,source-1,target,manual,,catchUpDays=60\n" +
-                      "b-history,History,machine,window-template,1,p,source-1,target,manual,,catchUpDays=366\n" +
-                      "b-over,Over,machine,window-template,1,p,source-1,target,manual,,catchUpDays=367\n",
+            ["csv"] = header +
+                     "b-normal,Normal,machine,window-template,1,p,source-1,target,manual,\n" +
+                     "b-wide,Wide,machine,window-template,1,p,source-1,target,manual,,catchUpDays=60\n" +
+                     "b-history,History,machine,window-template,1,p,source-1,target,manual,,catchUpDays=366\n",
         }));
 
         Assert.True(await api.ExecuteAsync("industrial/run-binding", new JsonObject
@@ -387,11 +408,13 @@ public sealed class BusinessDateLedgerTests
         var history = Assert.IsType<JsonObject>(api.Query("industrial/binding-run-parameters"));
         Assert.Equal(366, history["BusinessDates"]!.GetValue<string>().Split(',').Length);
 
-        var over = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await api.ExecuteAsync("industrial/run-binding", new JsonObject
+        // Beyond the hard ceiling the value is refused at import time.
+        var over = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            api.ExecuteAsync("industrial/import-bindings", new JsonObject
             {
-                ["bindingId"] = "b-over", ["businessDate"] = past,
-            }));
+                ["csv"] = header +
+                         "b-over,Over,machine,window-template,1,p,source-1,target,manual,,catchUpDays=367\n",
+            }).AsTask());
         Assert.Contains("366", over.Message, StringComparison.Ordinal);
         Assert.Contains("catchUpDays", over.Message, StringComparison.Ordinal);
     }

@@ -54,6 +54,29 @@ public sealed partial class IndustrialElsaComponent : Component
     private readonly SemaphoreSlim _bindingScheduleLock = new(1, 1);
     private readonly ConcurrentDictionary<string, string> _lastScheduleError = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _fileWatchStates = new(StringComparer.Ordinal);
+    private DateTimeOffset _lastFirePrune = DateTimeOffset.MinValue;
+
+    /// <summary>Fire rows are scheduler bookkeeping (one per cron occurrence),
+    /// not audit data. Once a day the finished ones older than the retention
+    /// window are deleted, so a minute-level cron cannot grow the ledger
+    /// forever. Runs and deliveries are never pruned.</summary>
+    private static readonly TimeSpan FireRetention = TimeSpan.FromDays(90);
+
+    private async ValueTask PruneScheduleFiresAsync(ICollectionLedger ledger, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now - _lastFirePrune < TimeSpan.FromDays(1)) return;
+        _lastFirePrune = now;
+        try
+        {
+            await ledger.PruneScheduleFiresAsync(now - FireRetention, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Housekeeping only; the next day tries again.
+            _lastScheduleError["schedule-fires"] = ex.Message;
+        }
+    }
     private IMachineRegistry? _machines;
     private IFileCheckStore? _fileChecks;
     private JsonObject? _lastBackfillPreview;
@@ -64,6 +87,31 @@ public sealed partial class IndustrialElsaComponent : Component
     // not by a record count. Bounded and injectable so a slow delivery can be
     // exercised without waiting a full minute.
     private TimeSpan _leaseHeartbeat = TimeSpan.FromSeconds(60);
+    private TimeZoneInfo? _defaultBusinessZone;
+    private bool _defaultBusinessZoneResolved;
+
+    /// <summary>Deployment-wide default business timezone: service config key
+    /// <c>timezone</c>, then <c>GOCORDIS_INDUSTRIAL_TIMEZONE</c>, then the
+    /// host's own zone, so on a plant PC "yesterday" and a cron hour mean
+    /// local time without any configuration. A misspelled zone is a
+    /// configuration error: Apply fails with the reason instead of silently
+    /// moving every business-date boundary by hours.</summary>
+    private TimeZoneInfo DefaultZone
+    {
+        get
+        {
+            if (!_defaultBusinessZoneResolved)
+            {
+                _defaultBusinessZone = BusinessDatePlanner.DeploymentDefaultZone(
+                    _config.TryGetValue("timezone", out var configured) &&
+                    !string.IsNullOrWhiteSpace(configured?.ToString())
+                        ? configured!.ToString()
+                        : Environment.GetEnvironmentVariable("GOCORDIS_INDUSTRIAL_TIMEZONE"));
+                _defaultBusinessZoneResolved = true;
+            }
+            return _defaultBusinessZone!;
+        }
+    }
 
     /// <summary>Identity/derived values owned by the binding or its profile.
     /// Run parameters must never shadow them, case-insensitively.</summary>
@@ -82,7 +130,10 @@ public sealed partial class IndustrialElsaComponent : Component
          key["TargetResource".Length..].All(char.IsDigit));
 
     /// <summary>All state produced by one execution. Returned to each caller so
-    /// scheduler, binding and retry decisions use that run's own outcome.</summary>
+    /// scheduler, binding and retry decisions use that run's own outcome.
+    /// <c>Deferred</c> marks a tick that ran nothing because a failed business
+    /// day is waiting out its retry delay: the work is not done, a later fire
+    /// retries it.</summary>
     private sealed record RunOutcome(
         string InstanceId,
         string DefinitionId,
@@ -97,8 +148,15 @@ public sealed partial class IndustrialElsaComponent : Component
         string? LedgerError,
         bool AnyFailure,
         string DefinitionJson,
-        string DefinitionHash)
+        string DefinitionHash,
+        IReadOnlyDictionary<DateOnly, string>? FailedDateErrors = null,
+        bool Deferred = false)
     {
+        /// <summary>Business date → why its file did not reach the target.
+        /// Only these dates fail when the run itself finished.</summary>
+        public IReadOnlyDictionary<DateOnly, string> FailedDateErrors { get; } =
+            FailedDateErrors ?? new Dictionary<DateOnly, string>();
+
         public bool Completed => Status is "Completed" or "Finished";
 
         public bool DeliveryFailed => Error is not null || AnyFailure ||
@@ -193,6 +251,8 @@ public sealed partial class IndustrialElsaComponent : Component
                 ? envHeartbeat
                 : 60;
         _leaseHeartbeat = TimeSpan.FromSeconds(Math.Clamp(heartbeatSeconds, 1, 3600));
+        // Fail here, with the reason, instead of on the first scheduled run.
+        _ = DefaultZone;
         var schedulerSeconds = _config.TryGetValue("schedulerIntervalSeconds", out var configuredInterval)
                                && int.TryParse(configuredInterval?.ToString(), out var parsedInterval)
             ? parsedInterval
@@ -261,14 +321,20 @@ public sealed partial class IndustrialElsaComponent : Component
             () => ValueTask.CompletedTask);
         timers.IntervalOwned(context, schedulerInterval, async () =>
         {
-            await RunDueSchedulesAsync(workflows, ledger, resources, vault,
-                planner, source, reader, stage, sinkFactories, sink, archive, bindings,
-                context.CancellationToken);
-            await RunDueBindingSchedulesAsync(bindings, profiles, workflows,
-                ledger, resources, vault, planner, source, reader, stage, sinkFactories,
-                sink, archive, context.CancellationToken);
-            await RunFileWatchesAsync(workflows, ledger, resources, vault, planner, source,
-                reader, stage, sinkFactories, sink, archive, bindings, context.CancellationToken);
+            // Three independent scans. They start together so a long binding
+            // run never holds back a workflow-level schedule or a file watch;
+            // the tick still waits for all of them, so ticks never pile up.
+            await Task.WhenAll(
+                RunDueSchedulesAsync(workflows, ledger, resources, vault,
+                    planner, source, reader, stage, sinkFactories, sink, archive, bindings,
+                    context.CancellationToken).AsTask(),
+                RunDueBindingSchedulesAsync(bindings, profiles, workflows,
+                    ledger, resources, vault, planner, source, reader, stage, sinkFactories,
+                    sink, archive, context.CancellationToken).AsTask(),
+                RunFileWatchesAsync(workflows, ledger, resources, vault, planner, source,
+                    reader, stage, sinkFactories, sink, archive, bindings,
+                    context.CancellationToken).AsTask());
+            await PruneScheduleFiresAsync(ledger, context.CancellationToken);
         });
         await context.EffectAsync(
             () =>
@@ -498,7 +564,15 @@ public sealed partial class IndustrialElsaComponent : Component
                     var date = DateOnly.Parse(body["date"]?.GetValue<string>()
                                               ?? throw new InvalidOperationException("date is required"),
                         CultureInfo.InvariantCulture);
-                    await ledger.ReopenDateAsync(bindingId, date, context.CancellationToken);
+                    var state = await ledger.ReopenDateAsync(
+                        bindingId, date, context.CancellationToken);
+                    // The ledger never rewrites a succeeded day. Saying so is
+                    // the whole point: a silent success would leave the
+                    // operator waiting for a corrected file that no run picks up.
+                    if (state is { Status: CollectionDateStatus.Succeeded })
+                        throw new InvalidOperationException(
+                            $"业务日 {date:yyyy-MM-dd} 已采集成功，不能重开。重开只用于" +
+                            "「无数据 / 停机 / 失败 / 中断」的日期；已成功日期的更正文件目前不会被自动采集。");
                 }, owner);
                 api.RegisterQuery("industrial/trigger-status", () =>
                     TriggerStatus(workflows, ledger), owner);
@@ -581,11 +655,14 @@ public sealed partial class IndustrialElsaComponent : Component
         Action<IReadOnlySet<DateOnly>>? onSkippedDates = null,
         string? definitionJson = null, string? definitionHash = null,
         string? snapshotRoot = null, TimeSpan? leaseHeartbeat = null,
-        IReadOnlyDictionary<string, NodeDescriptor>? nodeTypes = null) =>
+        IReadOnlyDictionary<string, NodeDescriptor>? nodeTypes = null,
+        TimeZoneInfo? defaultBusinessZone = null,
+        string? bindingId = null, string? machineId = null, string? businessDates = null) =>
         new(definition.WorkflowId, resourceId, definition, ledger, resources, vault,
             planner, source, reader, stage, factories, defaultSink, archive,
             retryDeliveryId, retryTargetId, handlers, onSourceDates, onSkippedDates,
-            definitionJson, definitionHash, snapshotRoot, leaseHeartbeat, nodeTypes);
+            definitionJson, definitionHash, snapshotRoot, leaseHeartbeat, nodeTypes,
+            defaultBusinessZone, bindingId, machineId, businessDates);
 
     /// <summary>Node descriptors for this definition's node types, resolved
     /// from the catalog so data-edge classification follows declared port
@@ -637,6 +714,12 @@ public sealed partial class IndustrialElsaComponent : Component
                  ?? Environment.GetEnvironmentVariable("GOCORDIS_INDUSTRIAL_WORKFLOW") ?? "daily-collection";
         var resourceId = body["resourceId"]?.GetValue<string>()
                          ?? Environment.GetEnvironmentVariable("GOCORDIS_INDUSTRIAL_RESOURCE") ?? "source-1";
+        var bindingId = body["bindingId"]?.GetValue<string>();
+        var machineId = body["machineId"]?.GetValue<string>();
+        var businessDates = body["businessDates"] is JsonArray dates
+            ? string.Join(",", dates.Select(date => date?.GetValue<string>())
+                .Where(value => !string.IsNullOrWhiteSpace(value)))
+            : null;
         var requestedVersion = body["version"] is JsonValue version && version.TryGetValue<int>(out var v)
             ? v
             : (int?)null;
@@ -689,7 +772,9 @@ public sealed partial class IndustrialElsaComponent : Component
             },
             definitionJson: definitionJson, definitionHash: definitionHash,
             snapshotRoot: SnapshotRoot, leaseHeartbeat: _leaseHeartbeat,
-            nodeTypes: await ResolveNodeTypesAsync(definition, ct));
+            nodeTypes: await ResolveNodeTypesAsync(definition, ct),
+            defaultBusinessZone: DefaultZone,
+            bindingId: bindingId, machineId: machineId, businessDates: businessDates);
 
         // Every source node's resource gets its own credentialed session, and
         // all leases live until the whole workflow has finished.
@@ -714,7 +799,7 @@ public sealed partial class IndustrialElsaComponent : Component
             new HashSet<DateOnly>(skippedDates.Keys), executor.NodeViews,
             result.Error, executor.RunId, ledgerRun?.Status, ledgerRun?.Error,
             executor.AnyFailure, result.DefinitionJson ?? definitionJson,
-            result.DefinitionHash ?? definitionHash);
+            result.DefinitionHash ?? definitionHash, executor.FailedDateErrors);
         // Post-collection evidence: re-measure completed files against the
         // sink. It never changes run status, delivery or retry; a verifier
         // failure must not turn a completed collection into a failed one.

@@ -27,9 +27,14 @@ public sealed class FtpFileSource : IFileSource
         string resourceId, SourceDateRange range, CancellationToken ct = default) =>
         DiscoverAsync(resourceId, range, null, null, ct);
 
+    public ValueTask<IReadOnlyList<DiscoveredFile>> DiscoverAsync(
+        string resourceId, SourceDateRange range, FileProfileDefinition? profile,
+        IReadOnlySet<DateOnly>? businessDates, CancellationToken ct = default) =>
+        DiscoverAsync(resourceId, range, profile, businessDates, null, ct);
+
     public async ValueTask<IReadOnlyList<DiscoveredFile>> DiscoverAsync(
         string resourceId, SourceDateRange range, FileProfileDefinition? profile,
-        IReadOnlySet<DateOnly>? businessDates, CancellationToken ct = default)
+        IReadOnlySet<DateOnly>? businessDates, TimeZoneInfo? businessZone, CancellationToken ct = default)
     {
         var resource = await _resources.GetAsync(resourceId, ct)
                        ?? throw new InvalidOperationException($"resource '{resourceId}' not found");
@@ -39,20 +44,31 @@ public sealed class FtpFileSource : IFileSource
         {
             await client.Connect(ct);
             var listing = await client.GetListing(remoteRoot, ct);
-            var files = new List<DiscoveredFile>();
+            var candidates = new List<(FtpListItem Item, DateTimeOffset SourceDate, string Relative)>();
             foreach (var item in listing.Where(entry => entry.Type == FtpObjectType.File))
             {
                 var extension = Path.GetExtension(item.Name);
                 if (!extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) continue;
                 var relative = item.FullName.TrimStart('/').Replace('\\', '/');
                 var date = FileProfileDiscovery.BusinessDateFor(item.FullName, remoteRoot, profile);
+                var written = new DateTimeOffset(item.Modified.ToUniversalTime());
                 var sourceDate = date.HasValue
-                    ? date.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
-                    : item.Modified.ToUniversalTime();
-                if (!Included(sourceDate, businessDates, range)) continue;
+                    ? new DateTimeOffset(date.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc))
+                    : businessZone is null
+                        ? written
+                        : new DateTimeOffset(FileProfileDiscovery.BusinessDateOf(written, businessZone)
+                            .ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+                if (!Included(sourceDate, written, businessDates, range)) continue;
                 if (profile is not null &&
                     !FileProfileDiscovery.MatchesPath(profile, item.FullName, remoteRoot)) continue;
+                candidates.Add((item, sourceDate, relative));
+            }
+            if (candidates.Count == 0) return [];
 
+            var files = new List<DiscoveredFile>();
+            var downloaded = new List<(FtpListItem Item, DateTimeOffset SourceDate, string Relative, string LocalPath)>();
+            foreach (var (item, sourceDate, relative) in candidates)
+            {
                 var localPath = CachePath(cacheRoot, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
                 var partial = localPath + ".partial-" + Guid.NewGuid().ToString("N");
@@ -62,13 +78,33 @@ public sealed class FtpFileSource : IFileSource
                     // name/mtime/size must not reuse stale cached bytes.
                     await client.DownloadFile(partial, item.FullName,
                         FtpLocalExists.Overwrite, FtpVerify.None, null, ct);
-                    if (!await FileStability.IsStableAsync(partial, DownloadQuietPeriod, ct)) continue;
                     File.Move(partial, localPath, overwrite: true);
                 }
                 finally
                 {
                     if (File.Exists(partial)) File.Delete(partial);
                 }
+                downloaded.Add((item, sourceDate, relative, localPath));
+            }
+
+            // A local quiet period only observes the FINISHED copy; it says
+            // nothing about the remote file. Re-read the directory once after
+            // the downloads: a size or timestamp that moved means the producer
+            // was still uploading, so this pass drops the file instead of
+            // freezing a truncated copy under a stable identity. The business
+            // date stays NoData and is re-probed on a later run.
+            var latest = (await client.GetListing(remoteRoot, ct))
+                .Where(entry => entry.Type == FtpObjectType.File)
+                .ToDictionary(entry => entry.FullName, entry => entry, StringComparer.Ordinal);
+            foreach (var (item, sourceDate, relative, localPath) in downloaded)
+            {
+                if (!latest.TryGetValue(item.FullName, out var current) ||
+                    current.Size != item.Size || current.Modified != item.Modified)
+                {
+                    if (File.Exists(localPath)) File.Delete(localPath);
+                    continue;
+                }
+                if (!await FileStability.IsStableAsync(localPath, DownloadQuietPeriod, ct)) continue;
 
                 var identity = FileIdentityFactory.Create(localPath, cacheRoot, resource.Id, sourceDate);
                 identity = identity with
@@ -182,8 +218,9 @@ public sealed class FtpFileSource : IFileSource
     }
 
     private static bool Included(
-        DateTimeOffset sourceDate, IReadOnlySet<DateOnly>? businessDates, SourceDateRange range) =>
+        DateTimeOffset sourceDate, DateTimeOffset written,
+        IReadOnlySet<DateOnly>? businessDates, SourceDateRange range) =>
         businessDates is not null
             ? businessDates.Contains(DateOnly.FromDateTime(sourceDate.UtcDateTime))
-            : sourceDate >= range.FromInclusive && sourceDate < range.ToExclusive;
+            : written >= range.FromInclusive && written < range.ToExclusive;
 }

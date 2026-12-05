@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -248,30 +249,29 @@ public sealed class StageOutputStore : IStageOutputStore
         }
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var count = 0;
-        var lineNumber = 0;
-        await foreach (var line in ReadLinesAsync(stream, hash, ct))
+        int count;
+        if (integrity is not null)
         {
-            lineNumber++;
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            RecordEnvelope? record;
-            try
+            // A committed digest is proof of content: the spool was written
+            // from serialized records, so matching bytes ARE the committed
+            // records. Hashing the file without turning it into records is
+            // enough; parsing every line here as well deserialized each
+            // record twice, once for the check and once for delivery.
+            count = await CountNonBlankLinesAsync(stream, hash, ct);
+        }
+        else
+        {
+            // A legacy ref has no digest to rely on: its lines are parsed to
+            // be sure each one is a record before anything is delivered.
+            count = 0;
+            var lineNumber = 0;
+            await foreach (var line in ReadLinesAsync(stream, hash, ct))
             {
-                record = JsonSerializer.Deserialize<RecordEnvelope>(line, Json);
+                lineNumber++;
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                if (!TryParseLine(line, path, lineNumber, out var malformed)) throw malformed;
+                count++;
             }
-            catch (JsonException ex)
-            {
-                // Never skip a malformed line: that is how a stage silently
-                // delivers fewer records than it committed.
-                throw new InvalidDataException(
-                    $"stage spool '{path}' line {lineNumber} is not valid JSON", ex);
-            }
-            if (record is null)
-            {
-                throw new InvalidDataException(
-                    $"stage spool '{path}' line {lineNumber} is not a RecordEnvelope");
-            }
-            count++;
         }
 
         // EOF reached: every byte, including the last separator, has been hashed.
@@ -280,9 +280,11 @@ public sealed class StageOutputStore : IStageOutputStore
         {
             if (!string.Equals(digest, integrity.Digest, StringComparison.OrdinalIgnoreCase))
             {
-                throw new InvalidDataException(
-                    $"stage spool '{path}' failed its SHA-256 check: " +
-                    $"expected {integrity.Digest}, got {digest}");
+                // The bytes are not what was committed. When the file can
+                // still be read, say WHICH line is broken; that is the
+                // evidence an operator needs. This runs only on failure.
+                stream.Seek(0, SeekOrigin.Begin);
+                throw await DescribeCorruptionAsync(stream, path, integrity, digest, ct);
             }
             if (count != integrity.RecordCount)
             {
@@ -296,6 +298,79 @@ public sealed class StageOutputStore : IStageOutputStore
                 $"stage spool '{path}' record count {count} != committed {dataset.RecordCount} " +
                 "(legacy ref: count-only verification, no digest available)");
         }
+    }
+
+    /// <summary>Hash-only scan: hashes every byte and counts the lines that
+    /// hold something, without materializing a string per line.</summary>
+    private static async ValueTask<int> CountNonBlankLinesAsync(
+        Stream stream, IncrementalHash hash, CancellationToken ct)
+    {
+        var buffer = new byte[64 * 1024];
+        var count = 0;
+        var started = false;
+        var blank = true;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var read = await stream.ReadAsync(buffer, ct);
+            if (read == 0) break;
+            hash.AppendData(buffer.AsSpan(0, read));
+            for (var index = 0; index < read; index++)
+            {
+                var value = buffer[index];
+                if (value == (byte)'\n')
+                {
+                    if (started && !blank) count++;
+                    started = false;
+                    blank = true;
+                }
+                else
+                {
+                    started = true;
+                    if (value is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\f' or (byte)'\v'))
+                        blank = false;
+                }
+            }
+        }
+        if (started && !blank) count++;
+        return count;
+    }
+
+    private static bool TryParseLine(
+        string line, string path, int lineNumber, [NotNullWhen(false)] out InvalidDataException? error)
+    {
+        try
+        {
+            if (JsonSerializer.Deserialize<RecordEnvelope>(line, Json) is not null)
+            {
+                error = null;
+                return true;
+            }
+            error = new InvalidDataException($"stage spool '{path}' line {lineNumber} is not a RecordEnvelope");
+        }
+        catch (JsonException ex)
+        {
+            // Never skip a malformed line: that is how a stage silently
+            // delivers fewer records than it committed.
+            error = new InvalidDataException($"stage spool '{path}' line {lineNumber} is not valid JSON", ex);
+        }
+        return false;
+    }
+
+    /// <summary>A digest mismatch, reported as the first unreadable line when
+    /// there is one and as the hash otherwise.</summary>
+    private static async ValueTask<InvalidDataException> DescribeCorruptionAsync(
+        Stream stream, string path, DatasetIntegrity integrity, string digest, CancellationToken ct)
+    {
+        var lineNumber = 0;
+        await foreach (var line in ReadLinesAsync(stream, IncrementalHash.CreateHash(HashAlgorithmName.SHA256), ct))
+        {
+            lineNumber++;
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            if (!TryParseLine(line, path, lineNumber, out var malformed)) return malformed;
+        }
+        return new InvalidDataException(
+            $"stage spool '{path}' failed its SHA-256 check: expected {integrity.Digest}, got {digest}");
     }
 
     public async ValueTask<IReadOnlyList<StageOutputView>> ListAsync(

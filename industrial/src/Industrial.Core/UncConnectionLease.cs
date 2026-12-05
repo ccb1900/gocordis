@@ -292,9 +292,14 @@ public sealed class UncFileSource : IFileSource
         string resourceId, SourceDateRange range, CancellationToken ct = default) =>
         DiscoverAsync(resourceId, range, null, null, ct);
 
+    public ValueTask<IReadOnlyList<DiscoveredFile>> DiscoverAsync(
+        string resourceId, SourceDateRange range, FileProfileDefinition? profile,
+        IReadOnlySet<DateOnly>? businessDates, CancellationToken ct = default) =>
+        DiscoverAsync(resourceId, range, profile, businessDates, null, ct);
+
     public async ValueTask<IReadOnlyList<DiscoveredFile>> DiscoverAsync(
         string resourceId, SourceDateRange range, FileProfileDefinition? profile,
-        IReadOnlySet<DateOnly>? businessDates, CancellationToken ct = default)
+        IReadOnlySet<DateOnly>? businessDates, TimeZoneInfo? businessZone, CancellationToken ct = default)
     {
         var resource = await _resources.GetAsync(resourceId, ct)
                        ?? throw new InvalidOperationException($"resource '{resourceId}' not found");
@@ -322,7 +327,7 @@ public sealed class UncFileSource : IFileSource
             return await ProfileFileDiscovery.FindAsync(
                 root!, resource.Id,
                 () => FileProfileDiscovery.ExtensionsFor(profile, _extensions),
-                range, profile, businessDates, _quietPeriod, null, ct);
+                range, profile, businessDates, businessZone, _quietPeriod, null, ct);
         }
         finally
         {

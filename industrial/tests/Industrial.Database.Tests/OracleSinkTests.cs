@@ -132,6 +132,128 @@ public sealed class OracleSinkTests
         }
     }
 
+    /// <summary>Replace mode deletes the file's rows before inserting. A
+    /// delivery that dies after that delete must not leave the target with
+    /// fewer rows than before: the delete and the inserts are one transaction,
+    /// rolled back on failure.</summary>
+    [OracleFact]
+    public async Task AFailedReplaceDeliveryLeavesTheTargetExactlyAsItWas()
+    {
+        var table = "ORA_TX_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var date = new DateOnly(2026, 12, 1);
+        var sink = new OracleRecordSink(ConnectionString, "oracle",
+            SinkWriteOptions.From(new Dictionary<string, object?>
+            {
+                ["table"] = table, ["writeMode"] = "replace", ["keyScope"] = "global",
+            }));
+        RecordEnvelope Row(string id, string? late = null)
+        {
+            // "reading" is the business column the skeleton stores; record_id
+            // is reserved metadata in four-key mode.
+            var values = new Dictionary<string, object?> { ["record_id"] = id, ["reading"] = id };
+            if (late is not null) values["late"] = late;
+            return new RecordEnvelope(values, TypedRecord("x", "1", date).Source,
+                date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(1),
+                ["record_id", "reading"], date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        }
+
+        async IAsyncEnumerable<RecordEnvelope> DyingStream(int healthy)
+        {
+            for (var index = 0; index < healthy; index++)
+            {
+                await Task.Yield();
+                yield return Row($"tx-{index}");
+            }
+            throw new InvalidOperationException("spool read failed");
+        }
+
+        try
+        {
+            Assert.Equal(2, (await sink.WriteAsync("file-1", Stream([Row("a"), Row("b")]), "k")).Records);
+            Assert.Equal(2, await CountRowsAsync(ConnectionString, table));
+
+            // More than one batch is already written when the stream dies.
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                sink.WriteAsync("file-1", DyingStream(150), "k").AsTask());
+            // The last good delivery is still complete: neither the delete
+            // nor the partial insert became visible.
+            Assert.Equal(2, await CountRowsAsync(ConnectionString, table));
+            Assert.Equal("a,b", await ReadIdsAsync(ConnectionString, table));
+
+            // A good replay replaces the rows as usual.
+            Assert.Equal(2, (await sink.WriteAsync("file-1", Stream([Row("c"), Row("d")]), "k")).Records);
+            Assert.Equal("c,d", await ReadIdsAsync(ConnectionString, table));
+        }
+        finally
+        {
+            await DropTableAsync(ConnectionString, table);
+        }
+    }
+
+    /// <summary>Oracle commits a DDL statement implicitly. A column that first
+    /// appears in a later batch therefore commits the rows before it; the
+    /// file must still arrive complete.</summary>
+    [OracleFact]
+    public async Task ReplaceWithAColumnAppearingMidFileStillDeliversEveryRow()
+    {
+        var table = "ORA_DDL_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var date = new DateOnly(2026, 12, 1);
+        var sink = new OracleRecordSink(ConnectionString, "oracle",
+            SinkWriteOptions.From(new Dictionary<string, object?>
+            {
+                ["table"] = table, ["writeMode"] = "replace", ["keyScope"] = "global",
+            }));
+        var identity = TypedRecord("x", "1", date).Source;
+        RecordEnvelope Row(int index, bool late)
+        {
+            var values = new Dictionary<string, object?> { ["record_id"] = $"ddl-{index}", ["reading"] = "7" };
+            if (late) values["late"] = "yes";
+            return new RecordEnvelope(values, identity,
+                date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(1),
+                ["record_id", "reading"], date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        }
+
+        try
+        {
+            var records = Enumerable.Range(0, 130)
+                .Select(index => Row(index, late: index >= 110))
+                .Concat(Enumerable.Range(130, 40).Select(index => Row(index, late: true)))
+                .ToArray();
+            Assert.Equal(170, (await sink.WriteAsync("file-1", Stream(records), "k")).Records);
+            Assert.Equal(170, await CountRowsAsync(ConnectionString, table));
+            Assert.Equal(60, await ScalarAsync(ConnectionString,
+                $"SELECT COUNT(*) FROM {SinkColumns.Oracle(table)} WHERE LATE = 'yes'"));
+        }
+        finally
+        {
+            await DropTableAsync(ConnectionString, table);
+        }
+    }
+
+    private static async Task<long> CountRowsAsync(string connectionString, string table) =>
+        await ScalarAsync(connectionString, $"SELECT COUNT(*) FROM {SinkColumns.Oracle(table)}");
+
+    private static async Task<string> ReadIdsAsync(string connectionString, string table)
+    {
+        await using var connection = new Oracle.ManagedDataAccess.Client.OracleConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT READING FROM {SinkColumns.Oracle(table)} ORDER BY READING";
+        await using var reader = await command.ExecuteReaderAsync();
+        var ids = new List<string>();
+        while (await reader.ReadAsync()) ids.Add(reader.GetString(0));
+        return string.Join(',', ids);
+    }
+
+    private static async Task<long> ScalarAsync(string connectionString, string sql)
+    {
+        await using var connection = new Oracle.ManagedDataAccess.Client.OracleConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private static RecordEnvelope Record(string id, string reading) => new(
         new Dictionary<string, object?> { ["record_id"] = id, ["reading"] = reading },
         new FileIdentity("oracle-source|recent-ora.csv|2|HASH", "recent-ora.csv", 2,

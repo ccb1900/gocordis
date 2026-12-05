@@ -52,6 +52,8 @@ public sealed class IndustrialDbContext : DbContext
             entity.HasKey(x => x.Id);
             entity.HasIndex(x => x.WorkflowId);
             entity.HasIndex(x => x.InstanceId);
+            entity.HasIndex(x => x.BindingId);
+            entity.HasIndex(x => x.StartedAt);
         });
 
         model.Entity<CollectionRunEntity>(entity =>
@@ -157,6 +159,9 @@ public sealed class CollectionRunEntity
     /// string order.</summary>
     public string? InstanceId { get; set; }
     public string? DefinitionJson { get; set; }
+    public string? BindingId { get; set; }
+    public string? MachineId { get; set; }
+    public string? BusinessDates { get; set; }
 }
 
 public sealed class CollectionFileEntity
@@ -304,25 +309,33 @@ public static class IndustrialStore
     private static readonly ConcurrentDictionary<string, object> InitializationGates =
         new(StringComparer.OrdinalIgnoreCase);
 
+    // The schema pass is dozens of DDL statements. It runs ONCE per database
+    // per process: replaying it for every ledger context made each query pay
+    // for the whole schema behind the initialization lock. A database file
+    // that disappears (a new test root, an operator) is initialized again.
+    private static readonly ConcurrentDictionary<string, DbContextOptions<IndustrialDbContext>>
+        LedgerOptions = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, DbContextOptions<IndustrialStageDbContext>>
+        StageOptions = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, DbContextOptions<IndustrialTargetDbContext>>
+        TargetOptions = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, byte> Initialized =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public static IndustrialDbContext Create(string databasePath)
     {
-        var path = Path.GetFullPath(databasePath);
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
+        var path = Prepare(databasePath);
+        var options = LedgerOptions.GetOrAdd(path, static path => Options<IndustrialDbContext>(path, true));
+        if (IsInitialized(path)) return new IndustrialDbContext(options);
         lock (InitializationGates.GetOrAdd(path, _ => new object()))
         {
-            var existed = File.Exists(path);
-            var options = new DbContextOptionsBuilder<IndustrialDbContext>()
-                .UseSqlite($"Data Source={path}", sql => sql.MigrationsAssembly("Industrial.Persistence"))
-                .ConfigureWarnings(warnings => warnings.Ignore(
-                    Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning))
-                .Options;
             var context = new IndustrialDbContext(options);
-            if (existed)
+            if (IsInitialized(path)) return context;
+            // A ledger from an earlier version has the tables but may have no
+            // migration history: EnsureCreated leaves it alone and the ALTER
+            // pass below adds the newer columns. Anything else (a new file, or
+            // a file that never held a ledger) gets the migrations.
+            if (TableExists(context, "CollectionRuns"))
             {
                 context.Database.EnsureCreated();
             }
@@ -336,7 +349,94 @@ public static class IndustrialStore
             // UpgradeLedgerSchema is idempotent (duplicate-column errors are
             // ignored), so fresh and legacy files must converge on one shape.
             UpgradeLedgerSchema(context);
+            EnableWriteAheadLogging(context);
+            Initialized.TryAdd(path, 0);
             return context;
+        }
+    }
+
+    public static IndustrialStageDbContext CreateStages(string root)
+    {
+        var path = Prepare(Path.Combine(root, "industrial-stages.db"));
+        var options = StageOptions.GetOrAdd(path, static path => Options<IndustrialStageDbContext>(path, false));
+        if (IsInitialized(path)) return new IndustrialStageDbContext(options);
+        lock (InitializationGates.GetOrAdd(path, _ => new object()))
+        {
+            var context = new IndustrialStageDbContext(options);
+            if (IsInitialized(path)) return context;
+            context.Database.Migrate();
+            EnableWriteAheadLogging(context);
+            Initialized.TryAdd(path, 0);
+            return context;
+        }
+    }
+
+    public static IndustrialTargetDbContext CreateTarget(string databasePath)
+    {
+        var path = Prepare(databasePath);
+        var options = TargetOptions.GetOrAdd(path, static path => Options<IndustrialTargetDbContext>(path, true));
+        if (IsInitialized(path)) return new IndustrialTargetDbContext(options);
+        lock (InitializationGates.GetOrAdd(path, _ => new object()))
+        {
+            var context = new IndustrialTargetDbContext(options);
+            if (IsInitialized(path)) return context;
+            // The collector sink creates the same physical table without EF's
+            // migration history. Migrating afterwards would try to CREATE it again.
+            if (!TableExists(context, "records")) context.Database.Migrate();
+            // A target belongs to the operator: it may live on a share or be
+            // read by other tools, so its journal mode is left alone.
+            Initialized.TryAdd(path, 0);
+            return context;
+        }
+    }
+
+    private static bool IsInitialized(string path) => Initialized.ContainsKey(path) && File.Exists(path);
+
+    private static string Prepare(string databasePath)
+    {
+        var path = Path.GetFullPath(databasePath);
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+        return path;
+    }
+
+    private static DbContextOptions<TContext> Options<TContext>(string path, bool ignorePendingModelChanges)
+        where TContext : DbContext
+    {
+        var builder = new DbContextOptionsBuilder<TContext>()
+            .UseSqlite($"Data Source={path}", sql => sql.MigrationsAssembly("Industrial.Persistence"));
+        if (ignorePendingModelChanges)
+            builder.ConfigureWarnings(warnings => warnings.Ignore(
+                Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
+        return builder.Options;
+    }
+
+    /// <summary>Write-ahead logging for a database the product owns (ledger,
+    /// stages, Elsa instances). WAL lets the console read while a collection
+    /// writes; in rollback-journal mode one blocked the other behind the busy
+    /// timeout. The mode is stored in the file, so it is set once. A database
+    /// that is locked or read-only keeps the rollback journal.</summary>
+    private static void EnableWriteAheadLogging(DbContext context)
+    {
+        var connection = context.Database.GetDbConnection();
+        var opened = connection.State != System.Data.ConnectionState.Open;
+        if (opened) connection.Open();
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA journal_mode=WAL;";
+            command.ExecuteScalar();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            // Not fatal: the database stays in rollback-journal mode.
+        }
+        finally
+        {
+            if (opened) connection.Close();
         }
     }
 
@@ -462,6 +562,11 @@ public static class IndustrialStore
                 ExpiresAt TEXT NOT NULL,
                 UpdatedAt TEXT NOT NULL);
             """);
+        Execute(context, "ALTER TABLE CollectionRuns ADD COLUMN BindingId TEXT NULL;");
+        Execute(context, "ALTER TABLE CollectionRuns ADD COLUMN MachineId TEXT NULL;");
+        Execute(context, "ALTER TABLE CollectionRuns ADD COLUMN BusinessDates TEXT NULL;");
+        Execute(context, "CREATE INDEX IF NOT EXISTS IX_CollectionRuns_Binding ON CollectionRuns(BindingId);");
+        Execute(context, "CREATE INDEX IF NOT EXISTS IX_CollectionRuns_StartedAt ON CollectionRuns(StartedAt);");
         Execute(context, "ALTER TABLE CollectionFiles ADD COLUMN SnapshotPath TEXT NULL;");
         Execute(context, "ALTER TABLE CollectionFiles ADD COLUMN ParsedRows INTEGER NOT NULL DEFAULT 0;");
         Execute(context, """
@@ -572,38 +677,5 @@ public static class IndustrialStore
         {
             // Idempotent upgrade: column/index already present.
         }
-    }
-
-    public static IndustrialStageDbContext CreateStages(string root)
-    {
-        var path = Path.GetFullPath(Path.Combine(root, "industrial-stages.db"));
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var options = new DbContextOptionsBuilder<IndustrialStageDbContext>()
-            .UseSqlite($"Data Source={path}", sql => sql.MigrationsAssembly("Industrial.Persistence"))
-            .Options;
-        var context = new IndustrialStageDbContext(options);
-        context.Database.Migrate();
-        return context;
-    }
-
-    public static IndustrialTargetDbContext CreateTarget(string databasePath)
-    {
-        var path = Path.GetFullPath(databasePath);
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        var options = new DbContextOptionsBuilder<IndustrialTargetDbContext>()
-            .UseSqlite($"Data Source={path}", sql => sql.MigrationsAssembly("Industrial.Persistence"))
-            .ConfigureWarnings(warnings => warnings.Ignore(
-                Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning))
-            .Options;
-        var context = new IndustrialTargetDbContext(options);
-        // The collector sink creates the same physical table without EF's
-        // migration history. Migrating afterwards would try to CREATE it again.
-        if (!TableExists(context, "records")) context.Database.Migrate();
-        return context;
     }
 }

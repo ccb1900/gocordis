@@ -56,8 +56,7 @@ public sealed partial class IndustrialElsaComponent
         int files, string? error)
     {
         await ledger.CompleteDateAsync(id, token, status, files, error, CancellationToken.None);
-        var dates = await ledger.ListDatesAsync(CancellationToken.None);
-        var row = dates.FirstOrDefault(date => string.Equals(date.Id, id, StringComparison.Ordinal));
+        var row = await ledger.GetDateStateAsync(id, CancellationToken.None);
         return row is not null && string.Equals(row.Status, status, StringComparison.Ordinal) &&
                row.LeaseToken is null;
     }
@@ -96,7 +95,10 @@ public sealed partial class IndustrialElsaComponent
     /// Every binding owns its own ledger checkpoint and fire rows, so one bad
     /// resource cannot cancel or poison another. A semaphore bounds how many
     /// bound runs may execute at once; all tasks are awaited and each failure
-    /// is recorded on its own fire row.</summary>
+    /// is recorded on its own fire row.
+    /// A tick that owes nothing is read-only: machines and file profiles are
+    /// read once for all bindings, only fires that may still run are read,
+    /// and a binding's checkpoint is written only when it owes a fire.</summary>
     private async ValueTask RunDueBindingSchedulesAsync(
         ICollectionBindingRegistry bindings,
         IFileProfileRegistry profiles,
@@ -125,17 +127,27 @@ public sealed partial class IndustrialElsaComponent
                                   CronExpression.TryParse(binding.Trigger.Cron ?? string.Empty, out _))
                 .OrderBy(binding => binding.Id, StringComparer.Ordinal)
                 .ToArray();
+            // Two reads for the whole tick instead of two per binding. A
+            // binding pinned to a profile version still reads that version.
+            var machines = _machines is null
+                ? new Dictionary<string, MachineDefinition>(StringComparer.Ordinal)
+                : (await _machines.ListAsync(ct)).ToDictionary(machine => machine.Id, StringComparer.Ordinal);
+            var currentProfiles = (await profiles.ListAsync(ct))
+                .ToDictionary(profile => profile.Id, StringComparer.Ordinal);
             var active = new List<CollectionBindingDefinition>();
             foreach (var binding in scheduled)
             {
-                var machine = _machines is null ? null : await _machines.GetAsync(binding.MachineId, ct);
-                var profile = await ResolveBindingProfileAsync(binding, profiles, ct);
-                if (machine is { Enabled: false } || profile is { Enabled: false }) continue;
+                var machineDisabled = machines.TryGetValue(binding.MachineId, out var machine) &&
+                                      !machine.Enabled;
+                var profile = binding.FileProfileVersion > 0
+                    ? await ResolveBindingProfileAsync(binding, profiles, ct)
+                    : currentProfiles.GetValueOrDefault(binding.FileProfileId);
+                if (machineDisabled || profile is { Enabled: false }) continue;
                 active.Add(binding);
             }
             if (active.Count > 0)
             {
-                var existingFires = await ledger.ListScheduleFiresAsync(ct);
+                var existingFires = await ledger.ListRecoverableScheduleFiresAsync(now, ct);
                 using var gate = new SemaphoreSlim(_bindingConcurrency, _bindingConcurrency);
                 await Task.WhenAll(active.Select(binding =>
                     ProcessBindingScheduleSafeAsync(binding, existingFires, now, gate, bindings,
@@ -237,43 +249,43 @@ public sealed partial class IndustrialElsaComponent
         }
 
         var expression = CronExpression.Parse(binding.Trigger.Cron!);
-        var zone = ScheduleZone(binding.Trigger);
-        var due = new List<DateTimeOffset>();
+        // An unknown timezone is reported on this binding's own diagnostic and
+        // the binding is skipped for this tick; the other bindings still run.
+        if (!BusinessDatePlanner.TryResolveBusinessZone(
+                binding.Trigger.Config, binding.Parameters, DefaultZone, out var zone, out var zoneError))
+        {
+            _lastScheduleError[key] = zoneError ?? "unknown business timezone";
+            return;
+        }
+
+        // Fires still owed from an earlier tick run even when this tick owes
+        // nothing new.
+        var due = existingFires
+            .Where(fire => fire.IsRecoverable(key, BindingSchedule.FireVersion, now.ToUnixTimeMilliseconds()))
+            .Select(fire => fire.DueAtUtc)
+            .ToList();
+        var owed = new List<DateTimeOffset>();
         var upper = now.AddTicks(1);
         for (var index = 0; index < catchUpLimit; index++)
         {
             var found = LastOccurrenceBefore(expression, zone, state.Checkpoint.Value, upper);
             if (found is null) break;
-            due.Add(found.Value);
+            owed.Add(found.Value);
             upper = found.Value;
         }
-        due.Reverse();
+        owed.Reverse();
+        if (due.Count == 0 && owed.Count == 0) return; // read-only: no fire rows, no checkpoint write
 
-        var skipped = 0;
-        var truncated = false;
-        if (due.Count > 0)
+        if (owed.Count > 0)
         {
-            var cursor = state.Checkpoint.Value;
-            while (skipped < countBudget)
+            var skipped = CountSkipped(expression, zone, state.Checkpoint.Value, owed[0], countBudget, out var truncated);
+            if (!await ledger.CommitScheduleWindowAsync(key, BindingSchedule.FireVersion,
+                    state.Checkpoint, now, owed, skipped, truncated, ct))
             {
-                var next = expression.GetNextOccurrence(cursor, zone, true)?.ToUniversalTime();
-                if (next is null || next >= due[0]) break;
-                skipped++;
-                cursor = next.Value;
+                return;
             }
-            truncated = skipped >= countBudget;
         }
-        if (!await ledger.CommitScheduleWindowAsync(key, BindingSchedule.FireVersion,
-                state.Checkpoint, now, due, skipped, truncated, ct))
-        {
-            return;
-        }
-
-        foreach (var fire in existingFires.Where(fire => fire.IsRecoverable(
-                     key, BindingSchedule.FireVersion, now.ToUnixTimeMilliseconds())))
-        {
-            if (!due.Contains(fire.DueAtUtc)) due.Add(fire.DueAtUtc);
-        }
+        due.AddRange(owed.Where(instant => !due.Contains(instant)));
 
         foreach (var instant in due)
         {
@@ -294,6 +306,16 @@ public sealed partial class IndustrialElsaComponent
                     }, bindings, profiles, workflows, ledger, resources, vault,
                         planner, source, reader, stage, sinkFactories, sink, archive, ElsaDbPath,
                         ct, automatic: true);
+                    if (outcome.Deferred)
+                    {
+                        // A failed business day is waiting out its retry delay.
+                        // The fire keeps its failure and the day's reason; a
+                        // later fire retries the day once the delay has passed.
+                        await CompleteFireAsync(ledger, claim, ScheduleFireStatus.Failed, outcome.Error);
+                        counters.Failed();
+                        _lastScheduleError[key] = outcome.Error ?? "waiting for the retry delay of a failed business date";
+                        continue;
+                    }
                     var succeeded = outcome.Completed && !outcome.DeliveryFailed;
                     var error = succeeded ? null : outcome.FailureError;
                     var accepted = await CompleteFireAsync(ledger, claim,
@@ -329,6 +351,25 @@ public sealed partial class IndustrialElsaComponent
                 gate.Release();
             }
         }
+    }
+
+    /// <summary>Occurrences between the checkpoint and the first owed fire that
+    /// the bounded catch-up cannot run; a lower bound once the budget is hit.</summary>
+    private static int CountSkipped(
+        CronExpression expression, TimeZoneInfo zone, DateTimeOffset checkpoint,
+        DateTimeOffset firstOwed, int budget, out bool truncated)
+    {
+        var skipped = 0;
+        var cursor = checkpoint;
+        while (skipped < budget)
+        {
+            var next = expression.GetNextOccurrence(cursor, zone, true)?.ToUniversalTime();
+            if (next is null || next >= firstOwed) break;
+            skipped++;
+            cursor = next.Value;
+        }
+        truncated = skipped >= budget;
+        return skipped;
     }
 
     /// <summary>A pinned binding reads its exact historical FileProfile; the

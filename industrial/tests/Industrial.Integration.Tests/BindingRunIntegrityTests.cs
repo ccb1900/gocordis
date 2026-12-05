@@ -25,13 +25,31 @@ public sealed class BindingRunIntegrityTests
         await using var runtime = CreateRuntime(temp.Root, sourceRoot, out var api, out _);
         await SaveAndPublishAsync(api, SourceOnlyTemplate("reserved-template"));
 
-        Assert.True(await ImportBindingAsync(api,
-            "id,name,machineId,workflowId,workflowVersion,fileProfileId,sourceResourceId," +
-            "targetResourceIds,triggerKind,cron,parameters\n" +
-            "b-reserved,Reserved,machine-7,reserved-template,1,p-identity,source-1," +
-            "target-1,manual,," +
-            "shift=night;sourceResource=evil;Binding=evil;Machine=evil;Profile=evil;" +
-            "TargetResource=evil;TargetResource2=evil;BusinessDates=1999-01-01\n"));
+        // Storing them is refused outright ...
+        var rejected = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ImportBindingAsync(api,
+                "id,name,machineId,workflowId,workflowVersion,fileProfileId,sourceResourceId," +
+                "targetResourceIds,triggerKind,cron,parameters\n" +
+                "b-reserved,Reserved,machine-7,reserved-template,1,p-identity,source-1," +
+                "target-1,manual,," +
+                "shift=night;sourceResource=evil;Binding=evil;Machine=evil;Profile=evil;" +
+                "TargetResource=evil;TargetResource2=evil;BusinessDates=1999-01-01\n"));
+        Assert.Contains("sourceResource", rejected.Message, StringComparison.Ordinal);
+
+        // ... and a binding that predates the rule still cannot shadow them at
+        // run time: the binding's own identity values always win.
+        var now = DateTimeOffset.UtcNow;
+        await runtime.RequireCapability(IndustrialKeys.CollectionBindings).RegisterAsync(
+            new CollectionBindingDefinition(
+                "b-reserved", "Reserved", "machine-7", "reserved-template", 1, "p-identity", "source-1",
+                ["target-1"], new TriggerDefinition("manual", null, null,
+                    new Dictionary<string, object?>()), true, now, now,
+                new Dictionary<string, object?>
+                {
+                    ["shift"] = "night", ["sourceResource"] = "evil", ["Binding"] = "evil",
+                    ["Machine"] = "evil", ["Profile"] = "evil", ["TargetResource"] = "evil",
+                    ["TargetResource2"] = "evil", ["BusinessDates"] = "1999-01-01",
+                }));
         Assert.True(await api.ExecuteAsync("industrial/run-binding",
             new JsonObject { ["bindingId"] = "b-reserved", ["lookbackDays"] = 1 }));
 
@@ -88,7 +106,7 @@ public sealed class BindingRunIntegrityTests
     }
 
     [Fact]
-    public async Task CatchUpDaysZeroDoesNotSynthesizeDatesAndOutOfRangeIsRejected()
+    public async Task CatchUpDaysZeroPlansOnlyTheTargetDateAndOutOfRangeIsRejected()
     {
         using var temp = new TempDir();
         var sourceRoot = PrepareSource(temp.Root);
@@ -97,19 +115,26 @@ public sealed class BindingRunIntegrityTests
         Assert.True(await ImportBindingAsync(api,
             "id,name,machineId,workflowId,workflowVersion,fileProfileId,sourceResourceId," +
             "targetResourceIds,triggerKind,cron,parameters\n" +
-            "b-zero,Zero,machine-1,catchup-template,1,p-zero,source-1,target-1,manual,,catchUpDays=0\n" +
-            "b-huge,Huge,machine-1,catchup-template,1,p-zero,source-1,target-1,manual,,catchUpDays=4000\n"));
+            "b-zero,Zero,machine-1,catchup-template,1,p-zero,source-1,target-1,manual,,catchUpDays=0\n"));
 
         Assert.True(await api.ExecuteAsync("industrial/run-binding",
             new JsonObject { ["bindingId"] = "b-zero", ["lookbackDays"] = 1 }));
-        Assert.DoesNotContain(await ledger.ListDatesAsync(),
+        // catchUpDays=0 is "no catch-up beyond the target", not "collect
+        // nothing": a fresh binding still collects its first day.
+        var zero = Assert.Single(await ledger.ListDatesAsync(),
             date => string.Equals(date.BindingId, "b-zero", StringComparison.Ordinal));
+        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), zero.BusinessDate);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await api.ExecuteAsync("industrial/run-binding",
-                new JsonObject { ["bindingId"] = "b-huge", ["lookbackDays"] = 1 }));
+        // An impossible window is refused when it is typed in, with the row
+        // and the reason, instead of at 02:00 on an unattended run.
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ImportBindingAsync(api,
+                "id,name,machineId,workflowId,workflowVersion,fileProfileId,sourceResourceId," +
+                "targetResourceIds,triggerKind,cron,parameters\n" +
+                "b-huge,Huge,machine-1,catchup-template,1,p-zero,source-1,target-1,manual,,catchUpDays=4000\n"));
         Assert.Contains("catchUpDays", error.Message, StringComparison.Ordinal);
         Assert.Contains("366", error.Message, StringComparison.Ordinal);
+        Assert.Contains("row 2", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(await ledger.ListDatesAsync(),
             date => string.Equals(date.BindingId, "b-huge", StringComparison.Ordinal));
     }

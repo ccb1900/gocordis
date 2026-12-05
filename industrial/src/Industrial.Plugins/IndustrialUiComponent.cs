@@ -319,6 +319,10 @@ public sealed class IndustrialUiComponent : Component
                 rows = ledger.ListDeliveriesPageAsync(skip, take).GetAwaiter().GetResult()
                     .Select(page => (page.Delivery, page.RunId)).ToArray();
             }
+            var bindingNames = bindings.ListAsync().GetAwaiter().GetResult()
+                .ToDictionary(binding => binding.Id, binding => binding.Name, StringComparer.Ordinal);
+            var machineNames = machines.ListAsync().GetAwaiter().GetResult()
+                .ToDictionary(machine => machine.Id, machine => machine.Name, StringComparer.Ordinal);
             return new JsonObject
             {
                 ["runs"] = new JsonArray(runs.Select(run => (JsonNode?)new JsonObject
@@ -327,6 +331,13 @@ public sealed class IndustrialUiComponent : Component
                     ["runId"] = run.Id,
                     ["collectionId"] = run.Id,
                     ["workflowId"] = run.WorkflowId,
+                    ["bindingId"] = run.BindingId,
+                    ["bindingName"] = run.BindingId is null
+                        ? null : JsonValue.Create(bindingNames.GetValueOrDefault(run.BindingId, run.BindingId)),
+                    ["machineId"] = run.MachineId,
+                    ["machineName"] = run.MachineId is null
+                        ? null : JsonValue.Create(machineNames.GetValueOrDefault(run.MachineId, run.MachineId)),
+                    ["businessDates"] = run.BusinessDates,
                     ["status"] = run.Status,
                     ["startedAt"] = run.StartedAt.ToString("O"),
                     ["finishedAt"] = run.FinishedAt?.ToString("O"),
@@ -464,6 +475,59 @@ public sealed class IndustrialUiComponent : Component
             return new JsonArray(bindings.ListAsync().GetAwaiter().GetResult()
                 .Skip(skip).Take(take)
                 .Select(binding => JsonSerializer.SerializeToNode(binding, WireJson)).ToArray());
+        }
+
+        JsonNode? BusinessDatesQuery(IReadOnlyDictionary<string, string> query)
+        {
+            DateOnly? ParseDate(string key)
+            {
+                var raw = query.GetValueOrDefault(key);
+                return DateOnly.TryParseExact(raw, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var date) ? date : null;
+            }
+            var page = int.TryParse(query.GetValueOrDefault("page"), out var requestedPage)
+                ? Math.Clamp(requestedPage, 0, 100_000) : 0;
+            var limit = int.TryParse(query.GetValueOrDefault("limit"), out var requestedLimit)
+                ? Math.Clamp(requestedLimit, 1, 500) : IndustrialPageSize;
+            var bindingId = (query.GetValueOrDefault("bindingId") ?? string.Empty).Trim();
+            var status = (query.GetValueOrDefault("status") ?? string.Empty).Trim();
+            var result = ledger.ListDatesPageAsync(new CollectionDateFilter(
+                string.IsNullOrWhiteSpace(bindingId) ? null : bindingId,
+                ParseDate("from"), ParseDate("to"),
+                string.IsNullOrWhiteSpace(status) ? null : status,
+                limit, page * limit)).GetAwaiter().GetResult();
+            var bindingRows = bindings.ListAsync().GetAwaiter().GetResult();
+            var bindingNames = bindingRows
+                .ToDictionary(binding => binding.Id, binding => binding.Name, StringComparer.Ordinal);
+            var machineNames = machines.ListAsync().GetAwaiter().GetResult()
+                .ToDictionary(machine => machine.Id, machine => machine.Name, StringComparer.Ordinal);
+            var bindingMachines = bindingRows
+                .ToDictionary(binding => binding.Id, binding => binding.MachineId, StringComparer.Ordinal);
+            return new JsonObject
+            {
+                ["total"] = result.Total,
+                ["page"] = page,
+                ["limit"] = limit,
+                ["items"] = new JsonArray(result.Items.Select(row =>
+                {
+                    var machineId = bindingMachines.GetValueOrDefault(row.BindingId, string.Empty);
+                    return (JsonNode?)new JsonObject
+                    {
+                        ["id"] = row.Id,
+                        ["bindingId"] = row.BindingId,
+                        ["bindingName"] = bindingNames.GetValueOrDefault(row.BindingId, row.BindingId),
+                        ["machineId"] = machineId,
+                        ["machineName"] = machineNames.GetValueOrDefault(machineId, machineId),
+                        ["businessDate"] = row.BusinessDate.ToString("yyyy-MM-dd"),
+                        ["status"] = row.Status,
+                        ["attempts"] = row.Attempts,
+                        ["files"] = row.Files,
+                        ["lastRunId"] = row.LastRunId,
+                        ["error"] = row.Error is null ? null : JsonValue.Create(row.Error),
+                        ["updatedAt"] = row.UpdatedAt?.ToString("O"),
+                    };
+                }).ToArray()),
+            };
         }
 
         JsonNode? BindingPageQuery(IReadOnlyDictionary<string, string> query)
@@ -780,6 +844,7 @@ public sealed class IndustrialUiComponent : Component
                  {
                      ("industrial/bindings-query", BindingPageQuery),
                      ("industrial/file-details-query", FileDetailsQuery),
+                      ("industrial/business-dates-query", BusinessDatesQuery),
                  })
         {
             await context.EffectAsync(
@@ -897,7 +962,8 @@ public sealed class IndustrialUiComponent : Component
                     var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
                     var requestId = ReadRequestId(body);
                     var request = ReadBindingRequest(body);
-                    ValidateTrigger(request.TriggerKind, request.Cron, RequestTimezone(body, request), "preview-bindings");
+                    ValidateBindingRequest("preview-bindings", request.TriggerKind, request.Cron,
+                        RequestTimezone(body, request), request.Parameters);
                     var preview = bindings.PreviewBulkAsync(request.MachineIds, request.FileProfileIds,
                         request.WorkflowId, request.WorkflowVersion, request.SourceResourcePattern,
                         request.TargetResourceIds, request.Exclusions).GetAwaiter().GetResult();
@@ -913,7 +979,8 @@ public sealed class IndustrialUiComponent : Component
                     var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
                     var requestId = ReadRequestId(body);
                     var request = ReadBindingRequest(body);
-                    ValidateTrigger(request.TriggerKind, request.Cron, RequestTimezone(body, request), "preview-combinations");
+                    ValidateBindingRequest("preview-combinations", request.TriggerKind, request.Cron,
+                        RequestTimezone(body, request), request.Parameters);
                     var preview = bindings.PreviewCombinationsAsync(ReadCombinations(body),
                         request.WorkflowId, request.WorkflowVersion, request.SourceResourcePattern,
                         request.TargetResourceIds).GetAwaiter().GetResult();
@@ -1104,6 +1171,33 @@ public sealed class IndustrialUiComponent : Component
         if (!string.IsNullOrWhiteSpace(timezone) &&
             !TimeZoneInfo.TryFindSystemTimeZoneById(timezone, out _))
             throw new InvalidOperationException($"{where}: unknown timezone '{timezone}'");
+    }
+
+    /// <summary>A binding is started by an operator or by the clock. "event"
+    /// and "file" are triggers of UNBOUND workflows, which the event bridge and
+    /// the file watch find by their published trigger: nothing starts a binding
+    /// with them, so they are refused instead of being stored as a trigger that
+    /// never fires.</summary>
+    private static void ValidateBindingTrigger(string kind, string? cron, string? timezone, string where)
+    {
+        if (kind is not ("manual" or "schedule"))
+            throw new InvalidOperationException(
+                $"{where}: triggerKind must be 'manual' or 'schedule'; '{kind}' is not supported for bindings");
+        if (kind == "schedule" && !CronIsValid(cron))
+            throw new InvalidOperationException($"{where}: schedule trigger requires a valid cron expression, got '{cron}'");
+        if (!string.IsNullOrWhiteSpace(timezone) &&
+            !TimeZoneInfo.TryFindSystemTimeZoneById(timezone, out _))
+            throw new InvalidOperationException($"{where}: unknown timezone '{timezone}'");
+    }
+
+    /// <summary>Trigger and parameters of a binding about to be stored. Both
+    /// are checked before any write.</summary>
+    private static void ValidateBindingRequest(
+        string where, string kind, string? cron, string? timezone,
+        IReadOnlyDictionary<string, object?>? parameters)
+    {
+        ValidateBindingTrigger(kind, cron, timezone, where);
+        BindingParameterRules.EnsureValid(parameters, where);
     }
 
     // The UI documents Python-style named groups; .NET uses (?<name>...).
@@ -1718,9 +1812,9 @@ public sealed class IndustrialUiComponent : Component
                 Reference("workflow", binding.WorkflowId);
                 Reference("resource", MapResource(binding.SourceResourceId));
                 foreach (var target in binding.TargetResourceIds) Reference("resource", MapResource(target));
-                ValidateTrigger(binding.Trigger.Kind, binding.Trigger.Cron,
+                ValidateBindingRequest($"binding '{binding.Id}'", binding.Trigger.Kind, binding.Trigger.Cron,
                     binding.Trigger.Config.TryGetValue("timezone", out var zone) ? zone?.ToString() : null,
-                    $"binding '{binding.Id}'");
+                    binding.Parameters);
             }
         }
         if (body["workflows"] is JsonArray definitions)
@@ -1928,8 +2022,8 @@ public sealed class IndustrialUiComponent : Component
                 var trigger = Cell(header, cells, "triggerKind", "manual");
                 var cron = Cell(header, cells, "cron");
                 var timezone = Cell(header, cells, "timezone");
-                if (trigger is not ("manual" or "schedule" or "event"))
-                    problems.Add($"unknown triggerKind '{trigger}'");
+                if (trigger is not ("manual" or "schedule"))
+                    problems.Add($"triggerKind must be 'manual' or 'schedule'; '{trigger}' is not supported for bindings");
                 if (trigger == "schedule" && !CronIsValid(cron))
                     problems.Add(trigger == "schedule" && cron.Length == 0
                         ? "schedule trigger requires cron" : $"invalid cron '{cron}'");
@@ -1939,6 +2033,9 @@ public sealed class IndustrialUiComponent : Component
                 var versionText = Cell(header, cells, "workflowVersion", "1");
                 if (!int.TryParse(versionText, out var version) || version < 1)
                     problems.Add($"invalid workflowVersion '{versionText}'");
+                var rowParameters = ParseParameterCell(Cell(header, cells, "parameters"));
+                if (!string.IsNullOrWhiteSpace(timezone)) rowParameters["timezone"] = timezone;
+                problems.AddRange(BindingParameterRules.Validate(rowParameters));
                 if (problems.Count > 0)
                 {
                     errors.Add((JsonNode)new JsonObject
@@ -1967,11 +2064,14 @@ public sealed class IndustrialUiComponent : Component
         var errors = report["errors"]?.AsArray() ?? [];
         if (errors.Count > 0)
         {
-            var badRows = errors.Select(error => error?["row"]?.GetValue<int>() ?? 0)
-                .Where(row => row > 0).Take(5).ToArray();
+            // Name the row AND the reason: an API caller without the preview
+            // must still be able to fix the sheet.
+            var described = errors.Where(error => error is not null).Take(5)
+                .Select(error => error!["row"]?.GetValue<int>() is > 0 and var row
+                    ? $"row {row} ({error["message"]?.GetValue<string>()})"
+                    : error["message"]?.GetValue<string>() ?? "invalid import");
             throw new InvalidOperationException(
-                $"binding import rejected: {string.Join(", ", badRows.Length > 0
-                    ? badRows.Select(row => $"row {row}") : new[] { "missing header" })}; " +
+                $"binding import rejected: {string.Join("; ", described)}; " +
                 "fix the preview errors before importing");
         }
         var (header, rows) = Tabular(body);
@@ -1983,13 +2083,12 @@ public sealed class IndustrialUiComponent : Component
             var kind = Cell(header, cells, "triggerKind", "manual");
             var cron = Cell(header, cells, "cron");
             var timezone = Cell(header, cells, "timezone");
-            var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
-            foreach (var pair in Cell(header, cells, "parameters").Split(';'))
-            {
-                var parts = pair.Split('=').Select(part => part.Trim()).ToArray();
-                if (parts.Length == 2 && parts[0].Length > 0) parameters[parts[0]] = parts[1];
-            }
+            var parameters = ParseParameterCell(Cell(header, cells, "parameters"));
             if (!string.IsNullOrWhiteSpace(timezone)) parameters["timezone"] = timezone;
+            // Re-importing a binding updates its configuration, never the
+            // switch an operator turned off on purpose. A new binding starts
+            // enabled.
+            var enabled = (await bindings.GetAsync(id))?.Enabled ?? true;
             await bindings.RegisterAsync(new CollectionBindingDefinition(
                 id, Cell(header, cells, "name", id), Cell(header, cells, "machineId"),
                 Cell(header, cells, "workflowId"),
@@ -2000,8 +2099,19 @@ public sealed class IndustrialUiComponent : Component
                 new TriggerDefinition(kind, string.IsNullOrWhiteSpace(cron) ? null : cron, null,
                     timezone.Length == 0 ? new Dictionary<string, object?>()
                         : new Dictionary<string, object?> { ["timezone"] = timezone }),
-                true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, parameters));
+                enabled, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, parameters));
         }
+    }
+
+    private static Dictionary<string, object?> ParseParameterCell(string cell)
+    {
+        var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var pair in cell.Split(';'))
+        {
+            var parts = pair.Split('=').Select(part => part.Trim()).ToArray();
+            if (parts.Length == 2 && parts[0].Length > 0) parameters[parts[0]] = parts[1];
+        }
+        return parameters;
     }
 
     private static async ValueTask ImportMachinesAsync(JsonNode? payload, IMachineRegistry machines)
@@ -2453,7 +2563,8 @@ public sealed class IndustrialUiComponent : Component
     {
         var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
         var request = ReadBindingRequest(body);
-        ValidateTrigger(request.TriggerKind, request.Cron, RequestTimezone(body, request), "create-bindings");
+        ValidateBindingRequest("create-bindings", request.TriggerKind, request.Cron,
+            RequestTimezone(body, request), request.Parameters);
         await bindings.CreateBulkAsync(request.MachineIds, request.FileProfileIds,
             request.WorkflowId, request.WorkflowVersion, request.SourceResourcePattern,
             request.TargetResourceIds, request.TriggerKind, request.Cron, request.Parameters,
@@ -2491,7 +2602,8 @@ public sealed class IndustrialUiComponent : Component
     {
         var body = payload as JsonObject ?? throw new InvalidOperationException("JSON payload required");
         var request = ReadBindingRequest(body);
-        ValidateTrigger(request.TriggerKind, request.Cron, RequestTimezone(body, request), "create-combinations");
+        ValidateBindingRequest("create-combinations", request.TriggerKind, request.Cron,
+            RequestTimezone(body, request), request.Parameters);
         await bindings.CreateCombinationsAsync(ReadCombinations(body), request.WorkflowId,
             request.WorkflowVersion, request.SourceResourcePattern, request.TargetResourceIds,
             request.TriggerKind, request.Cron, request.Parameters,
@@ -2522,11 +2634,17 @@ public sealed class IndustrialUiComponent : Component
             : existing.TargetResourceIds;
         var triggerKind = Text(body, "triggerKind") ?? existing.Trigger.Kind;
         var cron = body.ContainsKey("cron") ? Text(body, "cron") : existing.Trigger.Cron;
-        var timezone = RequestTimezone(body, ReadBindingRequest(body));
-        ValidateTrigger(triggerKind, cron, timezone, "save-binding");
         var parameters = body["parameters"] is JsonObject map
             ? JsonSerializer.Deserialize<Dictionary<string, object?>>(map.ToJsonString()) ?? []
             : existing.Parameters ?? new Dictionary<string, object?>();
+        // The request's own timezone wins; an empty one means "use the
+        // deployment default" and clears a zone stored earlier. A request
+        // that says nothing about it keeps the stored zone.
+        var timezoneDefined = body.ContainsKey("timezone") || body["parameters"] is JsonObject;
+        var timezone = Text(body, "timezone")
+                       ?? parameters.GetValueOrDefault("timezone")?.ToString()
+                       ?? existing.Trigger.Config.GetValueOrDefault("timezone")?.ToString();
+        ValidateBindingRequest("save-binding", triggerKind, cron, timezone, parameters);
         if (await workflows.GetPublishedVersionAsync(workflowId, version) is null)
             throw new InvalidOperationException($"workflow {workflowId}:v{version} is not published");
         if (await machines.GetAsync(machineId) is null)
@@ -2545,6 +2663,7 @@ public sealed class IndustrialUiComponent : Component
         var triggerConfig = existing.Trigger.Config is null
             ? new Dictionary<string, object?>()
             : new Dictionary<string, object?>(existing.Trigger.Config);
+        if (timezoneDefined) triggerConfig.Remove("timezone");
         if (!string.IsNullOrWhiteSpace(timezone)) triggerConfig["timezone"] = timezone;
         var triggerEvent = body.ContainsKey("eventName") ? Text(body, "eventName") : existing.Trigger.EventName;
         var updated = existing with

@@ -16,7 +16,12 @@ public sealed class CollectionLedger : ICollectionLedger
 
     public CollectionLedger(Func<IndustrialDbContext> db) => _db = db;
 
-    public async ValueTask<CollectionRun> StartAsync(string workflowId, CancellationToken ct = default)
+    public ValueTask<CollectionRun> StartAsync(string workflowId, CancellationToken ct = default) =>
+        StartAsync(workflowId, null, null, null, ct);
+
+    public async ValueTask<CollectionRun> StartAsync(
+        string workflowId, string? bindingId, string? machineId, string? businessDates,
+        CancellationToken ct = default)
     {
         await using var db = _db();
         var run = new CollectionRunEntity
@@ -25,6 +30,9 @@ public sealed class CollectionLedger : ICollectionLedger
             WorkflowId = workflowId,
             StartedAt = DateTimeOffset.UtcNow,
             Status = CollectionStatus.Created,
+            BindingId = string.IsNullOrWhiteSpace(bindingId) ? null : bindingId,
+            MachineId = string.IsNullOrWhiteSpace(machineId) ? null : machineId,
+            BusinessDates = string.IsNullOrWhiteSpace(businessDates) ? null : businessDates,
         };
         db.CollectionRuns.Add(run);
         await db.SaveChangesAsync(ct);
@@ -344,16 +352,47 @@ public sealed class CollectionLedger : ICollectionLedger
               FROM ScheduleFires
              ORDER BY DueAtUtc DESC;
             """).ToListAsync(ct);
-        return rows.Select(row => new ScheduleFireView(
-            row.Key, row.WorkflowId, row.Version,
-            DateTimeOffset.Parse(row.DueAtUtc, CultureInfo.InvariantCulture),
-            row.Status, row.Attempts,
-            string.IsNullOrEmpty(row.Error) ? null : row.Error,
-            string.IsNullOrEmpty(row.FinishedAtUtc)
-                ? null : DateTimeOffset.Parse(row.FinishedAtUtc, CultureInfo.InvariantCulture),
-            row.LeaseExpiresAtUnixMs))
-            .ToArray();
+        return rows.Select(ToFireView).ToArray();
     }
+
+    public async ValueTask<IReadOnlyList<ScheduleFireView>> ListRecoverableScheduleFiresAsync(
+        DateTimeOffset now, CancellationToken ct = default)
+    {
+        await using var db = _db();
+        // Mirrors ScheduleFireView.IsRecoverable; the attempt ceiling is
+        // enforced where a fire is claimed.
+        var rows = await db.Database.SqlQueryRaw<ScheduleFireRow>(
+            """
+            SELECT Key, WorkflowId, Version, DueAtUtc, Status, Attempts, Error, FinishedAtUtc,
+                   LeaseExpiresAtUnixMs
+              FROM ScheduleFires
+             WHERE Status IN ({0}, {1})
+                OR (Status = {2} AND LeaseExpiresAtUnixMs <= {3})
+             ORDER BY DueAtUtc;
+            """, ScheduleFireStatus.Pending, ScheduleFireStatus.Failed,
+            ScheduleFireStatus.Running, now.ToUnixTimeMilliseconds()).ToListAsync(ct);
+        return rows.Select(ToFireView).ToArray();
+    }
+
+    public async ValueTask<int> PruneScheduleFiresAsync(
+        DateTimeOffset dueBefore, CancellationToken ct = default)
+    {
+        await using var db = _db();
+        // DueAtUtc is stored in one UTC round-trip format, so the text
+        // comparison is a time comparison.
+        return await Exec(db,
+            "DELETE FROM ScheduleFires WHERE Status = {0} AND DueAtUtc < {1};",
+            ScheduleFireStatus.Succeeded, dueBefore.ToUniversalTime().ToString("O"), ct);
+    }
+
+    private static ScheduleFireView ToFireView(ScheduleFireRow row) => new(
+        row.Key, row.WorkflowId, row.Version,
+        DateTimeOffset.Parse(row.DueAtUtc, CultureInfo.InvariantCulture),
+        row.Status, row.Attempts,
+        string.IsNullOrEmpty(row.Error) ? null : row.Error,
+        string.IsNullOrEmpty(row.FinishedAtUtc)
+            ? null : DateTimeOffset.Parse(row.FinishedAtUtc, CultureInfo.InvariantCulture),
+        row.LeaseExpiresAtUnixMs);
 
     public async ValueTask<(DateTimeOffset? Checkpoint, int Skipped, bool BacklogTruncated)> GetScheduleCheckpointAsync(
         string workflowId, int version, CancellationToken ct = default)
@@ -908,14 +947,16 @@ public sealed class CollectionLedger : ICollectionLedger
         // stays in the database instead of loading the whole run history.
         var rows = await db.Database.SqlQueryRaw<RunPageRow>(
             """
-            SELECT Id, WorkflowId, StartedAt, Status, Error, FinishedAt, InstanceId
+            SELECT Id, WorkflowId, StartedAt, Status, Error, FinishedAt, InstanceId,
+                   BindingId, MachineId, BusinessDates
               FROM CollectionRuns
              ORDER BY StartedAt DESC
              LIMIT {0} OFFSET {1};
             """, take, Math.Max(0, skip)).ToListAsync(ct);
         return rows.Select(row => new CollectionRun(
             row.Id, row.WorkflowId, ParseDate(row.StartedAt)!.Value, row.Status, row.Error,
-            ParseDate(row.FinishedAt), row.InstanceId)).ToArray();
+            ParseDate(row.FinishedAt), row.InstanceId, row.BindingId, row.MachineId,
+            row.BusinessDates)).ToArray();
     }
 
     public async ValueTask<IReadOnlyList<PagedDelivery>> ListDeliveriesPageAsync(
@@ -935,6 +976,46 @@ public sealed class CollectionLedger : ICollectionLedger
                 .Select(file => new { file.Id, file.CollectionId })
                 .ToListAsync(ct);
         var byFile = runIds.ToDictionary(row => row.Id, row => row.CollectionId, StringComparer.Ordinal);
+        return rows.Select(row => new PagedDelivery(
+            ToContract(row), byFile.GetValueOrDefault(row.CollectionFileId, string.Empty))).ToArray();
+    }
+
+    public async ValueTask<int> CountRunsAsync(CancellationToken ct = default)
+    {
+        await using var db = _db();
+        return await db.CollectionRuns.AsNoTracking().CountAsync(ct);
+    }
+
+    public async ValueTask<IReadOnlyDictionary<string, int>> CountDeliveriesByStatusAsync(
+        CancellationToken ct = default)
+    {
+        await using var db = _db();
+        var counts = await db.FileDeliveries.AsNoTracking()
+            .GroupBy(delivery => delivery.Status)
+            .Select(group => new { Status = group.Key, Count = group.Count() })
+            .ToListAsync(ct);
+        return counts.ToDictionary(row => row.Status, row => row.Count, StringComparer.Ordinal);
+    }
+
+    public async ValueTask<IReadOnlyList<PagedDelivery>> ListRecentDeliveriesPageAsync(
+        int skip, int take, CancellationToken ct = default)
+    {
+        if (take <= 0) return [];
+        await using var db = _db();
+        // rowid follows insertion, so "newest" needs no date column.
+        var rows = await db.FileDeliveries.FromSqlRaw(
+                "SELECT * FROM FileDeliveries ORDER BY rowid DESC LIMIT {0} OFFSET {1};",
+                take, Math.Max(0, skip))
+            .AsNoTracking()
+            .ToListAsync(ct);
+        var fileIds = rows.Select(row => row.CollectionFileId).Distinct(StringComparer.Ordinal).ToArray();
+        var files = fileIds.Length == 0
+            ? []
+            : await db.CollectionFiles.AsNoTracking()
+                .Where(file => fileIds.Contains(file.Id))
+                .Select(file => new { file.Id, file.CollectionId })
+                .ToListAsync(ct);
+        var byFile = files.ToDictionary(row => row.Id, row => row.CollectionId, StringComparer.Ordinal);
         return rows.Select(row => new PagedDelivery(
             ToContract(row), byFile.GetValueOrDefault(row.CollectionFileId, string.Empty))).ToArray();
     }
@@ -998,6 +1079,56 @@ public sealed class CollectionLedger : ICollectionLedger
         return rows.Select(ToDateContract).ToArray();
     }
 
+    public async ValueTask<IReadOnlyList<CollectionDateState>> ListDatesForBindingAsync(
+        string bindingId, CancellationToken ct = default)
+    {
+        await using var db = _db();
+        var rows = await db.Database.SqlQueryRaw<DateRow>(
+            "SELECT * FROM CollectionDates WHERE BindingId = {0} ORDER BY BusinessDate;",
+            bindingId).ToListAsync(ct);
+        return rows.Select(ToDateContract).ToArray();
+    }
+
+    public async ValueTask<CollectionDatePage> ListDatesPageAsync(
+        CollectionDateFilter filter, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        var bindingId = string.IsNullOrWhiteSpace(filter.BindingId) ? null : filter.BindingId;
+        var from = filter.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var to = filter.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var status = string.IsNullOrWhiteSpace(filter.Status) ? null : filter.Status;
+        var limit = Math.Clamp(filter.Limit, 1, 500);
+        var offset = Math.Max(0, filter.Offset);
+        await using var db = _db();
+        var total = await db.Database.SqlQuery<CountRow>(
+            $"""
+            SELECT COUNT(*) AS Value FROM CollectionDates
+             WHERE ({bindingId} IS NULL OR BindingId = {bindingId})
+               AND ({from} IS NULL OR BusinessDate >= {from})
+               AND ({to} IS NULL OR BusinessDate <= {to})
+               AND ({status} IS NULL OR Status = {status})
+            """).SingleAsync(ct);
+        var rows = await db.Database.SqlQuery<DateRow>(
+            $"""
+            SELECT * FROM CollectionDates
+             WHERE ({bindingId} IS NULL OR BindingId = {bindingId})
+               AND ({from} IS NULL OR BusinessDate >= {from})
+               AND ({to} IS NULL OR BusinessDate <= {to})
+               AND ({status} IS NULL OR Status = {status})
+             ORDER BY BusinessDate DESC, BindingId
+             LIMIT {limit} OFFSET {offset}
+            """).ToListAsync(ct);
+        return new CollectionDatePage(total.Value, rows.Select(ToDateContract).ToArray());
+    }
+
+    public async ValueTask<CollectionDateState?> GetDateStateAsync(string id, CancellationToken ct = default)
+    {
+        await using var db = _db();
+        var row = await db.Database.SqlQueryRaw<DateRow>(
+            "SELECT * FROM CollectionDates WHERE Id = {0}", id).SingleOrDefaultAsync(ct);
+        return row is null ? null : ToDateContract(row);
+    }
+
     public async ValueTask<CollectionDateState?> ClaimDateAsync(
         string bindingId, DateOnly date, string runId, TimeSpan lease, CancellationToken ct = default)
     {
@@ -1040,7 +1171,8 @@ public sealed class CollectionLedger : ICollectionLedger
     }
 
     public async ValueTask CompleteDateAsync(
-        string id, string token, string status, int files, string? error, CancellationToken ct = default)
+        string id, string token, string status, int files, string? error,
+        CancellationToken ct = default, string? runId = null)
     {
         if (status is not (CollectionDateStatus.Succeeded or CollectionDateStatus.NoData or
                            CollectionDateStatus.Failed or CollectionDateStatus.Interrupted or
@@ -1053,11 +1185,15 @@ public sealed class CollectionLedger : ICollectionLedger
             """
             UPDATE CollectionDates
                SET Status = {0}, Files = {1}, Error = {2}, ClaimToken = NULL,
-                   LeaseExpiresAt = NULL, UpdatedAt = {3}
+                   LeaseExpiresAt = NULL, UpdatedAt = {3},
+                   LastRunId = COALESCE({6}, LastRunId)
              WHERE Id = {4} AND ClaimToken = {5};
             """,
-            status, files, error ?? string.Empty,
-            DateTimeOffset.UtcNow.ToString("O"), id, token, ct);
+            new object[]
+            {
+                status, files, error ?? string.Empty,
+                DateTimeOffset.UtcNow.ToString("O"), id, token, runId, ct,
+            });
     }
 
     public async ValueTask<CollectionDateState> MarkDateMaintenanceAsync(
@@ -1152,7 +1288,9 @@ public sealed class CollectionLedger : ICollectionLedger
         row.Status, row.Attempts, row.ClaimToken,
         string.IsNullOrWhiteSpace(row.LeaseExpiresAt)
             ? null : DateTimeOffset.Parse(row.LeaseExpiresAt, CultureInfo.InvariantCulture),
-        row.LastRunId, row.Files, row.Error);
+        row.LastRunId, row.Files, row.Error,
+        string.IsNullOrWhiteSpace(row.UpdatedAt)
+            ? null : DateTimeOffset.Parse(row.UpdatedAt, CultureInfo.InvariantCulture));
 
     private sealed class CountRow { public int Value { get; set; } }
 
@@ -1169,6 +1307,9 @@ public sealed class CollectionLedger : ICollectionLedger
         public string? Error { get; set; }
         public string? FinishedAt { get; set; }
         public string? InstanceId { get; set; }
+        public string? BindingId { get; set; }
+        public string? MachineId { get; set; }
+        public string? BusinessDates { get; set; }
     }
 
     private sealed class FilePageRow
@@ -1200,6 +1341,7 @@ public sealed class CollectionLedger : ICollectionLedger
         public string? LastRunId { get; set; }
         public int Files { get; set; }
         public string? Error { get; set; }
+        public string UpdatedAt { get; set; } = "";
     }
 
     private static Task<int> Exec(IndustrialDbContext db, string sql, params object[] parameters)
@@ -1251,7 +1393,8 @@ public sealed class CollectionLedger : ICollectionLedger
 
     private static CollectionRun ToContract(CollectionRunEntity entity) =>
         new(entity.Id, entity.WorkflowId, entity.StartedAt, entity.Status, entity.Error,
-            entity.FinishedAt, entity.InstanceId);
+            entity.FinishedAt, entity.InstanceId, entity.BindingId, entity.MachineId,
+            entity.BusinessDates);
 
     private static CollectionFile ToContract(CollectionFileEntity entity) =>
         new(entity.Id, entity.CollectionId,

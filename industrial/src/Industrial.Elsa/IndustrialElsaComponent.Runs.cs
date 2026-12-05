@@ -226,11 +226,12 @@ public sealed partial class IndustrialElsaComponent
                              $"workflow '{binding.WorkflowId}' version {binding.WorkflowVersion} " +
                              "has no published version");
 
-        // A binding run never targets UTC "today". The trigger's business
-        // timezone decides which date's production window has closed; absent
-        // configuration falls back to UTC and an invalid zone is rejected.
+        // A binding run never targets "today". The binding's business
+        // timezone decides which date's production window has closed: the
+        // trigger, then the deployment default, then the host's own zone. A
+        // configured but unknown zone is rejected here, before any claim.
         var zone = BusinessDatePlanner.ResolveBusinessZone(
-            binding.Trigger.Config, binding.Parameters);
+            binding.Trigger.Config, binding.Parameters, DefaultZone);
         var lastCompleted = BusinessDatePlanner.LastCompletedBusinessDate(zone);
         var historyRange = ResolveHistoryRange(body, binding.Parameters, automatic, id, lastCompleted);
         if (historyRange is not null)
@@ -311,9 +312,43 @@ public sealed partial class IndustrialElsaComponent
                 : null;
         var catchUpDays = ResolveCatchUpDays(id, binding.Parameters, explicitHistory,
             payloadCatchUp);
+        // Only this binding's rows are read: the date table grows by one row
+        // per binding per day and a tick plans every due binding.
+        var knownDates = await ledger.ListDatesForBindingAsync(binding.Id, ct);
+        var lateProbeDays = ResolveLateProbeDays(id, binding.Parameters);
         var businessDates = BusinessDatePlanner.Plan(
-            await ledger.ListDatesAsync(ct), binding.Id, target, catchUpDays,
-            lateProbeDays: ResolveLateProbeDays(id, binding.Parameters));
+            knownDates, binding.Id, target, catchUpDays,
+            lateProbeDays: lateProbeDays, deferFailedRetries: automatic);
+        if (businessDates.Count == 0)
+        {
+            // Nothing this run may collect: every date in the window is
+            // terminal, or waits out its retry delay on an automatic run.
+            // Starting an execution engine for zero dates is pure cost.
+            if (automatic || explicitHistory)
+            {
+                var waiting = automatic
+                    ? BusinessDatePlanner.Plan(knownDates, binding.Id, target, catchUpDays,
+                        lateProbeDays: lateProbeDays).Select(date => date.ToString("yyyy-MM-dd")).ToHashSet(StringComparer.Ordinal)
+                    : [];
+                if (waiting.Count == 0) return NothingToCollect(binding);
+                var reasons = knownDates
+                    .Where(row => waiting.Contains(row.BusinessDate.ToString("yyyy-MM-dd")) &&
+                                  !string.IsNullOrWhiteSpace(row.Error))
+                    .Select(row => row.Error!.Trim())
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+                return NothingToCollect(binding) with
+                {
+                    Deferred = true,
+                    Error = reasons.Length > 0
+                        ? string.Join("; ", reasons)
+                        : "a failed business date is waiting for its retry delay",
+                };
+            }
+            throw new InvalidOperationException(
+                $"绑定 '{id}' 没有需要采集的日期：目标业务日 {target:yyyy-MM-dd} 已采集成功或已标记停机，" +
+                "补采窗口内也没有待处理的日期。已成功的日期不会重复采集；如需补采其他日期，请指定 businessDate。");
+        }
         var dateClaims = new List<(DateOnly Date, string Id, string Token)>();
         var businessRunId = $"binding-run-{binding.Id}-{Guid.NewGuid():N}";
         foreach (var businessDate in businessDates)
@@ -386,6 +421,7 @@ public sealed partial class IndustrialElsaComponent
                     Config = new Dictionary<string, object?>(node.Config, StringComparer.Ordinal)
                     {
                         ["businessDates"] = dateValues,
+                        ["businessTimeZone"] = zone.Id,
                         ["bindingRun"] = true,
                         ["verifyAfterCollect"] = verifyAfterCollect,
                         ["fileProfile"] = profile is null ? null : JsonSerializer.Serialize(profile, WebJson),
@@ -407,13 +443,21 @@ public sealed partial class IndustrialElsaComponent
                 ["workflowId"] = binding.WorkflowId,
                 ["version"] = binding.WorkflowVersion,
                 ["resourceId"] = binding.SourceResourceId,
+                ["bindingId"] = binding.Id,
+                ["machineId"] = binding.MachineId,
+                ["businessDates"] = new JsonArray(businessDates
+                    .Select(date => (JsonNode?)JsonValue.Create(date.ToString("yyyy-MM-dd"))).ToArray()),
             }, workflows, ledger, resources, vault, planner, source, reader, stage,
                 sinkFactories, sink, archive, elsaDbPath,
                 overrideDefinition: boundDefinition, callerCt: ct);
 
-            // A run that finished Elsa but failed a delivery is NOT a successful
-            // business date. An unstable-file skip is a re-probe, not NoData.
-            var failed = !outcome.Completed || outcome.DeliveryFailed;
+            // A run that did not finish fails every date it claimed. A run that
+            // finished but could not deliver SOME files fails only the dates of
+            // those files: the other dates of the same run were delivered and
+            // must not be collected again. An unstable-file skip is a re-probe,
+            // not NoData.
+            var runFailed = !outcome.Completed || (outcome.DeliveryFailed &&
+                                                  outcome.FailedDateErrors.Count == 0);
             var completions = new List<(DateOnly Date, string Id, string Token,
                 string Status, int Files, string? Error)>();
             foreach (var claim in dateClaims)
@@ -423,10 +467,12 @@ public sealed partial class IndustrialElsaComponent
                 var skipped = outcome.SkippedDates.Contains(claim.Date);
                 string status;
                 string? error;
-                if (failed)
+                if (runFailed || outcome.FailedDateErrors.ContainsKey(claim.Date))
                 {
                     status = CollectionDateStatus.Failed;
-                    error = outcome.FailureError;
+                    error = outcome.FailedDateErrors.TryGetValue(claim.Date, out var reason)
+                        ? $"file delivery failed: {reason}"
+                        : outcome.FailureError;
                 }
                 else if (files > 0)
                 {
@@ -452,15 +498,14 @@ public sealed partial class IndustrialElsaComponent
             foreach (var completion in completions)
             {
                 await ledger.CompleteDateAsync(completion.Id, completion.Token,
-                    completion.Status, completion.Files, completion.Error, CancellationToken.None);
+                    completion.Status, completion.Files, completion.Error, CancellationToken.None,
+                    outcome.RunId);
             }
             if (completions.Count > 0)
             {
-                var stored = await ledger.ListDatesAsync(CancellationToken.None);
                 foreach (var completion in completions)
                 {
-                    var row = stored.FirstOrDefault(date =>
-                        string.Equals(date.Id, completion.Id, StringComparison.Ordinal));
+                    var row = await ledger.GetDateStateAsync(completion.Id, CancellationToken.None);
                     // NoData is an auditable terminal row kept by the ledger.
                     var accepted = row is not null &&
                         string.Equals(row.Status, completion.Status, StringComparison.Ordinal) &&
@@ -495,6 +540,13 @@ public sealed partial class IndustrialElsaComponent
             throw;
         }
     }
+    /// <summary>The outcome of a tick that found nothing left to collect: it
+    /// is a completed, successful decision, with no execution behind it.</summary>
+    private static RunOutcome NothingToCollect(CollectionBindingDefinition binding) => new(
+        string.Empty, binding.WorkflowId, "Completed", [],
+        new Dictionary<DateOnly, int>(), new HashSet<DateOnly>(), [],
+        null, null, null, null, false, string.Empty, string.Empty);
+
     /// <summary>File triggers poll the single configured resource with the
     /// existing timer and the same FileStability quiet period used by manual
     /// runs. A changed identity starts the published workflow once; ledger
@@ -527,7 +579,8 @@ public sealed partial class IndustrialElsaComponent
                 ? Environment.GetEnvironmentVariable("GOCORDIS_INDUSTRIAL_RESOURCE")
                 : configured;
             if (string.IsNullOrWhiteSpace(resourceId)) continue;
-            var zone = BusinessDatePlanner.ResolveBusinessZone(item.Definition.Trigger.Config);
+            var zone = BusinessDatePlanner.ResolveBusinessZone(
+                item.Definition.Trigger.Config, null, DefaultZone);
             var target = BusinessDatePlanner.LastCompletedBusinessDate(zone);
             var targetInstant = target.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
             var range = new SourceDateRange(targetInstant.AddDays(-1), targetInstant.AddDays(1));
@@ -537,7 +590,7 @@ public sealed partial class IndustrialElsaComponent
             IReadOnlyList<DiscoveredFile> files;
             try
             {
-                files = await source.DiscoverAsync(resourceId!, range, null, allowedDates, ct);
+                files = await source.DiscoverAsync(resourceId!, range, null, allowedDates, zone, ct);
             }
             catch (Exception ex)
             {

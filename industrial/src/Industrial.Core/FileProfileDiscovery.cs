@@ -94,6 +94,12 @@ public static class FileProfileDiscovery
         };
     }
 
+    /// <summary>The business date of a file whose path carries no date: the
+    /// calendar day of its last write in the binding's business zone. The UTC
+    /// day would file a 01:30 export in UTC+8 under the previous day.</summary>
+    public static DateOnly BusinessDateOf(DateTimeOffset lastWriteUtc, TimeZoneInfo businessZone) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(lastWriteUtc, businessZone).DateTime);
+
     public static DateOnly? ParseBusinessDate(string text, string pattern)
     {
         if (string.IsNullOrWhiteSpace(pattern)) return null;

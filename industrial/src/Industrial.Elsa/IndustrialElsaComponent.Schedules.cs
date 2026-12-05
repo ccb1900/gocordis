@@ -34,16 +34,25 @@ namespace Industrial.Elsa;
 public sealed partial class IndustrialElsaComponent
 {
 
-    private static TimeZoneInfo ScheduleZone(TriggerDefinition trigger)
+    /// <summary>The business zone of a workflow-level trigger: its own
+    /// configuration, else the deployment default (the host's zone when the
+    /// deployment names none). Returns null when a CONFIGURED zone is unknown:
+    /// the caller reports it instead of silently firing at the wrong hour.</summary>
+    private static TimeZoneInfo? ScheduleZone(TriggerDefinition trigger, TimeZoneInfo defaultZone)
     {
         if (trigger.Config.TryGetValue("timezone", out var configured) &&
-            configured is not null &&
-            TimeZoneInfo.TryFindSystemTimeZoneById(configured.ToString()!, out var zone))
+            !string.IsNullOrWhiteSpace(configured?.ToString()))
         {
-            return zone;
+            return TimeZoneInfo.TryFindSystemTimeZoneById(configured.ToString()!, out var zone)
+                ? zone
+                : null;
         }
-        return TimeZoneInfo.Utc;
+        return defaultZone;
     }
+
+    private static string UnknownZoneError(TriggerDefinition trigger) =>
+        $"unknown business timezone '{trigger.Config.GetValueOrDefault("timezone")?.ToString()}'; " +
+        "use an IANA id such as 'Asia/Shanghai'";
 
     private static string? TriggerResource(WorkflowDefinition definition) =>
         definition.Trigger.Config.TryGetValue("resourceId", out var configured) &&
@@ -63,12 +72,14 @@ public sealed partial class IndustrialElsaComponent
             {
                 var trigger = item.Definition.Trigger;
                 string? next = null;
-                var zone = ScheduleZone(trigger);
+                var zone = ScheduleZone(trigger, DefaultZone);
                 if (trigger.Kind == "schedule" &&
                     CronExpression.TryParse(trigger.Cron ?? string.Empty, out var expression))
                 {
-                    next = expression.GetNextOccurrence(DateTimeOffset.UtcNow, zone)
-                        ?.ToUniversalTime().ToString("O");
+                    next = zone is null
+                        ? null
+                        : expression.GetNextOccurrence(DateTimeOffset.UtcNow, zone)
+                            ?.ToUniversalTime().ToString("O");
                 }
                 var last = runs.Where(run => run.WorkflowId == item.WorkflowId)
                     .OrderByDescending(run => run.StartedAt).FirstOrDefault();
@@ -78,7 +89,9 @@ public sealed partial class IndustrialElsaComponent
                 var key = $"{item.WorkflowId}:v{item.Version}";
                 var checkpoint = ledger.GetScheduleCheckpointAsync(item.WorkflowId, item.Version)
                     .GetAwaiter().GetResult();
-                string? scheduleError = last?.Error ?? lastFire?.Error;
+                string? scheduleError = zone is null
+                    ? UnknownZoneError(trigger)
+                    : last?.Error ?? lastFire?.Error;
                 if (scheduleError is null && _lastScheduleError.TryGetValue(key, out var volatileError))
                     scheduleError = volatileError;
                 return (JsonNode)new JsonObject
@@ -88,7 +101,7 @@ public sealed partial class IndustrialElsaComponent
                     ["kind"] = trigger.Kind,
                     ["cron"] = trigger.Cron is null ? null : JsonValue.Create(trigger.Cron),
                     ["eventName"] = trigger.EventName is null ? null : JsonValue.Create(trigger.EventName),
-                    ["timezone"] = zone.Id,
+                    ["timezone"] = zone?.Id,
                     ["resourceId"] = TriggerResource(item.Definition) is { } resource
                         ? JsonValue.Create(resource) : null,
                     ["nextRun"] = next is null ? null : JsonValue.Create(next),
@@ -101,6 +114,7 @@ public sealed partial class IndustrialElsaComponent
                     ["backlogTruncated"] = checkpoint.BacklogTruncated
                         ? JsonValue.Create(true) : null,
                     ["lastError"] = scheduleError is null ? null : JsonValue.Create(scheduleError),
+                    ["timezoneError"] = zone is null ? JsonValue.Create(UnknownZoneError(trigger)) : null,
                 };
             }).ToArray();
         return new JsonObject
@@ -157,7 +171,7 @@ public sealed partial class IndustrialElsaComponent
                 .GroupBy(item => item.WorkflowId, StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.Max(item => item.Version),
                     StringComparer.Ordinal);
-            var existingFires = await ledger.ListScheduleFiresAsync();
+            var existingFires = await ledger.ListRecoverableScheduleFiresAsync(now);
 
             foreach (var item in allPublished
                          .OrderBy(item => item.WorkflowId, StringComparer.Ordinal)
@@ -191,7 +205,14 @@ public sealed partial class IndustrialElsaComponent
                     else
                     {
                         var expression = CronExpression.Parse(trigger.Cron!);
-                        var zone = ScheduleZone(trigger);
+                        var zone = ScheduleZone(trigger, DefaultZone);
+                        if (zone is null)
+                        {
+                            // The checkpoint is left alone, so the fires stay
+                            // recoverable once the timezone is corrected.
+                            _lastScheduleError[key] = UnknownZoneError(trigger);
+                            continue;
+                        }
                         var checkpoint = checkpointState.Checkpoint.Value;
                         // Scan BACKWARD from now: the work is proportional to
                         // the catch-up limit, not to the length of downtime.
@@ -223,7 +244,9 @@ public sealed partial class IndustrialElsaComponent
                             }
                             truncated = skipped >= countBudget;
                         }
-                        if (!await ledger.CommitScheduleWindowAsync(
+                        // A version that owes no occurrence writes nothing:
+                        // its scan position stays valid until the next one.
+                        if (dueInstants.Count > 0 && !await ledger.CommitScheduleWindowAsync(
                                 item.WorkflowId, item.Version, checkpoint, now,
                                 dueInstants, skipped, truncated, ct))
                         {
@@ -350,7 +373,7 @@ public sealed partial class IndustrialElsaComponent
             : resourceId;
         var lookback = TimeSpan.FromDays(Math.Clamp(days, 1, 365));
         var range = planner.Plan(DateTimeOffset.UtcNow, lookback);
-        var discovered = await source.DiscoverAsync(resource, range, ct);
+        var discovered = await source.DiscoverAsync(resource, range, null, null, DefaultZone, ct);
         var known = (await ledger.ListAllFilesAsync(ct)).ToDictionary(
             file => file.Identity.Key, file => file, StringComparer.Ordinal);
         var deliveries = await ledger.ListAllDeliveriesAsync(ct);

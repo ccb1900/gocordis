@@ -356,6 +356,8 @@ evidence = {
         .strftime("%Y-%m-%dT%H:%M:%SZ"),
     "headSha": head_sha,
     "conclusion": "success",
+    "runId": f"local-{stamp}",
+    "url": f"file://{os.path.abspath(os.path.join(repo, 'artifacts', 'ftp-result.json'))}",
     "command": "bash industrial/e2e-ftp.sh",
     "server": f"real FTP server (pyftpdlib) on 127.0.0.1:{ftp_port}, auth credential via vault",
     "corpus": f"on-site CSV corpus stamped {stamp}: header CSV (M01), "

@@ -237,12 +237,15 @@ Invoke-Step "restart once more, then uninstall" {
 $evidence = [ordered]@{
     status        = "passed"
     runner        = $env:COMPUTERNAME
+$evidencePath = (Join-Path $repo "artifacts\windows-scm-result.json") -replace "\\", "/"
     workflow      = "windows-scm"
     job           = "scm-acceptance"
     startedAt     = (Get-Item $configPath).CreationTime.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
     completedAt   = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
     headSha       = (git -C $repo rev-parse HEAD)
     conclusion    = "success"
+    runId         = "real-machine-$serviceName"
+    url           = "file://$evidencePath"
     command       = "powershell ./industrial/e2e-windows-scm.ps1"
     service       = $serviceName
     port          = $script:port

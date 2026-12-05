@@ -23,6 +23,9 @@ samples/SpatiotemporalShowcase/UiClientModule/frontend/node_modules/
 
 # ZCode harness session state — local tool metadata, never source
 .zcode/
+# Other agent harness session state — local tool metadata, never source
+.workbuddy/
+.DS_Store
 
 # Generated local verification artifacts (reports remain tracked)
 industrial/web/node_modules/

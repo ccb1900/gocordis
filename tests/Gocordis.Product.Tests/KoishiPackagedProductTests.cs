@@ -146,7 +146,7 @@ public sealed class KoishiPackagedProductTests
         var script = Path.Combine(root, "samples", "KoishiShowcase", "build-and-run.sh");
         var stdoutPath = System.IO.Path.Combine(target, "build.stdout.log");
         var stderrPath = System.IO.Path.Combine(target, "build.stderr.log");
-        var start = new ProcessStartInfo("bash")
+        var start = new ProcessStartInfo(ResolveBashExecutable())
         {
             WorkingDirectory = root,
             UseShellExecute = false,
@@ -171,6 +171,46 @@ public sealed class KoishiPackagedProductTests
         var stdout = await File.ReadAllTextAsync(stdoutPath);
         var stderr = await File.ReadAllTextAsync(stderrPath);
         Assert.True(process.ExitCode == 0, $"Koishi build script failed: {stdout}\n{stderr}");
+    }
+
+    /// <summary>
+    /// Resolves a REAL POSIX bash. On Windows a bare "bash" resolves to
+    /// System32's WSL stub, which exits instantly without a distribution and
+    /// never creates the redirected output files; Git for Windows installs a
+    /// bash.exe on PATH too, so scan PATH skipping Windows directories and
+    /// fall back to the well-known Git installs before giving up with an
+    /// actionable diagnostic.
+    /// </summary>
+    private static string ResolveBashExecutable()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return "bash";
+        }
+
+        var candidates = new List<string>();
+        var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (directory.Contains("\\Windows\\", StringComparison.OrdinalIgnoreCase))
+            {
+                continue; // System32 bash.exe is the WSL stub, not a POSIX shell.
+            }
+
+            candidates.Add(Path.Combine(directory, "bash.exe"));
+        }
+
+        candidates.Add(@"C:\Program Files\Git\bin\bash.exe");
+        candidates.Add(@"C:\Program Files\Git\usr\bin\bash.exe");
+        var resolved = candidates.FirstOrDefault(File.Exists);
+        if (resolved is null)
+        {
+            throw new InvalidOperationException(
+                "no POSIX bash found for the Koishi build script; install Git for Windows " +
+                "(which ships bin/bash.exe) and ensure it is on PATH");
+        }
+
+        return resolved;
     }
 
     private static string FindRepositoryRoot()

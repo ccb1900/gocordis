@@ -167,13 +167,23 @@ public sealed record ProcessPermissionPolicy(
         var path = System.Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrEmpty(path))
         {
+            // Windows PATH lookup appends the .exe suffix implicitly; a bare
+            // File.Exists("…/dotnet") never matches, so the candidate set must
+            // do what CreateProcess would have done.
+            var suffixes = OperatingSystem.IsWindows() &&
+                           !executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                ? new[] { string.Empty, ".exe" }
+                : new[] { string.Empty };
             foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             {
-                var candidate = Path.Combine(directory, executable);
-                if (File.Exists(candidate))
+                foreach (var suffix in suffixes)
                 {
-                    resolved = Path.GetFullPath(candidate);
-                    return true;
+                    var candidate = Path.Combine(directory, executable + suffix);
+                    if (File.Exists(candidate))
+                    {
+                        resolved = Path.GetFullPath(candidate);
+                        return true;
+                    }
                 }
             }
         }

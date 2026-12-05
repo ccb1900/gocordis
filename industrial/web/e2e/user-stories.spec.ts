@@ -231,12 +231,12 @@ test("a user repairs a failed target and retries only that delivery", async ({ p
   const fixed = `${e2eRoot}/fixed.db`;
   await page.goto("/industrial/resources");
   await page.getByRole("button", { name: "新建资源" }).click();
-  await page.getByLabel("资源 ID").fill("broken-target");
+  await page.getByLabel("资源 ID").fill("repair-target");
   await page.getByLabel("资源名称").fill("Broken target");
   await page.getByRole("button", { name: "SQLite", exact: true }).click();
   await page.getByLabel("数据库文件").fill(broken);
   await page.getByRole("button", { name: "保存资源" }).click();
-  await expect(page.getByText("broken-target", { exact: true })).toBeVisible();
+  await expect(page.getByText("repair-target", { exact: true })).toBeVisible();
 
   const retryFlow = {
     ...flow,
@@ -246,7 +246,7 @@ test("a user repairs a failed target and retries only that delivery", async ({ p
       { id: "src", type: "industrial.filesystem.local", config: { resourceId: "source-1" }, x: 80, y: 120 },
       { id: "read", type: "industrial.reader.csv", config: {}, x: 280, y: 120 },
       { id: "store", type: "industrial.sink.sqlite",
-        config: { targetResourceId: "broken-target" }, x: 480, y: 120 },
+        config: { targetResourceId: "repair-target" }, x: 480, y: 120 },
     ],
     edges: [
       { source: "src", sourcePort: "files", target: "read", targetPort: "input" },
@@ -267,35 +267,35 @@ test("a user repairs a failed target and retries only that delivery", async ({ p
   await expect.poll(async () => {
     const center = await (await page.request.get("/api/query/industrial/execution-center")).json();
     return (center.data?.deliveries ?? []).some((delivery: { targetId: string; status: string }) =>
-      delivery.targetId === "broken-target" && delivery.status === "Failed");
+      delivery.targetId === "repair-target" && delivery.status === "Failed");
   }, { timeout: 30_000 }).toBe(true);
 
   await page.goto("/industrial/executions");
-  // Other specs reuse the broken-target resource, so multiple failed rows
-  // may exist; any failed broken-target delivery is repairable here.
-  const brokenRow = page.getByRole("row").filter({ hasText: "broken-target" })
+  // The resource is scoped to this spec, so the failed row is unique even
+  // when other deliveries share the execution center page.
+  const brokenRow = page.getByRole("row").filter({ hasText: "repair-target" })
     .filter({ hasText: "Failed" }).first();
   const retryButton = brokenRow.getByRole("button", { name: "重试此目标" });
   await expect(retryButton).toBeEnabled({ timeout: 15_000 });
 
   await page.goto("/industrial/resources");
-  const targetRow = page.getByRole("row").filter({ hasText: "broken-target" });
+  const targetRow = page.getByRole("row").filter({ hasText: "repair-target" });
   await targetRow.getByRole("button", { name: /编\s*辑/ }).click();
   await page.getByLabel("数据库文件").fill(fixed);
   await page.getByRole("button", { name: "保存资源" }).click();
   const repaired = (await (await page.request.get("/api/query/industrial/resources")).json()).data
-    .find((row: { id: string }) => row.id === "broken-target");
+    .find((row: { id: string }) => row.id === "repair-target");
   expect(repaired.config.database).toBe(fixed);
 
   await page.goto("/industrial/executions");
-  await page.getByRole("row").filter({ hasText: "broken-target" })
+  await page.getByRole("row").filter({ hasText: "repair-target" })
     .filter({ hasText: "Failed" }).first()
     .getByRole("button", { name: "重试此目标" }).click();
   await expect.poll(async () => {
     const response = await page.request.get("/api/query/industrial/execution-center");
     const deliveries = (await response.json()).data.deliveries;
     return deliveries.some((delivery: { targetId: string; status: string }) =>
-      delivery.targetId === "broken-target" && delivery.status === "Succeeded");
+      delivery.targetId === "repair-target" && delivery.status === "Succeeded");
   }, { timeout: 30_000 }).toBe(true);
 });
 

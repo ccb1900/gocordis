@@ -220,7 +220,7 @@ public static class SharedAssemblyRegistry
                 {
                     // The HOST chooses the canonical copy — not the first plugin
                     // that happens to load.
-                    AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(copies[0]));
+                    LoadDefaultFromBytes(Path.GetFullPath(copies[0]));
                 }
                 else if (!canonical.Matches(SharedAssemblyIdentity.FromLoaded(loaded)))
                 {
@@ -326,11 +326,27 @@ public static class SharedAssemblyRegistry
                     continue; // identical identity — one shared instance already present
                 }
 
-                AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(payload));
+                LoadDefaultFromBytes(Path.GetFullPath(payload));
             }
         }
 
         return requested;
+    }
+
+    /// <summary>
+    /// Loads a shared contract into the Default ALC from bytes, not by path.
+    /// The Default context lives for the whole process: loading by path keeps
+    /// the staged file memory-mapped until exit, which on Windows blocks
+    /// uninstall, upgrade and restage from ever deleting the install
+    /// directory. Bytes preserve the process-lifetime identity semantics
+    /// (FromLoaded already treats in-memory assemblies as unverifiable-by-file
+    /// and compares MVIDs) while releasing the file itself.
+    /// </summary>
+    private static void LoadDefaultFromBytes(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        using var stream = new MemoryStream(bytes);
+        AssemblyLoadContext.Default.LoadFromStream(stream);
     }
 }
 

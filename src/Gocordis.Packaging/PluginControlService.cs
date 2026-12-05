@@ -127,6 +127,12 @@ public interface IPluginControlPlane
     Task<PluginMutationResult> RecoverManifestAsync(
         string source = "api", CancellationToken ct = default);
 
+    /// <summary>TAKES OWNERSHIP of <paramref name="packageStream"/>: the upload
+    /// consumes it fully and disposes it, including on failure. Callers must
+    /// not reuse or dispose it afterwards (double disposal is harmless, reuse
+    /// is not). This keeps every caller — HTTP multipart, typed client, test —
+    /// from leaking the open package file handle that Windows needs released
+    /// before the file can be deleted.</summary>
     Task<PluginUploadResult> UploadAsync(
         Stream packageStream, string fileName, CancellationToken ct = default, string source = "api");
 
@@ -464,72 +470,82 @@ public sealed class PluginControlService : IPluginControlPlane
     public async Task<PluginUploadResult> UploadAsync(
         Stream packageStream, string fileName, CancellationToken ct = default, string source = "api")
     {
+        ArgumentNullException.ThrowIfNull(packageStream);
         await _gate.WaitAsync(ct);
         try
         {
-            ArgumentNullException.ThrowIfNull(packageStream);
-            ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-            // The client-supplied name is never a key or a path. Keys are server
-            // generated so two uploads of the same file cannot overwrite each other.
-            var suppliedName = Path.GetFileName(fileName);
-            if (string.IsNullOrWhiteSpace(suppliedName))
-            {
-                throw new ArgumentException("invalid package file name", nameof(fileName));
-            }
-
-            var key = Guid.NewGuid().ToString("N");
-
-            var uploadDirectory = Path.Combine(_store.Root, ".uploads");
-            Directory.CreateDirectory(uploadDirectory);
-            var path = Path.Combine(uploadDirectory, $"{key}.gocordis-plugin");
-            try
-            {
-                await using (var output = File.Create(path))
-                {
-                    var buffer = new byte[81920];
-                    long total = 0;
-                    while (true)
-                    {
-                        var read = await packageStream.ReadAsync(buffer, ct);
-                        if (read == 0)
-                        {
-                            break;
-                        }
-
-                        total += read;
-                        if (total > PluginPackageLimits.MaxPackageBytes)
-                        {
-                            throw new PluginUploadTooLargeException(
-                                $"package exceeds {PluginPackageLimits.MaxPackageBytes} bytes");
-                        }
-
-                        await output.WriteAsync(buffer.AsMemory(0, read), ct);
-                    }
-                }
-
-                var content = await PluginPackageReader.ReadAsync(path, _store.HostVersion, ct);
-                _uploads[key] = path;
-                var uploaded = new PluginUploadResult(
-                    key,
-                    content.Manifest.Id,
-                    content.Manifest.Version,
-                    content.Manifest.Type,
-                    content.Manifest.HostVersionRange,
-                    content.Manifest.Checksum ?? string.Empty,
-                    content.Manifest.DependenciesOrEmpty);
-                RecordAudit("upload", uploaded.Id,
-                    new PluginMutationResult(true, "ok", null, uploaded.Id, null, false, []), source);
-                return uploaded;
-            }
-            catch
-            {
-                TryDeleteFile(path);
-                throw;
-            }
+            return await UploadCoreAsync(packageStream, fileName, ct, source);
         }
         finally
         {
             _gate.Release();
+            // Ownership: the interface contract says this call consumes the
+            // stream. Disposing here guarantees the package file handle is
+            // released even when validation throws mid-read.
+            await packageStream.DisposeAsync();
+        }
+    }
+
+    private async Task<PluginUploadResult> UploadCoreAsync(
+        Stream packageStream, string fileName, CancellationToken ct, string source)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+        // The client-supplied name is never a key or a path. Keys are server
+        // generated so two uploads of the same file cannot overwrite each other.
+        var suppliedName = Path.GetFileName(fileName);
+        if (string.IsNullOrWhiteSpace(suppliedName))
+        {
+            throw new ArgumentException("invalid package file name", nameof(fileName));
+        }
+
+        var key = Guid.NewGuid().ToString("N");
+
+        var uploadDirectory = Path.Combine(_store.Root, ".uploads");
+        Directory.CreateDirectory(uploadDirectory);
+        var path = Path.Combine(uploadDirectory, $"{key}.gocordis-plugin");
+        try
+        {
+            await using (var output = File.Create(path))
+            {
+                var buffer = new byte[81920];
+                long total = 0;
+                while (true)
+                {
+                    var read = await packageStream.ReadAsync(buffer, ct);
+                    if (read == 0)
+                    {
+                        break;
+                    }
+
+                    total += read;
+                    if (total > PluginPackageLimits.MaxPackageBytes)
+                    {
+                        throw new PluginUploadTooLargeException(
+                            $"package exceeds {PluginPackageLimits.MaxPackageBytes} bytes");
+                    }
+
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct);
+                }
+            }
+
+            var content = await PluginPackageReader.ReadAsync(path, _store.HostVersion, ct);
+            _uploads[key] = path;
+            var uploaded = new PluginUploadResult(
+                key,
+                content.Manifest.Id,
+                content.Manifest.Version,
+                content.Manifest.Type,
+                content.Manifest.HostVersionRange,
+                content.Manifest.Checksum ?? string.Empty,
+                content.Manifest.DependenciesOrEmpty);
+            RecordAudit("upload", uploaded.Id,
+                new PluginMutationResult(true, "ok", null, uploaded.Id, null, false, []), source);
+            return uploaded;
+        }
+        catch
+        {
+            TryDeleteFile(path);
+            throw;
         }
     }
 

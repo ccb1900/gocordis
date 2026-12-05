@@ -65,7 +65,11 @@ public sealed record LoadedManagedPlugin(
     string Id,
     PluginLoadContext Context,
     Core.Component Component,
-    GenerationHandle Generation);
+    GenerationHandle Generation,
+    // Taken at load time. After Context.Unload() any surviving strong
+    // reference — including a record field — would root the context forever,
+    // so reclamation is observed only through this weak reference.
+    WeakReference ContextRef);
 
 /// <summary>Managed runtime adapter: load, instantiate and reclaim plugin assemblies.</summary>
 public sealed class ManagedPluginLoader
@@ -117,7 +121,7 @@ public sealed class ManagedPluginLoader
             }
 
             var component = Instantiate(type, catalog);
-            var plugin = new LoadedManagedPlugin(id, context, component, generation);
+            var plugin = new LoadedManagedPlugin(id, context, component, generation, new WeakReference(context));
             context = null; // ownership transferred to the plugin record
             _plugins[id] = plugin;
             return plugin;
@@ -172,16 +176,21 @@ public sealed class ManagedPluginLoader
             }
 
             plugin.Context.Unload();
+            WaitForReclaim([(plugin.Id, plugin.ContextRef)]);
             return true;
         }
     }
 
     public async ValueTask DisposeAsync()
     {
+        List<(string Id, WeakReference Reference)> retiring;
         string[] ids;
         lock (_pluginsGate)
         {
             ids = [.. _plugins.Keys];
+            retiring = ids.Select(id => _plugins[id])
+                .Select(plugin => (plugin.Id, plugin.ContextRef))
+                .ToList();
         }
 
         foreach (var id in ids)
@@ -189,6 +198,63 @@ public sealed class ManagedPluginLoader
             Unload(id);
         }
 
+        // Batched single wait: unload everything first, then observe one
+        // bounded reclaim for all of them instead of paying the GC loop per
+        // plugin during shutdown.
+        WaitForReclaim(retiring);
         await ValueTask.CompletedTask;
+    }
+
+    private const int ReclaimRounds = 6;
+
+    /// <summary>
+    /// ALC.Unload only schedules reclamation; the runtime reclaims the context
+    /// at the next garbage collection. Until that collection happens, Windows
+    /// keeps the staged assembly files mapped and no caller can delete or
+    /// restage the install directory. The documented unload order ends with
+    /// "GC reclaim", so retirement waits for it here, bounded. A context still
+    /// alive after the bound means something roots its types — that is a leak
+    /// and is reported, not hidden.
+    /// </summary>
+    private static void WaitForReclaim(IReadOnlyList<(string Id, WeakReference Reference)> retiring)
+    {
+        for (var round = 0; round < ReclaimRounds; round++)
+        {
+            if (!AnyAlive(retiring))
+            {
+                return;
+            }
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            if (!AnyAlive(retiring))
+            {
+                return;
+            }
+        }
+
+        foreach (var (id, reference) in retiring)
+        {
+            if (reference.IsAlive)
+            {
+                Console.Error.WriteLine(
+                    $"gocordis: plugin '{id}' load context was not reclaimed after unload " +
+                    "(something still roots its types); staged files may stay locked on Windows");
+            }
+        }
+    }
+
+    private static bool AnyAlive(IReadOnlyList<(string Id, WeakReference Reference)> retiring)
+    {
+        foreach (var (_, reference) in retiring)
+        {
+            if (reference.IsAlive)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

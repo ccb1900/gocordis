@@ -196,11 +196,13 @@ public sealed class ManagedRuntimeTests
         ManagedPluginLoader loader)
     {
         var path = SamplePath("SamplePlugin");
+        var context = new PluginLoadContext(path);
         return new LoadedManagedPlugin(
             id,
-            new PluginLoadContext(path),
+            context,
             component,
-            loader.GenerationsFor(id).Begin());
+            loader.GenerationsFor(id).Begin(),
+            new WeakReference(context));
     }
 
     /// <summary>

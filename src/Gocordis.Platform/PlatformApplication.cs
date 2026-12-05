@@ -347,9 +347,16 @@ public class PlatformApplication : IAsyncDisposable
                 // the observation feed panel and the insight canvas. Their
                 // hub queries do not exist on a product host, so the feed
                 // panel would poll them into a permanent 404 loop.
+                // Both branches keep the degradation seam: with the web
+                // console disabled the minimal recovery host is the only
+                // HTTP surface, whichever console surfaces loaded.
                 if (_options.GenericConsoleSurface)
                 {
                     await LoadBuiltinPluginsAsync(cancellationToken);
+                    if (_options.Host == UiHostKind.Web && !_options.WebConsoleEnabled)
+                    {
+                        await StartRecoveryHostAsync(cancellationToken);
+                    }
                 }
                 else
                 {

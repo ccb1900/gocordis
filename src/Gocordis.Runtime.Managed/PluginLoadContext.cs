@@ -171,19 +171,24 @@ public sealed class ManagedPluginLoader
         // The gate guards only the ownership transition. Reclaiming a context
         // needs process-wide GC rounds and must never run under this lock, or
         // every other load/unload is blocked by one plugin's retirement.
-        var plugin = Detach(id);
-        if (plugin is null)
+        var retiring = Detach(id);
+        if (retiring is null)
         {
             return false;
         }
 
-        WaitForReclaim([(plugin.Id, plugin.ContextRef)]);
+        // Detach returns only a weak reference: keeping the plugin record
+        // alive here would root its load context and make the reclaim wait
+        // observe a live weak reference for the whole bounded loop.
+        WaitForReclaim([retiring.Value]);
         return true;
     }
 
     /// <summary>Removes a plugin from the owner table and schedules its ALC
-    /// unload. No GC here — the caller decides when to observe reclamation.</summary>
-    private LoadedManagedPlugin? Detach(string id)
+    /// unload. Returns only observable identity, never the plugin record, so
+    /// no caller holds a strong reference to the context while waiting for
+    /// reclamation. No GC here — the caller decides when to observe it.</summary>
+    private (string Id, WeakReference ContextRef)? Detach(string id)
     {
         lock (_pluginsGate)
         {
@@ -193,7 +198,7 @@ public sealed class ManagedPluginLoader
             }
 
             plugin.Context.Unload();
-            return plugin;
+            return (plugin.Id, plugin.ContextRef);
         }
     }
 

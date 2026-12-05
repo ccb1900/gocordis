@@ -1098,8 +1098,13 @@ public class PlatformApplication : IAsyncDisposable
             });
         }
         await AttemptAsync(errors, "registry", async () => await DisposeRegistryAsync());
-        await AttemptAsync(errors, "managed host", async () => await DisposeManagedAsync());
+        // The runtime must close every remaining fiber BEFORE managed ALCs
+        // are reclaimed: a component still installed in a fiber holds its
+        // LoadedManagedPlugin (and therefore the collectible context) alive.
+        // Disposing the runtime first also makes later DisposeAsync(fiber)
+        // calls from the managed host no-ops on its completed command queue.
         await AttemptAsync(errors, "runtime", async () => await DisposeRuntimeAsync());
+        await AttemptAsync(errors, "managed host", async () => await DisposeManagedAsync());
         await AttemptAsync(errors, "route guard", async () => await DisposeRouteGuardAsync());
 
         if (errors.Count > 0)

@@ -115,6 +115,9 @@ cat > "$MANIFEST" <<'JSON'
   "Version": "1.0.0",
   "HostVersion": "1.0.0",
   "Plugins": [
+    { "Id": "gocordis-web-console",      "VersionRange": "[1.0,)", "Enabled": true, "Kind": "builtin" },
+    { "Id": "gocordis-control-plane-ui", "VersionRange": "[1.0,)", "Enabled": true, "Kind": "builtin" },
+    { "Id": "gocordis-insight-ui",       "VersionRange": "[1.0,)", "Enabled": true, "Kind": "builtin" },
     { "Id": "showcase-store",          "VersionRange": "[1.0,2.0)", "Enabled": true,
       "Config": { "intervalMs": 1500, "label": "showcase", "verbose": false, "mode": "steady" } },
     { "Id": "showcase-worker",         "VersionRange": "[1.0,2.0)", "Enabled": true, "Config": null },

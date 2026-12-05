@@ -30,8 +30,7 @@ public sealed class PlatformHostOptions
         bool ValidateOnly = false,
         PluginTrustPolicy? Trust = null,
         ConsoleAccessPolicy? AccessPolicy = null,
-        bool WebConsoleEnabled = true,
-        bool GenericConsoleSurface = true)
+        bool WebConsoleEnabled = true)
     {
         if (string.IsNullOrWhiteSpace(ManifestPath))
         {
@@ -58,7 +57,6 @@ public sealed class PlatformHostOptions
         this.AccessPolicy = AccessPolicy;
         // degradation/test seam: starts only the minimal host recovery surface
         this.WebConsoleEnabled = WebConsoleEnabled;
-        this.GenericConsoleSurface = GenericConsoleSurface;
     }
 
     public string ManifestPath { get; }
@@ -90,7 +88,6 @@ public sealed class PlatformHostOptions
     /// False yields a degraded host with only /recover; it is not a second
     /// Console implementation.</summary>
     public bool WebConsoleEnabled { get; }
-    public bool GenericConsoleSurface { get; }
 }
 
 /// <summary>One resolved declaration as seen by the product composition root.</summary>
@@ -334,37 +331,19 @@ public class PlatformApplication : IAsyncDisposable
             var control = Runtime.RequireCapability(ControlPlaneKeys.Service);
             Control = control;
 
-            // Builtin UI features are ordinary protected plugin entries in the
-            // SAME Registry/Fiber lifecycle. Each owns its page declarations,
-            // client module and teardown; Platform only registers factories.
+            // Builtin UI surfaces are ordinary protected plugin entries in the
+            // SAME Registry/Fiber lifecycle, declared in the application
+            // manifest with Kind=builtin and resolved against the host catalog
+            // below — never against the package store, never by a host-level
+            // switch. A manifest that omits the generic console entries simply
+            // has no generic console; the manifest is the only composition
+            // authority for which surfaces exist.
             if (!_options.ValidateOnly)
             {
-                // Builtin UI is host-profile independent; only the HTTP
-                // transport is Web-specific. Native render profiles still get
-                // the same product pages and control surface. A product host
-                // (GenericConsoleSurface=false) keeps the web transport but
-                // skips the GENERIC console surface — the control-plane page,
-                // the observation feed panel and the insight canvas. Their
-                // hub queries do not exist on a product host, so the feed
-                // panel would poll them into a permanent 404 loop.
-                // Both branches keep the degradation seam: with the web
-                // console disabled the minimal recovery host is the only
-                // HTTP surface, whichever console surfaces loaded.
-                if (_options.GenericConsoleSurface)
+                await LoadBuiltinSurfacesAsync(plan, cancellationToken);
+                if (_options.Host == UiHostKind.Web && !_options.WebConsoleEnabled)
                 {
-                    await LoadBuiltinPluginsAsync(cancellationToken);
-                    if (_options.Host == UiHostKind.Web && !_options.WebConsoleEnabled)
-                    {
-                        await StartRecoveryHostAsync(cancellationToken);
-                    }
-                }
-                else
-                {
-                    await LoadWebTransportOnlyAsync(cancellationToken);
-                    if (_options.Host == UiHostKind.Web && !_options.WebConsoleEnabled)
-                    {
-                        await StartRecoveryHostAsync(cancellationToken);
-                    }
+                    await StartRecoveryHostAsync(cancellationToken);
                 }
             }
 
@@ -391,25 +370,51 @@ public class PlatformApplication : IAsyncDisposable
     }
 
     /// <summary>
-    /// Load every builtin UI feature as its own protected Fiber. Failure of
-    /// the Web Console transport degrades the host to the minimal recovery
-    /// surface; UI-only builtins can still be inspected through render plans.
+    /// Load the builtin UI surfaces the application manifest declares
+    /// (Kind=builtin), each as its own protected Fiber. The manifest is the
+    /// only composition authority: the platform manifest declares all three
+    /// surfaces, a product manifest may declare only the web transport, and a
+    /// service-only manifest may declare none. Failure of the Web Console
+    /// transport degrades the host to the minimal recovery surface; UI-only
+    /// builtins can still be inspected through render plans.
     /// </summary>
-    private async Task LoadBuiltinPluginsAsync(CancellationToken cancellationToken)
+    private async Task LoadBuiltinSurfacesAsync(ResolvedDeclarationPlan plan, CancellationToken cancellationToken)
     {
-        Registry.RegisterComponentFactory(WebConsolePlugin.Type, _ => new WebConsoleComponent());
-        Registry.RegisterComponentFactory(ControlPlaneUiPlugin.Type, _ => new ControlPlaneUiComponent());
-        Registry.RegisterComponentFactory(InsightUiPlugin.Type, _ => new InsightUiComponent());
-
-        var declarations = new[]
+        var declared = new List<(PluginManifest Declaration, BuiltinSurface Surface)>();
+        foreach (var effective in plan.Declarations)
         {
-            BuiltinDeclaration(WebConsolePlugin.Id, WebConsolePlugin.Type, WebConsolePlugin.Version),
-            BuiltinDeclaration(ControlPlaneUiPlugin.Id, ControlPlaneUiPlugin.Type, ControlPlaneUiPlugin.Version),
-            BuiltinDeclaration(InsightUiPlugin.Id, InsightUiPlugin.Type, InsightUiPlugin.Version),
-        };
+            if (!effective.IsBuiltin)
+            {
+                continue;
+            }
+
+            var surface = BuiltinSurfaces.Find(effective.Id) ?? throw new InvalidOperationException(
+                $"application '{_manifest!.Id}' declares builtin surface '{effective.Id}' that host " +
+                $"'{_options.HostVersion}' does not provide; known surfaces: {BuiltinSurfaces.IdList}");
+
+            // Registered whether enabled or not, so a later administrative
+            // toggle reconciles through the same factory instead of missing one.
+            Registry.RegisterComponentFactory(surface.Type, _ => surface.CreateComponent());
+            declared.Add((
+                new PluginManifest(
+                    surface.Id, surface.Type, effective.Enabled,
+                    new Dictionary<string, object?>(effective.Config, StringComparer.Ordinal),
+                    [], [], surface.Version, string.Empty, null, "builtin"),
+                surface));
+        }
+
+        if (declared.Count == 0)
+        {
+            return;
+        }
+
         try
         {
-            await Registry.ApplyAsync(declarations);
+            await Registry.ApplyAsync(declared.Select(pair => pair.Declaration).ToArray());
+            foreach (var (declaration, surface) in declared)
+            {
+                _resolved.Add(new PlatformResolvedPlugin(declaration.Id, surface.Version, declaration.Enabled));
+            }
         }
         catch (Exception ex)
         {
@@ -418,28 +423,28 @@ public class PlatformApplication : IAsyncDisposable
         }
     }
 
-    /// <summary>Product-host variant: load only the web transport (the
-    /// WebConsole component owns the HTTP surface and its own /console page)
-    /// and skip the generic control-plane/observation/insight surfaces whose
-    /// hub queries a product host does not implement.</summary>
-    private async Task LoadWebTransportOnlyAsync(CancellationToken cancellationToken)
-    {
-        Registry.RegisterComponentFactory(WebConsolePlugin.Type, _ => new WebConsoleComponent());
-        try
-        {
-            await Registry.ApplyAsync(
-                [BuiltinDeclaration(WebConsolePlugin.Id, WebConsolePlugin.Type, WebConsolePlugin.Version)]);
-        }
-        catch (Exception ex)
-        {
-            _webConsoleFailure = ex;
-            await StartRecoveryHostAsync(cancellationToken);
-        }
-    }
+    /// <summary>One builtin UI surface: a stable public composition id bound to
+    /// a host-internal component factory. Ids live here; manifests reference
+    /// them with Kind=builtin.</summary>
+    private sealed record BuiltinSurface(string Id, string Type, string Version, Func<Component> CreateComponent);
 
-    private static PluginManifest BuiltinDeclaration(string id, string type, string version) =>
-        new(id, type, true, new Dictionary<string, object?>(), [], [], version,
-            string.Empty, null, "builtin");
+    /// <summary>The host catalog of builtin UI surfaces. Packaging stays
+    /// agnostic of these ids; the manifest names a surface, the host owns what
+    /// implements it.</summary>
+    private static class BuiltinSurfaces
+    {
+        public static readonly BuiltinSurface[] All =
+        [
+            new(WebConsolePlugin.Id, WebConsolePlugin.Type, WebConsolePlugin.Version, () => new WebConsoleComponent()),
+            new(ControlPlaneUiPlugin.Id, ControlPlaneUiPlugin.Type, ControlPlaneUiPlugin.Version, () => new ControlPlaneUiComponent()),
+            new(InsightUiPlugin.Id, InsightUiPlugin.Type, InsightUiPlugin.Version, () => new InsightUiComponent()),
+        ];
+
+        public static BuiltinSurface? Find(string id) =>
+            All.FirstOrDefault(surface => string.Equals(surface.Id, id, StringComparison.Ordinal));
+
+        public static string IdList => string.Join(", ", All.Select(surface => surface.Id));
+    }
 
     private async Task StartRecoveryHostAsync(CancellationToken cancellationToken)
     {

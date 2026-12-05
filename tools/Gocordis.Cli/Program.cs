@@ -1326,13 +1326,30 @@ public static class Program
     {
         var app = await ApplicationManifest.LoadAsync(path);
         var store = new PluginStore(storePath, hostVersion);
-        var resolved = new List<ResolvedPlugin>(app.Plugins.Count);
-        foreach (var plugin in app.Plugins)
+        // One resolution authority: the same plan the host and the control
+        // plane read. Builtin (Kind=builtin) entries resolve against the host
+        // catalog, never the store, so they report their declared identity
+        // instead of failing the missing-package check.
+        var plan = await ApplicationLoader.ResolveAsync(app, store);
+        var resolved = new List<ResolvedPlugin>(plan.Count);
+        foreach (var declaration in plan.Declarations)
         {
-            var installed = await store.ResolveAsync(plugin.Id, plugin.VersionRange)
+            if (declaration.IsBuiltin)
+            {
+                // A builtin surface ships with the host itself, so its version
+                // is the host version it was resolved against.
+                resolved.Add(new ResolvedPlugin(
+                    declaration.Id, hostVersion, EffectiveDeclaration.BuiltinKind,
+                    declaration.Enabled, IsBuiltin: true));
+                continue;
+            }
+
+            var installed = declaration.Installed
                             ?? throw new MissingPluginDependencyException(
-                                $"'{plugin.Id}' {plugin.VersionRange} is not installed");
-            resolved.Add(new ResolvedPlugin(plugin.Id, installed.Version, installed.Manifest.Type, plugin.Enabled));
+                                $"'{declaration.Id}' {declaration.VersionRange} is not installed");
+            resolved.Add(new ResolvedPlugin(
+                declaration.Id, installed.Version, installed.Manifest.Type,
+                declaration.Enabled, IsBuiltin: false));
         }
 
         return (app, resolved);
@@ -1344,7 +1361,13 @@ public static class Program
             app.Id,
             app.Version,
             app.HostVersion,
-            resolved = resolved.Select(item => new { item.Id, item.Version, item.Enabled }),
+            resolved = resolved.Select(item => new
+            {
+                item.Id,
+                item.Version,
+                item.Enabled,
+                Kind = item.IsBuiltin ? EffectiveDeclaration.BuiltinKind : null,
+            }),
         });
 
     private static string StorePath(string[] args) =>
@@ -1377,7 +1400,7 @@ public static class Program
         }
     }
 
-    private sealed record ResolvedPlugin(string Id, string Version, string Type, bool Enabled);
+    private sealed record ResolvedPlugin(string Id, string Version, string Type, bool Enabled, bool IsBuiltin);
 
     /// <summary>
     /// Declaration-only adapter used by `plugin preflight` (an explicit no-host-

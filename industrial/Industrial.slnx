@@ -3,7 +3,6 @@
     <Project Path="src/Industrial.Contracts/Industrial.Contracts.csproj" />
     <Project Path="src/Industrial.Core/Industrial.Core.csproj" />
     <Project Path="src/Industrial.Elsa/Industrial.Elsa.csproj" />
-    <Project Path="src/Industrial.Host/Industrial.Host.csproj" />
     <Project Path="src/Industrial.PackagedHost/Industrial.PackagedHost.csproj" />
     <Project Path="src/Industrial.Persistence/Industrial.Persistence.csproj" />
     <Project Path="src/Industrial.Plugins/Industrial.Plugins.csproj" />
@@ -14,5 +13,6 @@
     <Project Path="tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj" />
     <Project Path="tests/Industrial.ProcessCrashFixture/Industrial.ProcessCrashFixture.csproj" />
     <Project Path="tests/Industrial.Unit.Tests/Industrial.Unit.Tests.csproj" />
+    <Project Path="tests/Industrial.TestSupport/Industrial.TestSupport.csproj" />
   </Folder>
 </Solution>

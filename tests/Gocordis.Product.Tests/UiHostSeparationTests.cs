@@ -32,6 +32,7 @@ public sealed class UiHostSeparationTests
         var manifest = temp.File("gocordis.app.json");
         await new ApplicationManifest("host-separation-app", "1.0.0", HostVersion,
         [
+            .. BuiltinSurfaceEntries.GenericConsoleSurfaces,
             new ApplicationPlugin(ConsolePlugin, "[1.0,2.0)", true),
             new ApplicationPlugin(BusinessPlugin, "[1.0,2.0)", true),
         ]).SaveAsync(manifest);
@@ -72,7 +73,8 @@ public sealed class UiHostSeparationTests
     {
         using var temp = new TempDir();
         var manifestPath = temp.File("gocordis.app.json");
-        var manifest = new ApplicationManifest("recovery-app", "1.0.0", HostVersion, []);
+        var manifest = new ApplicationManifest("recovery-app", "1.0.0", HostVersion,
+            [.. BuiltinSurfaceEntries.GenericConsoleSurfaces]);
         await manifest.SaveAsync(manifestPath);
         var backupPath = manifestPath + ApplicationManifest.LastKnownGoodSuffix;
         var goodBytes = await File.ReadAllBytesAsync(backupPath);

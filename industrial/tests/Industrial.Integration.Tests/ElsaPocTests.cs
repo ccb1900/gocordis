@@ -11,7 +11,7 @@ using Gocordis.Platform;
 using Gocordis.Builtin.WebConsole;
 using Industrial.Contracts;
 using Industrial.Elsa;
-using Industrial.Host;
+using Industrial.TestSupport;
 
 namespace Industrial.Tests;
 

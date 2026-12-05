@@ -7,7 +7,7 @@ using Gocordis.Core;
 using Gocordis.Extensions;
 using Gocordis.Plugins;
 using Gocordis.Platform;
-using Industrial.Host;
+using Industrial.TestSupport;
 using Industrial.Plugins;
 
 namespace Industrial.Tests;

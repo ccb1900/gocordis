@@ -12,7 +12,7 @@
     <ProjectReference Include="../../src/Industrial.Contracts/Industrial.Contracts.csproj" />
     <ProjectReference Include="../../src/Industrial.Core/Industrial.Core.csproj" />
     <ProjectReference Include="../../src/Industrial.Elsa/Industrial.Elsa.csproj" />
-    <ProjectReference Include="../../src/Industrial.Host/Industrial.Host.csproj" />
+    <ProjectReference Include="../Industrial.TestSupport/Industrial.TestSupport.csproj" />
     <ProjectReference Include="../../src/Industrial.Persistence/Industrial.Persistence.csproj" />
     <ProjectReference Include="../../../src/Gocordis.Builtin.WebConsole/Gocordis.Builtin.WebConsole.csproj" />
     <ProjectReference Include="../../../src/Gocordis.Core/Gocordis.Core.csproj" />

@@ -8,7 +8,7 @@ using Gocordis.Plugins;
 using Industrial.Contracts;
 using Industrial.Core;
 using Industrial.Elsa;
-using Industrial.Host;
+using Industrial.TestSupport;
 using Industrial.Persistence;
 using Industrial.Plugins;
 using Microsoft.EntityFrameworkCore;

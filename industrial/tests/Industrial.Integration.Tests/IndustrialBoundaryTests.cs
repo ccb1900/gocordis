@@ -2,7 +2,9 @@ namespace Industrial.Tests;
 
 /// <summary>Industrial tree follows the same dependency direction as the
 /// framework: contracts/core/execution/plugins never depend on a composition
-/// root. Only the two hosts may reference Gocordis.Platform.</summary>
+/// root. Exactly ONE product entry exists — Industrial.PackagedHost, a pure
+/// launch adapter (how the app starts, never what the app is); the plugin
+/// composition lives in gocordis.app.json and the package store.</summary>
 public sealed class IndustrialBoundaryTests
 {
     private static readonly string[] NonHostProjects =
@@ -24,6 +26,7 @@ public sealed class IndustrialBoundaryTests
             Assert.DoesNotContain("Gocordis.Builtin.", project, StringComparison.Ordinal);
             Assert.DoesNotContain("Industrial.Host.csproj", project, StringComparison.Ordinal);
             Assert.DoesNotContain("Industrial.PackagedHost.csproj", project, StringComparison.Ordinal);
+            Assert.DoesNotContain("Industrial.TestSupport.csproj", project, StringComparison.Ordinal);
         }
     }
 
@@ -42,15 +45,25 @@ public sealed class IndustrialBoundaryTests
     }
 
     [Fact]
-    public void HostsAreTheOnlyCompositionRoots()
+    public void TheLaunchAdapterIsTheOnlyCompositionRoot()
     {
-        Assert.Contains("Gocordis.Platform.csproj", ReadProject("Industrial.Host.csproj"),
-            StringComparison.Ordinal);
         Assert.Contains("Gocordis.Platform.csproj", ReadProject("Industrial.PackagedHost.csproj"),
             StringComparison.Ordinal);
         foreach (var projectName in NonHostProjects)
             Assert.DoesNotContain("Gocordis.Platform.csproj", ReadProject(projectName),
                 StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TestSupportIsNotACompositionRoot()
+    {
+        // The shared test harness registers component factories in-process for
+        // component-level tests. It must never grow into a second product
+        // host: no Platform, no builtin UI, no real composition authority.
+        var project = ReadTestProject("Industrial.TestSupport.csproj");
+        Assert.DoesNotContain("Gocordis.Platform.csproj", project, StringComparison.Ordinal);
+        Assert.DoesNotContain("Gocordis.Builtin.", project, StringComparison.Ordinal);
+        Assert.DoesNotContain("Industrial.PackagedHost.csproj", project, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -65,6 +78,13 @@ public sealed class IndustrialBoundaryTests
     private static string ReadProject(string projectName)
     {
         var path = Path.Combine(FindRepositoryRoot(), "src");
+        var match = Directory.GetFiles(path, projectName, SearchOption.AllDirectories).Single();
+        return File.ReadAllText(match);
+    }
+
+    private static string ReadTestProject(string projectName)
+    {
+        var path = Path.Combine(FindRepositoryRoot(), "tests");
         var match = Directory.GetFiles(path, projectName, SearchOption.AllDirectories).Single();
         return File.ReadAllText(match);
     }

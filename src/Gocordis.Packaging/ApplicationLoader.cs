@@ -35,7 +35,13 @@ public sealed record ApplicationPlugin(
     string? Isolate = null,
     string? Intercept = null,
     string? ParentId = null,
-    string? PackageId = null);
+    string? PackageId = null,
+    // "builtin" = the host process itself provides the implementation. The
+    // store is never consulted for such an entry: no package entity, no lock,
+    // no hash. This is how a manifest expresses "this application does not use
+    // the generic console surface" — composition lives in the manifest, never
+    // in a host-level switch.
+    string? Kind = null);
 
 public sealed record ApplicationManifest(
     string Id,
@@ -214,6 +220,16 @@ public sealed record EffectiveDeclaration(
     public string VersionRange => Declaration.VersionRange;
 
     public bool Enabled => Declaration.Enabled;
+
+    /// <summary>The only non-null <see cref="ApplicationPlugin.Kind"/> value.
+    /// Host-provided implementation; the package store never resolves it.</summary>
+    public const string BuiltinKind = "builtin";
+
+    /// <summary>True for entries whose implementation is the host itself
+    /// (builtin UI surfaces). They ride the same declaration plan — expansion,
+    /// administrative toggle, manifest round-trip — but skip package resolution
+    /// and the loader's install path; the composition root owns their factory.</summary>
+    public bool IsBuiltin => string.Equals(Declaration.Kind, BuiltinKind, StringComparison.Ordinal);
 
     public IReadOnlyDictionary<string, object?> Config => Declaration.Config ?? EmptyConfig;
 
@@ -396,16 +412,51 @@ public sealed class ApplicationLoader
         var declarations = new List<EffectiveDeclaration>(plugins.Count);
         foreach (var plugin in plugins)
         {
-            // Same id/range rule as ApplyAsync: an Entry's Url carries the
-            // package id and range; a flat declaration may name a different one.
-            var installed = await store.ResolveAsync(
-                plugin.PackageId ?? plugin.Id,
-                plugin.LockedVersion ?? plugin.VersionRange,
-                cancellationToken);
-            declarations.Add(new EffectiveDeclaration(plugin, sources[plugin.Id], installed));
+            ValidateKind(plugin);
+            if (plugin.Kind is null)
+            {
+                // Same id/range rule as ApplyAsync: an Entry's Url carries the
+                // package id and range; a flat declaration may name a different one.
+                var installed = await store.ResolveAsync(
+                    plugin.PackageId ?? plugin.Id,
+                    plugin.LockedVersion ?? plugin.VersionRange,
+                    cancellationToken);
+                declarations.Add(new EffectiveDeclaration(plugin, sources[plugin.Id], installed));
+            }
+            else
+            {
+                // Builtin surface: resolved by the composition root against the
+                // host catalog, never by the store. Installed stays null without
+                // implying "missing package".
+                declarations.Add(new EffectiveDeclaration(plugin, sources[plugin.Id], null));
+            }
         }
 
         return new ResolvedDeclarationPlan(declarations);
+    }
+
+    private static void ValidateKind(ApplicationPlugin plugin)
+    {
+        if (plugin.Kind is null)
+        {
+            return;
+        }
+
+        if (!string.Equals(plugin.Kind, EffectiveDeclaration.BuiltinKind, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"application plugin '{plugin.Id}' declares unknown Kind '{plugin.Kind}' " +
+                $"(only '{EffectiveDeclaration.BuiltinKind}' is supported)");
+        }
+
+        if (plugin.LockedVersion is not null || plugin.PackageHash is not null || plugin.PackageId is not null)
+        {
+            // Package-entity metadata on a host-provided entry can never be
+            // honored; failing loudly beats silently ignoring a lock or hash.
+            throw new InvalidDataException(
+                $"builtin plugin '{plugin.Id}' must not declare LockedVersion, PackageHash or PackageId; " +
+                "its implementation is the host itself, not a store package");
+        }
     }
 
     /// <summary>All files that participate in this declaration tree, including
@@ -604,6 +655,15 @@ public sealed class ApplicationLoader
         foreach (var effective in resolved.Declarations)
         {
             var plugin = effective.Declaration;
+            // Builtin surfaces are composed by the host composition root: it
+            // resolves their factory and version against the host catalog. The
+            // loader installs only store-backed packages, so a builtin entry
+            // never reaches the missing-package check below.
+            if (effective.IsBuiltin)
+            {
+                continue;
+            }
+
             var selection = effective.VersionSelection;
             var installed = effective.Installed
                             ?? throw new MissingPluginDependencyException(

@@ -10,7 +10,7 @@ namespace Industrial.Plugins;
 /// <summary>Smaller, independently packaged platform plugins matching the
 /// collector §5.1 taxonomy. Each owns only its own business data and lifetime;
 /// all share the one Cordis Runtime. Developer and packaged hosts register
-/// these same component types through Industrial.Host.IndustrialComponents.</summary>
+/// these same component types through Industrial.TestSupport.IndustrialComponents.</summary>
 public abstract class IndustrialCapabilityComponent : Component
 {
     private readonly IReadOnlyDictionary<string, object?> _config;

@@ -925,7 +925,8 @@ public sealed class PlatformApplicationTests
     private static async Task<string> WriteManifestAsync(TempDir temp)
     {
         var path = temp.File("gocordis.app.json");
-        await new ApplicationManifest("product-app", "1.0.0", "1.5.0", []).SaveAsync(path);
+        await new ApplicationManifest("product-app", "1.0.0", "1.5.0",
+            [.. BuiltinSurfaceEntries.GenericConsoleSurfaces]).SaveAsync(path);
         return path;
     }
 

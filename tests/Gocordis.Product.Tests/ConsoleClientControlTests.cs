@@ -30,7 +30,8 @@ public sealed class ConsoleClientControlTests
                 Backend: "builtin", EntryAssembly: "entry.txt"), package);
 
         var manifest = temp.File("gocordis.app.json");
-        await new ApplicationManifest("client-app", "1.0.0", HostVersion, []).SaveAsync(manifest);
+        await new ApplicationManifest("client-app", "1.0.0", HostVersion,
+            [.. BuiltinSurfaceEntries.GenericConsoleSurfaces]).SaveAsync(manifest);
         await using var app = new PlatformApplication(new PlatformHostOptions(
             manifest, store, HostVersion: HostVersion));
         await app.StartAsync();

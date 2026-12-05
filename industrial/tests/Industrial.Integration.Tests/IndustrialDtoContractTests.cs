@@ -6,7 +6,7 @@ using Gocordis.Plugins;
 using Gocordis.Platform;
 using Industrial.Contracts;
 using Industrial.Core;
-using Industrial.Host;
+using Industrial.TestSupport;
 using Industrial.Plugins;
 
 namespace Industrial.Tests;

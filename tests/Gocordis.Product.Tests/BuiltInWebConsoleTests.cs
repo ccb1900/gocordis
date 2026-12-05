@@ -24,8 +24,8 @@ public sealed class BuiltInWebConsoleTests
     {
         using var temp = new TempDir();
         var manifestPath = temp.File("gocordis.app.json");
-        await new ApplicationManifest("builtin-console-app", "1.0.0", HostVersion, [])
-            .SaveAsync(manifestPath);
+        await new ApplicationManifest("builtin-console-app", "1.0.0", HostVersion,
+            [.. BuiltinSurfaceEntries.GenericConsoleSurfaces]).SaveAsync(manifestPath);
 
         await using var app = new PlatformApplication(new PlatformHostOptions(
             manifestPath, temp.Path("store"), Host: UiHostKind.Web, HostVersion: HostVersion,
@@ -141,8 +141,8 @@ public sealed class BuiltInWebConsoleTests
     {
         using var temp = new TempDir();
         var manifestPath = temp.File("gocordis.app.json");
-        await new ApplicationManifest("native-render-app", "1.0.0", HostVersion, [])
-            .SaveAsync(manifestPath);
+        await new ApplicationManifest("native-render-app", "1.0.0", HostVersion,
+            [.. BuiltinSurfaceEntries.GenericConsoleSurfaces]).SaveAsync(manifestPath);
 
         await using var app = new PlatformApplication(new PlatformHostOptions(
             manifestPath, temp.Path("store"), Host: UiHostKind.WinForms, HostVersion: HostVersion));

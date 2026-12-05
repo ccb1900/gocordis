@@ -48,6 +48,27 @@ if ! curl -fsS "$URL/api/query/industrial/recovery" >/dev/null 2>&1 ||
   exit 1
 fi
 
+# Composition IS the manifest: this product declares only the builtin web
+# transport. The generic console surfaces are absent from gocordis.app.json,
+# so they must not exist anywhere in the served composition — there is no
+# host-level switch that could have kept them alive or suppressed them.
+python3 - "$URL" <<'PY'
+import json, sys, urllib.request
+url = sys.argv[1]
+pages = json.load(urllib.request.urlopen(f"{url}/api/ui/pages"))["data"]["pages"]
+page_ids = {page["id"] for page in pages}
+for absent in ("plugin-control-plane", "gocordis-framework", "gocordis-dependencies"):
+    assert absent not in page_ids, f"generic surface page '{absent}' exists but is not declared"
+modules = json.load(urllib.request.urlopen(f"{url}/api/ui/client-modules"))["data"]["modules"]
+names = {module["name"] for module in modules}
+assert "industrial-designer" in names, names
+for absent in ("gocordis-control-plane-ui", "gocordis-insight-ui"):
+    assert absent not in names, f"generic surface module '{absent}' exists but is not declared"
+plugins = json.load(urllib.request.urlopen(f"{url}/api/plugins"))["data"]
+print("==> manifest-driven composition verified:",
+      sorted(entry["id"] for entry in plugins))
+PY
+
 # The product path must prove the client module comes from the installed
 # industrial.ui package, not from a host-side directory or pre-registration.
 MODULE_URL=$(curl -fsS "$URL/api/ui/client-modules" | python3 -I -c '

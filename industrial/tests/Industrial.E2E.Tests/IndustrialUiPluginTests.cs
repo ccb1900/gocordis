@@ -6,7 +6,7 @@ using Gocordis.Extensions;
 using Gocordis.Platform;
 using Gocordis.Plugins;
 using Industrial.Contracts;
-using Industrial.Host;
+using Industrial.TestSupport;
 using Industrial.Plugins;
 using Microsoft.EntityFrameworkCore;
 

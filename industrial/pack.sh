@@ -20,8 +20,10 @@ CLI=(dotnet "$ROOT/tools/Gocordis.Cli/bin/Debug/net10.0/Gocordis.Cli.dll")
 # Native SQLite assets are host process assets (not package payloads). Seed
 # them into the GENERIC platform output so packaged plugins can open the ledger,
 # and into both packaged-host TFMs: the Windows service runs the
-# net10.0-windows host, which has no other source for e_sqlite3.
-NATIVE_SRC="$ROOT/industrial/src/Industrial.Host/bin/Debug/net10.0/runtimes"
+# net10.0-windows host, which has no other source for e_sqlite3. Industrial
+# Persistence declares the SQLitePCLRaw native package, so its closure in the
+# integration-tests build is the source of truth for those assets.
+NATIVE_SRC="$ROOT/industrial/tests/Industrial.Integration.Tests/bin/Debug/net10.0/runtimes"
 PLATFORM_BIN="$ROOT/src/Gocordis.Platform/bin/Debug/net10.0"
 PACKAGED_HOST_BIN="$ROOT/industrial/src/Industrial.PackagedHost/bin/Debug/net10.0"
 PACKAGED_HOST_WINDOWS_BIN="$ROOT/industrial/src/Industrial.PackagedHost/bin/Debug/net10.0-windows"
@@ -127,6 +129,14 @@ import json, sys
 manifest = {
     "Id": "industrial-app", "Version": "1.0.0", "HostVersion": "1.0.0",
     "Plugins": [
+        # The composition statement itself: this application uses the builtin
+        # web transport (the /console HTTP surface) and its own industrial UI
+        # package. The GENERIC console surfaces — control-plane page,
+        # observation feed, insight canvas — are not part of this product, so
+        # they are absent from the manifest. No host switch forbids them;
+        # nothing unlisted exists. Kind=builtin entries are provided by the
+        # host itself; the package store never resolves them.
+        {"Id": "gocordis-web-console", "VersionRange": "[1.0,)", "Enabled": True, "Kind": "builtin"},
         {"Id": "industrial.resource", "VersionRange": "[1.0,2.0)", "Enabled": True},
         {"Id": "industrial.machine", "VersionRange": "[1.0,2.0)", "Enabled": True},
         {"Id": "industrial.credential", "VersionRange": "[1.0,2.0)", "Enabled": True},

@@ -10,14 +10,14 @@ var manifest = args.Length > 0 ? args[0] : throw new ArgumentException("manifest
 var store = args.Length > 1 ? args[1] : throw new ArgumentException("store path required");
 var address = args.Length > 2 ? args[2] : "http://127.0.0.1:0";
 
-// No raw factories: every industrial capability arrives through a real
-// .gocordis-plugin package and the host's single binder/composition root.
-// A product host ships only its packaged UI plus the web transport. The
-// generic console surface (control-plane page, observation feed, insight
-// canvas) polls hub queries this host does not implement — 404 noise.
+// No raw factories and no composition decisions: what this product IS lives
+// entirely in the manifest (gocordis.app.json) and its .gocordis-plugin
+// packages. The industrial manifest declares the builtin web transport
+// (gocordis-web-console) but not the generic console surfaces; the host has
+// no switch that could override that choice. This entry point is a pure
+// launch adapter: it only decides HOW the application starts.
 var options = new PlatformHostOptions(
-    manifest, store, Address: address, Host: UiHostKind.Web, HostVersion: "1.0.0",
-    GenericConsoleSurface: false);
+    manifest, store, Address: address, Host: UiHostKind.Web, HostVersion: "1.0.0");
 
 #if WINDOWS
 // One PlatformApplication, one Runtime, one lifecycle. The Windows service

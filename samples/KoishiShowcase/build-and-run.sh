@@ -58,6 +58,9 @@ path = sys.argv[1]
 manifest = {
     "Id": "koishi-showcase", "Version": "1.0.0", "HostVersion": "1.0.0",
     "Plugins": [
+        {"Id": "gocordis-web-console", "VersionRange": "[1.0,)", "Enabled": True, "Kind": "builtin"},
+        {"Id": "gocordis-control-plane-ui", "VersionRange": "[1.0,)", "Enabled": True, "Kind": "builtin"},
+        {"Id": "gocordis-insight-ui", "VersionRange": "[1.0,)", "Enabled": True, "Kind": "builtin"},
         {"Id": "koishi.vocabulary", "VersionRange": "[1.0,2.0)", "Enabled": True},
         {"Id": "koishi.database", "VersionRange": "[1.0,2.0)", "Enabled": True},
         {"Id": "koishi.adapter", "VersionRange": "[1.0,2.0)", "Enabled": True},

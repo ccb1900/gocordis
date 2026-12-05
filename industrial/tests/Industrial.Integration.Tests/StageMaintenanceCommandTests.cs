@@ -6,7 +6,7 @@ using Gocordis.Platform;
 using Gocordis.Plugins;
 using Industrial.Contracts;
 using Industrial.Core;
-using Industrial.Host;
+using Industrial.TestSupport;
 using Industrial.Persistence;
 using Industrial.Plugins;
 

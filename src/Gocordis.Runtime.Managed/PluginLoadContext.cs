@@ -168,39 +168,52 @@ public sealed class ManagedPluginLoader
             return false;
         }
 
+        // The gate guards only the ownership transition. Reclaiming a context
+        // needs process-wide GC rounds and must never run under this lock, or
+        // every other load/unload is blocked by one plugin's retirement.
+        var plugin = Detach(id);
+        if (plugin is null)
+        {
+            return false;
+        }
+
+        WaitForReclaim([(plugin.Id, plugin.ContextRef)]);
+        return true;
+    }
+
+    /// <summary>Removes a plugin from the owner table and schedules its ALC
+    /// unload. No GC here — the caller decides when to observe reclamation.</summary>
+    private LoadedManagedPlugin? Detach(string id)
+    {
         lock (_pluginsGate)
         {
             if (!_plugins.Remove(id, out var plugin))
             {
-                return false;
+                return null;
             }
 
             plugin.Context.Unload();
-            WaitForReclaim([(plugin.Id, plugin.ContextRef)]);
-            return true;
+            return plugin;
         }
     }
 
     public async ValueTask DisposeAsync()
     {
         List<(string Id, WeakReference Reference)> retiring;
-        string[] ids;
         lock (_pluginsGate)
         {
-            ids = [.. _plugins.Keys];
-            retiring = ids.Select(id => _plugins[id])
-                .Select(plugin => (plugin.Id, plugin.ContextRef))
+            retiring = _plugins.Values
+                .Select(plugin =>
+                {
+                    plugin.Context.Unload();
+                    return (plugin.Id, plugin.ContextRef);
+                })
                 .ToList();
+            _plugins.Clear();
         }
 
-        foreach (var id in ids)
-        {
-            Unload(id);
-        }
-
-        // Batched single wait: unload everything first, then observe one
-        // bounded reclaim for all of them instead of paying the GC loop per
-        // plugin during shutdown.
+        // One bounded reclaim for the whole table, outside the gate, instead
+        // of paying the GC loop once per plugin while holding it.
         WaitForReclaim(retiring);
         await ValueTask.CompletedTask;
     }

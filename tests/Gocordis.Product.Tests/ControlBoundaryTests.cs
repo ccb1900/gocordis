@@ -16,6 +16,29 @@ public sealed class ControlBoundaryTests
     private const string HostVersion = "1.0.0";
 
     [Fact]
+    public async Task CancellationBeforeGateEntryStillDisposesTheUploadStream()
+    {
+        using var temp = new TempDir();
+        var manifestPath = temp.At("app.json");
+        await new ApplicationManifest("boundary-app", "1.0.0", HostVersion, []).SaveAsync(manifestPath);
+        var store = new PluginStore(temp.At("store"), HostVersion);
+        await using var runtime = new Gocordis.Core.Runtime();
+        await using var registry = new PluginRegistry(runtime);
+        var control = new PluginControlService(manifestPath, store, registry);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var stream = new DisposalTrackingStream();
+
+        // The gate wait is cancelled before any permit is taken; ownership
+        // still requires the package stream to be released.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            control.UploadAsync(stream, "cancelled.gocordis-plugin", cts.Token));
+
+        Assert.True(stream.Disposed);
+    }
+
+    [Fact]
     public async Task RuntimeInstallOfUnsealedSharedContractRequiresHostRestart()
     {
         using var temp = new TempDir();
@@ -244,6 +267,23 @@ public sealed class ControlBoundaryTests
         {
             _catalog.Replace(_previous);
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class DisposalTrackingStream : MemoryStream
+    {
+        public bool Disposed { get; private set; }
+
+        public override ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return base.DisposeAsync();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = true;
+            base.Dispose(disposing);
         }
     }
 

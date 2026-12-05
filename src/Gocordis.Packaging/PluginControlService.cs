@@ -471,17 +471,26 @@ public sealed class PluginControlService : IPluginControlPlane
         Stream packageStream, string fileName, CancellationToken ct = default, string source = "api")
     {
         ArgumentNullException.ThrowIfNull(packageStream);
-        await _gate.WaitAsync(ct);
+        var acquired = false;
         try
         {
+            await _gate.WaitAsync(ct);
+            acquired = true;
             return await UploadCoreAsync(packageStream, fileName, ct, source);
         }
         finally
         {
-            _gate.Release();
+            // Only release a permit that was actually taken: WaitAsync may
+            // throw on cancellation before entering the gate.
+            if (acquired)
+            {
+                _gate.Release();
+            }
+
             // Ownership: the interface contract says this call consumes the
-            // stream. Disposing here guarantees the package file handle is
-            // released even when validation throws mid-read.
+            // stream. This covers cancellation while waiting for the gate as
+            // well as validation/read failures, so the package file handle is
+            // released before Windows deletes or restages the install dir.
             await packageStream.DisposeAsync();
         }
     }

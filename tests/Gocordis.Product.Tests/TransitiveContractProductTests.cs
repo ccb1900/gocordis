@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Gocordis.Core;
 using Gocordis.Packaging;
 using Gocordis.Platform;
@@ -75,11 +76,10 @@ public sealed class TransitiveContractProductTests
             Assert.Null(fc.Failure);
 
             // Re-load the provider: the chain reactivates automatically.
-            var replacement = app.CreateComponent(new PluginManifest(
-                "chain-a-2", "chain-a", true, new Dictionary<string, object?>(), [], [],
-                "1.0.0", a, null, "managed", "chaina.dll", "chaina.AComponent", [contract]));
-            await app.Runtime.LoadAsync(replacement);
-            await WaitFor(() => fb.State == FiberState.Active && fc.State == FiberState.Active);
+            // A ManagedPluginComponent holds its collectible ALC strongly, so
+            // keep the wrapper in a non-inlined frame: it must be unreachable
+            // before the workspace is deleted on Windows.
+            await ReactivateProviderAsync(app, a, contract, fb, fc);
             Assert.Equal("A→B→C", app.Console.Api.Query("chain/result")?["value"]?.GetValue<string>());
 
             await app.StopAsync();
@@ -284,6 +284,17 @@ public sealed class TransitiveContractProductTests
         var output = await stdout;
         var error = await stderr;
         Assert.True(process.ExitCode == 0, $"dotnet build failed in {directory}: {output}\n{error}");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task ReactivateProviderAsync(
+        PlatformApplication app, string payloadDir, string contract, Fiber fb, Fiber fc)
+    {
+        var replacement = app.CreateComponent(new PluginManifest(
+            "chain-a-2", "chain-a", true, new Dictionary<string, object?>(), [], [],
+            "1.0.0", payloadDir, null, "managed", "chaina.dll", "chaina.AComponent", [contract]));
+        await app.Runtime.LoadAsync(replacement);
+        await WaitFor(() => fb.State == FiberState.Active && fc.State == FiberState.Active);
     }
 
     private static async Task WaitFor(Func<bool> predicate)

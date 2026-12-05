@@ -15,6 +15,10 @@ public sealed class HmrManagedTests
     [Fact]
     public async Task HmrReloadReclaimsTheOldAssemblyLoadContext()
     {
+        // `using` disposals run in reverse declaration order. The staged
+        // module tree must outlive every ALC that maps a DLL from it, so it is
+        // declared before the loader and therefore deleted last on Windows.
+        using var temp = new TempDir();
         await using var runtime = new Gocordis.Core.Runtime();
         await using var registry = new PluginRegistry(runtime);
         await using var loader = new ManagedPluginLoader();
@@ -28,7 +32,6 @@ public sealed class HmrManagedTests
             return new ManagedPluginComponent(loader, plugin);
         });
 
-        using var temp = new TempDir();
         var v2 = temp.Path("v2");
         Directory.CreateDirectory(v2);
         var v1Path = SamplePath();
@@ -72,6 +75,10 @@ public sealed class HmrManagedTests
     [Fact]
     public async Task FailedManagedReloadKeepsTheOldFiberAndItsCollectibleContextAlive()
     {
+        // `using` disposals run in reverse declaration order. The staged
+        // module tree must outlive every ALC that maps a DLL from it, so it is
+        // declared before the loader and therefore deleted last on Windows.
+        using var temp = new TempDir();
         await using var runtime = new Gocordis.Core.Runtime();
         await using var registry = new PluginRegistry(runtime);
         await using var loader = new ManagedPluginLoader();
@@ -84,7 +91,6 @@ public sealed class HmrManagedTests
             return new ManagedPluginComponent(loader, plugin);
         });
 
-        using var temp = new TempDir();
         var bad = temp.Path("bad-module");
         Directory.CreateDirectory(bad);
         var badDll = Path.Combine(bad, "SamplePlugin.dll");

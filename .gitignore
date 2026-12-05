@@ -51,3 +51,4 @@ local-packages/
 
 # Uploaded review artifacts (not source)
 docs/gocordis-paper-chapter-coverage-matrix.md
+*.swp

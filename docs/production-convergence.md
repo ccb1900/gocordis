@@ -18,8 +18,8 @@
 |---|---|---|---|
 | D1 | V1 部署形态 | **共用 Go 现有生产目标表**（用户裁决 2026-12-05） | **已裁决：共用生产表** |
 | D2 | Go 兼容范围 | 承诺 **typed 四键 + file_key 数据模型**；不承诺全部 legacy JSON 表；历史台账/TOML 走显式迁移 | **已裁决（用户 2026-12-06 确认）**：现场仅 typed 四键 + file_key 表在用，legacy JSON 表已停用 |
-| D3 | 现场容量包络 | 最大文件字节、日行数、绑定数、目标数、并发、数据库版本、网络、完成时限、RPO/RTO 必须先填写 | **已填写（2026-12-06）**：无实时，仅采昨天及更早；80 台并发；每台 1 个目标库；目标库 PostgreSQL / MSSQL（版本按最近稳定版，现场未给具体号，当前 CI 基线为 SQL Server 2019，PostgreSQL 尚未纳入 CI）；网络千兆；最大文件 10 MB；完成时限 10 分钟；RPO = 0（不允许丢数据）；RTO = 24 小时（一天一次）。日行数有大有小、未固定。→ **性能门禁仍因缺实测证据未验收** |
-| D4 | P1 降级审批人 | 任何带限制发布需指定审批人；无审批人不得降级 | **未指定** |
+| D3 | 现场容量包络 | 最大文件字节、日行数、绑定数、目标数、并发、数据库版本、网络、完成时限、RPO/RTO 必须先填写 | **已填写（2026-12-06）**：无实时，仅采昨天及更早；80 台并发；每台 1 个目标库；目标库 PostgreSQL / MSSQL（版本按最近稳定版，现场未给具体号，当前 CI 基线为 SQL Server 2019 / PostgreSQL 16，PostgreSQL job 已补入 `database-evidence`，待候选提交重跑）；网络千兆；最大文件 10 MB；完成时限 10 分钟；RPO = 0（不允许丢数据）；RTO = 24 小时（一天一次）。日行数有大有小、未固定。→ **性能门禁仍因缺实测证据未验收** |
+| D4 | P1 降级审批人 | 任何带限制发布需指定审批人；无审批人不得降级 | **已指定：ccb1900（2026-12-06）** |
 
 D1 已裁决为**共用生产表**，由此产生三条硬约束：
 
@@ -41,6 +41,7 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 |---|---|---|---|
 | `windows-unc` | — | 远端 `6bfe54b` **passed**（本轮 run `475322*`） | 用户核对 |
 | `database-evidence` | SQL Server / Oracle / 多目标 | 远端 `6bfe54b` **failed**：`SqlServerConcurrentReplaceStaysUniqueAndRewritesEachFile` 真实 SQL Server 死锁；Oracle 两项 replace 用的 sink 未配置 `fileTable`。本地已按路径加事务级 `sp_getapplock` 并去除范围锁，SQL Server 用例连续 20 次通过；Oracle 夹具已补 `fileTable`，**待 CI 重跑** | run `475322*` |
+| `database-evidence` | PostgreSQL job | 新增 `postgres:16-alpine` 真实数据库 job，产出 `artifacts/postgresql-result.json`；**待候选提交重跑** | 工作流已补 |
 | `windows-dotnet` | `windows-tests` | 远端 `6bfe54b` **failed**：两项 replace 与一项取消恢复测试清理临时目录时 SQLite 句柄占用；慢速交付租约断言失败。本地已给测试连接补 `Pooling=false` 并延长租约观察窗口，**待 Windows CI 重跑** | run `475322*` |
 | `windows-unc-browser` | `wide-regression` | 远端 `6bfe54b` **failed**：`industrial/pack.sh` 用 `--no-restore`，CLI 缺 `project.assets.json`，插件打包阶段即失败，未进入浏览器交互验收。本地已补显式 restore，**待 CI 重跑** | run `475322*` |
 
@@ -98,6 +99,7 @@ P0-02 代码修复已完成但候选 CI 证据待更新；P0-01 的本地 SQLite
 ## 3. P1 — 可带限制发布
 
 每项必须同时具备**明确限制、监控告警、书面审批**，否则不得作为「通过」。
+审批人已按 D4 指定为 **ccb1900**（2026-12-06）；限制与告警齐备后由其书面批准带限制发布。
 
 | 项 | 限制 | 告警 | 代码位置 |
 |---|---|---|---|

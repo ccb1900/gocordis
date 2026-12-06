@@ -108,7 +108,9 @@ public sealed class DeliveryHeartbeatTests
         await using var runtime = CreateRuntime(temp.Root, sourceRoot, out var api, out var ledger,
             id => new DelegateSink(id, async (_, records, key, token) =>
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(2000), token);
+                // Longer than two full heartbeat intervals so a first poll that
+                // lands after the first renewal still observes a later increase.
+                await Task.Delay(TimeSpan.FromMilliseconds(5000), token);
                 var count = 0;
                 await foreach (var record in records.WithCancellation(token)) count++;
                 return new DeliveryResultRef(key, id, count);
@@ -124,7 +126,7 @@ public sealed class DeliveryHeartbeatTests
         {
             ["bindingId"] = "b-heartbeat",
         }).AsTask();
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(3);
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(8);
         while (DateTimeOffset.UtcNow < deadline && renewed is null)
         {
             var current = (await ledger.ListAllDeliveriesAsync())

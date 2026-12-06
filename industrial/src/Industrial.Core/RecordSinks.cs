@@ -944,7 +944,12 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
             alter.CommandText = $"IF COL_LENGTH(N'{Literal(_fileSchemaTable)}', N'file_key') IS NULL "
                                 + $"ALTER TABLE {ft} ADD file_key BIGINT NULL; "
                                 + $"IF COL_LENGTH(N'{Literal(_fileSchemaTable)}', N'business_group') IS NULL "
-                                + $"ALTER TABLE {ft} ADD business_group NVARCHAR(255) NULL;";
+                                + $"ALTER TABLE {ft} ADD business_group NVARCHAR(255) NULL; "
+                                // A narrow, deterministic seek key for same-path replacement.
+                                // NVARCHAR(1000) cannot be an index key; a persisted hash can.
+                                + $"IF COL_LENGTH(N'{Literal(_fileSchemaTable)}', N'path_key') IS NULL "
+                                + $"ALTER TABLE {ft} ADD [path_key] AS "
+                                + "CONVERT(BINARY(32), HASHBYTES('SHA2_256', [path])) PERSISTED;";
             try
             {
                 await alter.ExecuteNonQueryAsync(ct);
@@ -966,6 +971,10 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
             IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'{Literal("IX_" + _fileTable + "_source")}'
                 AND object_id=OBJECT_ID(N'{Literal(_fileSchemaTable)}'))
             CREATE INDEX [IX_{_fileTable}_source] ON {ft}(source_id) INCLUDE(file_key);
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'{Literal(_fileTable + "_path")}'
+                AND object_id=OBJECT_ID(N'{Literal(_fileSchemaTable)}'))
+            CREATE INDEX [{_fileTable}_path] ON {ft}(source_id, collection_date, path_key)
+                INCLUDE (file_key, collected_at);
             """;
         try
         {
@@ -996,6 +1005,32 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
             var value = await command.ExecuteScalarAsync(token);
             return value is null or DBNull ? null : Convert.ToInt64(value);
         }
+        if (_writeMode == "replace")
+        {
+            // A transaction-owned application lock serializes replacements of
+            // the SAME source/date/path. The previous WITH (UPDLOCK, HOLDLOCK)
+            // range scan also locked gaps belonging to other paths, so eight
+            // concurrent writers of different files deadlocked before they
+            // could insert. The lock is released on commit or rollback.
+            var pathHash = Convert.ToHexString(SHA256.HashData(
+                Encoding.UTF8.GetBytes(record.Source.RelativePath)));
+            await using (var appLock = connection.CreateCommand())
+            {
+                appLock.Transaction = (SqlTransaction?)transaction;
+                appLock.CommandText = """
+                    DECLARE @rc INT;
+                    EXEC @rc = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive',
+                         @LockOwner = 'Transaction', @LockTimeout = 10000;
+                    SELECT @rc;
+                    """;
+                appLock.Parameters.Add("@resource", System.Data.SqlDbType.NVarChar, 255).Value =
+                    $"gocordis-replace|{sourceId}|{date:yyyy-MM-dd}|{pathHash}";
+                var acquired = await appLock.ExecuteScalarAsync(ct);
+                if (acquired is null || Convert.ToInt32(acquired) < 0)
+                    throw new InvalidOperationException(
+                        $"timed out acquiring the same-path replace lock for '{record.Source.RelativePath}'");
+            }
+        }
         var existing = await LookupAsync(ct);
 
         if (_writeMode == "replace")
@@ -1004,8 +1039,13 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
             await using (var find = connection.CreateCommand())
             {
                 find.Transaction = (SqlTransaction?)transaction;
-                find.CommandText = $"SELECT TOP (1) file_key FROM {ft} WITH (UPDLOCK, HOLDLOCK) " +
-                    "WHERE source_id=@source AND collection_date=@date AND path=@path " +
+                // Seek the exact path through the narrow path_key index. The
+                // transaction-scoped app lock above provides the serialization
+                // that UPDLOCK/HOLDLOCK was meant to give, without taking
+                // serializable gap locks that deadlocked unrelated paths.
+                find.CommandText = $"SELECT TOP (1) file_key FROM {ft} " +
+                    "WHERE source_id=@source AND collection_date=@date " +
+                    "AND path_key=HASHBYTES('SHA2_256', @path) AND path=@path " +
                     "AND file_key IS NOT NULL ORDER BY collected_at DESC, file_key DESC;";
                 find.Parameters.Add("@source", System.Data.SqlDbType.NVarChar, 100).Value = sourceId;
                 find.Parameters.Add("@date", System.Data.SqlDbType.Date).Value = date;
@@ -1019,7 +1059,8 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
                 {
                     removeRows.Transaction = (SqlTransaction?)transaction;
                     removeRows.CommandText = $"DELETE FROM {_table} WHERE file_key IN " +
-                        $"(SELECT file_key FROM {ft} WHERE source_id=@source AND collection_date=@date AND path=@path);";
+                        $"(SELECT file_key FROM {ft} WHERE source_id=@source AND collection_date=@date " +
+                        "AND path_key=HASHBYTES('SHA2_256', @path) AND path=@path);";
                     removeRows.Parameters.Add("@source", System.Data.SqlDbType.NVarChar, 100).Value = sourceId;
                     removeRows.Parameters.Add("@date", System.Data.SqlDbType.Date).Value = date;
                     removeRows.Parameters.Add("@path", System.Data.SqlDbType.NVarChar, 1000).Value = record.Source.RelativePath;
@@ -1029,7 +1070,8 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
                 {
                     removeVersions.Transaction = (SqlTransaction?)transaction;
                     removeVersions.CommandText = $"DELETE FROM {ft} WHERE source_id=@source " +
-                        "AND collection_date=@date AND path=@path AND file_key<>@key;";
+                        "AND collection_date=@date AND path_key=HASHBYTES('SHA2_256', @path) " +
+                        "AND path=@path AND file_key<>@key;";
                     removeVersions.Parameters.Add("@source", System.Data.SqlDbType.NVarChar, 100).Value = sourceId;
                     removeVersions.Parameters.Add("@date", System.Data.SqlDbType.Date).Value = date;
                     removeVersions.Parameters.Add("@path", System.Data.SqlDbType.NVarChar, 1000).Value = record.Source.RelativePath;

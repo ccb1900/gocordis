@@ -37,11 +37,11 @@ D2 的兼容范围不能再按「只承诺 typed/file_key」裁剪——必须�
 
 | workflow | job | 结果 | 依据 |
 |---|---|---|---|
-| `ci` | `linux .NET + frontend` | 远端 `0ac167b0` **failure**：`PlatformRunnerAllowedHostFlagsReachTheRouteGuard` 断言退出码期望 0、实际 1；同 job 其余 .NET / 前端步骤通过。当前工作树该用例本机连续 10 次通过，失败异常输出已补强 | run `47501074896`，job `145615007667` |
-| `windows-dotnet` | `windows-tests` | 远端 `0ac167b0` **failure**：Industrial Integration 7/198 失败；1 项用 `File.ReadAllBytes` 读取 SQLite 文件时被占用，另 6 项在删除临时目录时目标 DB 句柄仍打开。当前工作树改为用 `PRAGMA journal_mode` 检查并对测试 SQLite 连接禁用池化；仍待 Windows 重跑 | run `47501074923`，job `145615007954` |
-| `database-evidence` | 4 个 job | 远端 `0ac167b0` success | run `47501074876` |
-| `windows-unc` | — | 远端 `0ac167b0` success | run `47501074751` |
-| `windows-unc-browser` | `wide-regression` | 远端 `0ac167b0` **failure**：两个 viewport project 共用固定凭证 ID，后跑项目读到版本 5、用例期望版本 2。当前工作树为各 project 隔离持久化 ID，并重新启用两个 viewport project；仍待 Windows UNC 浏览器重跑 | run `47501074837` |
+| `ci` | `linux .NET + frontend` | 远端 `6bfe54b` **passed**（本轮 run `475322*`） | 用户核对 |
+| `windows-unc` | — | 远端 `6bfe54b` **passed**（本轮 run `475322*`） | 用户核对 |
+| `database-evidence` | SQL Server / Oracle / 多目标 | 远端 `6bfe54b` **failed**：`SqlServerConcurrentReplaceStaysUniqueAndRewritesEachFile` 真实 SQL Server 死锁；Oracle 两项 replace 用的 sink 未配置 `fileTable`。本地已按路径加事务级 `sp_getapplock` 并去除范围锁，SQL Server 用例连续 20 次通过；Oracle 夹具已补 `fileTable`，**待 CI 重跑** | run `475322*` |
+| `windows-dotnet` | `windows-tests` | 远端 `6bfe54b` **failed**：两项 replace 与一项取消恢复测试清理临时目录时 SQLite 句柄占用；慢速交付租约断言失败。本地已给测试连接补 `Pooling=false` 并延长租约观察窗口，**待 Windows CI 重跑** | run `475322*` |
+| `windows-unc-browser` | `wide-regression` | 远端 `6bfe54b` **failed**：`industrial/pack.sh` 用 `--no-restore`，CLI 缺 `project.assets.json`，插件打包阶段即失败，未进入浏览器交互验收。本地已补显式 restore，**待 CI 重跑** | run `475322*` |
 
 ### 1.2 证据文件与绑定提交
 
@@ -60,7 +60,8 @@ D2 的兼容范围不能再按「只承诺 typed/file_key」裁剪——必须�
 - `dotnet build Gocordis.sln --nologo -m:1`：0 警告 / 0 错误（功能基线 `6bfe54b4`）
 - `DOTNET_ROLL_FORWARD=Major dotnet test Gocordis.sln --nologo --no-build -m:1`：702 passed / 1 skipped / 1 failed。`CrossBackendCapabilityTests.WasmTrapFailsTheProviderWhileWithdrawalOnlyPendsTheConsumer` 在全量并行下偶发读到中间态 `Unloading`（期望 `Pending`），单独重跑该用例通过；尚不能判定为产品缺陷，也**不能写成全绿**。
 - `industrial/Industrial.slnx`：build 0 warning / 0 error；在真实 SQL Server（容器 1433）+ MySQL（容器映射到 13306，本机 3306 已被 mysqld 占用）连接串下 Contract 2、E2E 6、Integration 205、Unit 133 全通过，共 346 passed / 0 skipped。`MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase` 全链路通过，含更正 / 重试后两个目标库的行计数。
-- `industrial/tests/Industrial.Database.Tests`（未纳入 `Industrial.slnx`）：真实 SQL Server / MySQL 同路径更正回归 11 passed；PostgreSQL / Oracle / Windows UNC 因缺各自环境变量 10 skipped。
+- `industrial/tests/Industrial.Database.Tests`（未纳入 `Industrial.slnx`，必须单独显式构建）：真实 SQL Server / MySQL 同路径更正回归 11 passed；`SqlServerConcurrentReplaceStaysUniqueAndRewritesEachFile` 修复后连续 20 次通过。PostgreSQL / Oracle / Windows UNC 因缺各自环境变量 10 skipped；Oracle 两项夹具已补 `fileTable`，仍需真实 Oracle 重跑。注意 `dotnet build industrial/Industrial.slnx` 不会更新该项目的输出目录，验证前须先显式构建它。
+- `industrial/pack.sh`：补显式 `dotnet restore`；`bash -n` 与 CLI restore 本机通过，Windows UNC 浏览器验收仍待 CI 重跑。
 - 本轮真实库首次失败是 `CountMySqlRowsAsync` 认证错误：`127.0.0.1:3306` 上已有本机 mysqld，连接打到本机服务而非临时容器；容器改映射 13306 后用例通过。此前 `Single(...)` 未找到记录的具体成因本轮未复现；相关断言已改为失败时输出 runs / files / deliveries 快照，可区分「发现阶段零文件」与「目标解析不匹配」。
 - `industrial/web` `tsc --noEmit`：通过
 - **本机为 macOS + .NET 11 roll-forward，Windows 文件锁行为本机无法证伪。**

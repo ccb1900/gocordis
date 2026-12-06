@@ -140,11 +140,13 @@ public sealed class OracleSinkTests
     public async Task AFailedReplaceDeliveryLeavesTheTargetExactlyAsItWas()
     {
         var table = "ORA_TX_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var fileTable = "ORA_TXFILES_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var date = new DateOnly(2026, 12, 1);
         var sink = new OracleRecordSink(ConnectionString, "oracle",
             SinkWriteOptions.From(new Dictionary<string, object?>
             {
-                ["table"] = table, ["writeMode"] = "replace", ["keyScope"] = "global",
+                ["table"] = table, ["fileTable"] = fileTable,
+                ["writeMode"] = "replace", ["keyScope"] = "global",
             }));
         RecordEnvelope Row(string id, string? late = null)
         {
@@ -187,6 +189,7 @@ public sealed class OracleSinkTests
         finally
         {
             await DropTableAsync(ConnectionString, table);
+            await DropTableAsync(ConnectionString, fileTable);
         }
     }
 
@@ -197,11 +200,13 @@ public sealed class OracleSinkTests
     public async Task ReplaceWithAColumnAppearingMidFileStillDeliversEveryRow()
     {
         var table = "ORA_DDL_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var fileTable = "ORA_DDLFILES_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var date = new DateOnly(2026, 12, 1);
         var sink = new OracleRecordSink(ConnectionString, "oracle",
             SinkWriteOptions.From(new Dictionary<string, object?>
             {
-                ["table"] = table, ["writeMode"] = "replace", ["keyScope"] = "global",
+                ["table"] = table, ["fileTable"] = fileTable,
+                ["writeMode"] = "replace", ["keyScope"] = "global",
             }));
         var identity = TypedRecord("x", "1", date).Source;
         RecordEnvelope Row(int index, bool late)
@@ -227,6 +232,7 @@ public sealed class OracleSinkTests
         finally
         {
             await DropTableAsync(ConnectionString, table);
+            await DropTableAsync(ConnectionString, fileTable);
         }
     }
 

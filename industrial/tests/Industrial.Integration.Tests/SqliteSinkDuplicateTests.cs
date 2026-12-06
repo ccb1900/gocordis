@@ -38,7 +38,7 @@ public sealed class SqliteSinkDuplicateTests
         await sink.WriteAsync("correction", OneRecord(correction, "corrected"), "correction-delivery");
 
         await using var connection = new SqliteConnection(
-            new SqliteConnectionStringBuilder { DataSource = temp.TargetPath }.ToString());
+            new SqliteConnectionStringBuilder { DataSource = temp.TargetPath, Pooling = false }.ToString());
         await connection.OpenAsync();
         Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM laser;"));
         Assert.Equal("corrected", await TextAsync(connection, "SELECT reading FROM laser;"));
@@ -64,7 +64,7 @@ public sealed class SqliteSinkDuplicateTests
         await replace.WriteAsync("correction", OneRecord(correction, "corrected"), "correction-retry");
 
         await using var connection = new SqliteConnection(
-            new SqliteConnectionStringBuilder { DataSource = temp.TargetPath }.ToString());
+            new SqliteConnectionStringBuilder { DataSource = temp.TargetPath, Pooling = false }.ToString());
         await connection.OpenAsync();
         Assert.Equal(1, await ScalarAsync(connection, "SELECT COUNT(*) FROM laser;"));
         Assert.Equal("corrected", await TextAsync(connection, "SELECT reading FROM laser;"));
@@ -92,7 +92,7 @@ public sealed class SqliteSinkDuplicateTests
     private static async Task<long> ReadFileKeyAsync(string path, string fileId)
     {
         await using var connection = new SqliteConnection(
-            new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         await connection.OpenAsync();
         return await ReadFileKeyAsync(connection, fileId);
     }

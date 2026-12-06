@@ -13,6 +13,7 @@ mkdir -p "$OUT/packages" "$STORE"
 # signal, so a lane never races another msbuild over the same obj trees.
 if [ "${GOCORDIS_SKIP_DOTNET_BUILD:-0}" != "1" ]; then
   DOTNET_CLI_USE_MSBUILD_SERVER=0 dotnet build "$ROOT/industrial/Industrial.slnx" --nologo -m:1 --disable-build-servers >/dev/null
+  DOTNET_CLI_USE_MSBUILD_SERVER=0 dotnet restore "$ROOT/tools/Gocordis.Cli/Gocordis.Cli.csproj" --nologo -v q --disable-build-servers
   DOTNET_CLI_USE_MSBUILD_SERVER=0 dotnet build "$ROOT/tools/Gocordis.Cli/Gocordis.Cli.csproj" --no-restore --nologo -v q --disable-build-servers
 fi
 CLI=(dotnet "$ROOT/tools/Gocordis.Cli/bin/Debug/net10.0/Gocordis.Cli.dll")

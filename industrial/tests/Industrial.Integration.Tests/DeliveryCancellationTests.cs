@@ -214,7 +214,23 @@ public sealed class DeliveryCancellationTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+            if (!Directory.Exists(Root)) return;
+            // Windows releases SQLite's WAL/shared-memory handles just after
+            // the last connection closes; deleting the directory in that
+            // window throws a sharing violation and would mask the real
+            // assertion. Retry briefly but still fail on a persistent leak.
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    Directory.Delete(Root, recursive: true);
+                    return;
+                }
+                catch (IOException) when (attempt < 20)
+                {
+                    Thread.Sleep(100);
+                }
+            }
         }
     }
 }

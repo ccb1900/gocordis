@@ -85,7 +85,7 @@ test("blank environment: UI creates UNC machine, credential and resource, reads 
   await expect(sourceRow).toContainText(/目录可访问|目录存在/);
 
   await page.goto("/industrial/wizard");
-  await page.getByLabel("任务名称").fill("UNC browser flow");
+  await page.getByLabel("任务名称").fill(`UNC browser flow ${suffix}`);
   await choose(page, "数据来源", `${sourceName} (filesystem.unc)`);
   await chooseAntdMany(page, "目标资源 ID 列表", [`${targetName} (sqlite)`]);
   await page.getByRole("button", { name: "创建并发布" }).click();
@@ -95,7 +95,15 @@ test("blank environment: UI creates UNC machine, credential and resource, reads 
   const wizardWorkflowId = new URL(page.url()).searchParams.get("workflowId");
   expect(wizardWorkflowId).toBeTruthy();
   await page.goto(`/industrial/designer?workflowId=${encodeURIComponent(wizardWorkflowId!)}`);
+  // The designer run is a synchronous command: wait for its response so a
+  // rejected command reports its diagnostic instead of surfacing as an empty
+  // collection poll.
+  const runResponse = page.waitForResponse(response =>
+    response.request().method() === "POST" &&
+    response.url().includes("/api/command/industrial/run-workflow"), { timeout: 120_000 });
   await page.getByRole("button", { name: /运\s*行/ }).click();
+  const runResult = await runResponse;
+  expect(runResult.ok(), await runResult.text()).toBe(true);
 
   await expect.poll(async () => {
     const rows = (await (await page.request.get("/api/query/industrial/collections")).json()).data;

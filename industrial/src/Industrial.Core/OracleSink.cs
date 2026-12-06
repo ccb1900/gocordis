@@ -418,10 +418,10 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
                 await using (var update = connection.CreateCommand())
                 {
                     update.Transaction = transaction;
-                    update.CommandText = $"UPDATE {_fileTable} SET FILE_ID=:file, RECORDS=0, HEADER=:header, " +
+                    update.CommandText = $"UPDATE {_fileTable} SET FILE_ID=:fid, RECORDS=0, HEADER=:header, " +
                         "PATH=:path, NAME=:name, COLLECTED_AT=:collected, BUSINESS_GROUP=:bgroup " +
                         "WHERE FILE_KEY=:k";
-                    update.Parameters.Add("file", OracleDbType.Varchar2).Value = fileId;
+                    update.Parameters.Add("fid", OracleDbType.Varchar2).Value = fileId;
                     update.Parameters.Add("header", OracleDbType.Varchar2).Value = SinkColumns.FileHeader(record);
                     update.Parameters.Add("path", OracleDbType.Varchar2).Value = record.Source.RelativePath;
                     update.Parameters.Add("name", OracleDbType.Varchar2).Value = Path.GetFileName(record.Source.RelativePath);

@@ -37,11 +37,12 @@ D2 的兼容范围不能再按「只承诺 typed/file_key」裁剪——必须�
 
 | workflow | job | 结果 | 依据 |
 |---|---|---|---|
-| `ci` | `linux .NET + frontend` | 远端 `6bfe54b` **passed**（本轮 run `475322*`） | 用户核对 |
 | `windows-unc` | — | 远端 `6bfe54b` **passed**（本轮 run `475322*`） | 用户核对 |
 | `database-evidence` | SQL Server / Oracle / 多目标 | 远端 `6bfe54b` **failed**：`SqlServerConcurrentReplaceStaysUniqueAndRewritesEachFile` 真实 SQL Server 死锁；Oracle 两项 replace 用的 sink 未配置 `fileTable`。本地已按路径加事务级 `sp_getapplock` 并去除范围锁，SQL Server 用例连续 20 次通过；Oracle 夹具已补 `fileTable`，**待 CI 重跑** | run `475322*` |
 | `windows-dotnet` | `windows-tests` | 远端 `6bfe54b` **failed**：两项 replace 与一项取消恢复测试清理临时目录时 SQLite 句柄占用；慢速交付租约断言失败。本地已给测试连接补 `Pooling=false` 并延长租约观察窗口，**待 Windows CI 重跑** | run `475322*` |
 | `windows-unc-browser` | `wide-regression` | 远端 `6bfe54b` **failed**：`industrial/pack.sh` 用 `--no-restore`，CLI 缺 `project.assets.json`，插件打包阶段即失败，未进入浏览器交互验收。本地已补显式 restore，**待 CI 重跑** | run `475322*` |
+
+**业务层 CI 只在 Windows 跑**：`.github/workflows/ci.yml` 的 Linux job 已移除，plugin-kit 测试、Console 测试/类型检查/生产构建与 .NET build/test 已迁入 `windows-dotnet.yml`（最终程序执行环境是 Windows）。`database-evidence` 与 `release` 仍在 Linux：数据库服务环境独立于执行宿主，发布打包也不要求 Windows runner。仓库没有 macOS 工作流。
 
 ### 1.2 证据文件与绑定提交
 
@@ -85,7 +86,7 @@ D2 的兼容范围不能再按「只承诺 typed/file_key」裁剪——必须�
 | P0-06 | Windows 服务最小权限 ACL 进入正式安装 | `industrial/deploy/windows/install-service.ps1`（现已配置 `sidtype restricted`、`obj= NT SERVICE\…`、`icacls` F/RX）；`industrial/e2e-windows-scm.ps1:171-189`（验收做法）；`service-config.example.json`（新增 `logsDir`） | `pwsh industrial/e2e-windows-scm.ps1`（真机） | 刷新后的 `artifacts/windows-scm-result.json`，并清除 `windows-scm-blocker.md` 的矛盾文本 | 安装脚本自动配置受限服务 SID + data/store/logs/source 的 `icacls`；卸载/重装保持密钥一致 | 代码已补，**待真机验收** |
 | P0-07 | 日志敏感信息扫描 | `industrial/src/Industrial.Core/SensitiveDataRedactor.cs`；`Industrial.Elsa` 错误出口；`CollectionLedger.cs`；`ResourceConnectionTester.cs` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | 安全扫描报告 | 注入测试密码后触发连接/解析/导入/FTP 失败，日志、审计、错误响应、导出均无敏感值 | 已加多格式脱敏、非回溯正则、超时安全降级、持久化/API 边界断言；新增 API 错误用例与完整套件通过。日志/审计/导出全链路注入扫描仍未关闭 |
 | P0-08 | UI：1366×768 现场走查 + 破坏性操作保护 | `industrial/web/playwright.config.ts`；`industrial/web/e2e/unc-browser-e2e.spec.ts`；`CredentialConsole.tsx`、`MachineConsole.tsx`、`ResourceConsole.tsx` | `npx playwright test`（两个 viewport project） | 绑定候选提交的走查记录 | 用户故事通过；删除确认可见；无横向溢出与按钮遮挡 | 本机 tsc/vitest/Playwright 清单通过，跨 viewport 固定 ID 冲突已隔离；仍待 Windows UNC 浏览器重跑和现场人工走查 |
-| P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/ci.yml`、`.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`release.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | 远端 `0ac167b0` 仍有 Linux/Windows/UNC-browser 失败；本地候选含未提交修复，**未开始候选 SHA 验收** |
+| P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`release.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | 远端 `6bfe54b`：`windows-dotnet` / `database-evidence` / `windows-unc-browser` 失败；本地修复已提交，**待候选提交重跑** |
 | P0-10 | Go 文件身份 / 解析语义兼容（RC 阻断，共用生产表） | C# `FileSource.cs` identity；Go `app/model/model.go` identity；`IndustrialDbContext.cs` HeaderCheck 默认；`EncodingCatalog.cs`；`SinkColumns.cs` bool/date/timestamp 解析 | 跨仓库黄金样本 + 同库重放 | 黄金样本报告 + 同库共存测试报告 | 同一文件双方身份字符串一致；Go 写→C# 重放、C# 写→Go 重放后行数与登记唯一；覆盖现场实际使用的目标数据库 | **实现层语义已对齐并有本地测试**：identity 为 `SourceID|完整路径|小写 SHA256`（无长度）；HeaderCheck 默认 strict；bool 对齐 Go `strconv.ParseBool`；encoding `auto` 对齐 BOM→严格 UTF-8→GB18030；日期与 timestamp 有 Go layout 测试。仍缺生产 Go 配置 `dedupe_content_hash` 实值、实际在用表/方言清单，以及真实 Go↔C# 同库历史数据重放；D2 未确认前仍是 RC 阻断 |
 
 P0-02 代码修复已完成但候选 CI 证据待更新；P0-01 的本地 SQLite 文件释放修复待 Windows CI；P0-10 的 identity、bool、auto encoding、strict 默认及 date/timestamp 格式已有本地语义测试，但生产表跨版本重放与现场配置仍阻断 RC。其他 P0 按各行状态跟踪，不能以本机绿色测试替代现场验收。

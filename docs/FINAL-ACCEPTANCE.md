@@ -175,15 +175,13 @@ wasm backend 内部以 `moduleGeneration`(ref + holders + committed)为身份:
 
 上表 Go 命令仅为冻结基线的本地历史证据，**不再进入 CI**。
 
-CI 配置已收敛为两个纯 .NET 工作流：
+业务层 CI 只保留 `.github/workflows/windows-dotnet.yml` 一个工作流：plugin-kit 测试、
+Console 测试/类型检查/生产构建、.NET build/test（含 Windows ALC 与 process `.exe` 路径）、
+Industrial 前端与 Industrial 解决方案测试。原 `ci.yml` 的 Linux job 已移除，业务层不再在
+Linux 或 macOS 上运行；最终程序执行环境是 Windows。
 
-- `.github/workflows/ci.yml`：plugin-kit 测试、Console 测试/类型检查/生产构建、
-  .NET solution + PlatformHost sample build/test（含 POSIX process fixture），保留 `ci` 状态名。
-- `.github/workflows/windows-dotnet.yml`：Console 生产构建、.NET build/test（含 Windows ALC
-  与 process `.exe` 路径）。
-
-`ci.yml` 中的 setup-go、Go build/vet/test/race 与 Windows Go 交叉编译 job 已全部移除；
-CI 不再安装 Go，也不运行任何 Go 命令。
+`database-evidence.yml`（真实数据库）与 `release.yml`（发布打包）仍在 Linux：数据库服务与
+打包环境不受执行宿主约束。CI 不再安装 Go，也不运行任何 Go 命令。
 
 ---
 

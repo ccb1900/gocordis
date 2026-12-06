@@ -39,11 +39,11 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 
 | workflow | job | 结果 | 依据 |
 |---|---|---|---|
-| `windows-unc` | — | 远端 `6bfe54b` **passed**（本轮 run `475322*`） | 用户核对 |
-| `database-evidence` | SQL Server / Oracle / 多目标 | 远端 `6bfe54b` **failed**：`SqlServerConcurrentReplaceStaysUniqueAndRewritesEachFile` 真实 SQL Server 死锁；Oracle 两项 replace 用的 sink 未配置 `fileTable`。本地已按路径加事务级 `sp_getapplock` 并去除范围锁，SQL Server 用例连续 20 次通过；Oracle 夹具已补 `fileTable`，**待 CI 重跑** | run `475322*` |
+| `windows-unc` | — | 候选 `de29fe5d` **passed** | run `47600741176` |
+| `database-evidence` | SQL Server / Oracle / 多目标 | 候选 `de29fe5d` **failed**：仅 `AFailedReplaceDeliveryLeavesTheTargetExactlyAsItWas` 抛 `ORA-01745: invalid host/bind variable name`（`OracleSink.cs` 的 `:key` 是 Oracle 保留字）；SQL Server 死锁与 Oracle `fileTable` 夹具问题已修复。已把两处 `:key` 改为 `:k`，**待 CI 重跑** | run `47600741159` |
 | `database-evidence` | PostgreSQL job | 新增 `postgres:16-alpine` 真实数据库 job，产出 `artifacts/postgresql-result.json`；**待候选提交重跑** | 工作流已补 |
-| `windows-dotnet` | `windows-tests` | 远端 `6bfe54b` **failed**：两项 replace 与一项取消恢复测试清理临时目录时 SQLite 句柄占用；慢速交付租约断言失败。本地已给测试连接补 `Pooling=false` 并延长租约观察窗口，**待 Windows CI 重跑** | run `475322*` |
-| `windows-unc-browser` | `wide-regression` | 远端 `6bfe54b` **failed**：`industrial/pack.sh` 用 `--no-restore`，CLI 缺 `project.assets.json`，插件打包阶段即失败，未进入浏览器交互验收。本地已补显式 restore，**待 CI 重跑** | run `475322*` |
+| `windows-dotnet` | `windows-tests` | 候选 `de29fe5d` **passed**：SQLite 句柄、租约续期修复有效 | run `47600741197` |
+| `windows-unc-browser` | `wide-regression` | 候选 `de29fe5d` **failed**：打包已正常，`shop-floor` 视口通过；`wide-regression` 视口在点击运行后第一个轮询沿用默认 5 秒超时，未等到采集记录（第二个轮询为 30 秒）。已把第一个轮询改为 30 秒，断言不变，**待 CI 重跑** | run `47600741248` |
 
 **业务层 CI 只在 Windows 跑**：`.github/workflows/ci.yml` 的 Linux job 已移除，plugin-kit 测试、Console 测试/类型检查/生产构建与 .NET build/test 已迁入 `windows-dotnet.yml`（最终程序执行环境是 Windows）。`database-evidence` 与 `release` 仍在 Linux：数据库服务环境独立于执行宿主，发布打包也不要求 Windows runner。仓库没有 macOS 工作流。
 

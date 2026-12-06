@@ -101,7 +101,7 @@ test("blank environment: UI creates UNC machine, credential and resource, reads 
     const rows = (await (await page.request.get("/api/query/industrial/collections")).json()).data;
     return rows.filter((row: { sourceResourceId: string; path: string }) =>
       row.sourceResourceId === sourceId && row.path.includes("recent.csv")).length;
-  }).toBeGreaterThan(0);
+  }, { timeout: 30_000 }).toBeGreaterThan(0);
   await expect.poll(async () => {
     const deliveries = (await (await page.request.get("/api/query/industrial/execution-center")).json())
       .data.deliveries;

@@ -420,14 +420,14 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
                     update.Transaction = transaction;
                     update.CommandText = $"UPDATE {_fileTable} SET FILE_ID=:file, RECORDS=0, HEADER=:header, " +
                         "PATH=:path, NAME=:name, COLLECTED_AT=:collected, BUSINESS_GROUP=:bgroup " +
-                        "WHERE FILE_KEY=:key";
+                        "WHERE FILE_KEY=:k";
                     update.Parameters.Add("file", OracleDbType.Varchar2).Value = fileId;
                     update.Parameters.Add("header", OracleDbType.Varchar2).Value = SinkColumns.FileHeader(record);
                     update.Parameters.Add("path", OracleDbType.Varchar2).Value = record.Source.RelativePath;
                     update.Parameters.Add("name", OracleDbType.Varchar2).Value = Path.GetFileName(record.Source.RelativePath);
                     update.Parameters.Add("collected", OracleDbType.TimeStamp).Value = DateTime.UtcNow;
                     update.Parameters.Add("bgroup", OracleDbType.Varchar2).Value = _options.BusinessGroup;
-                    update.Parameters.Add("key", OracleDbType.Int64).Value = retainedKey;
+                    update.Parameters.Add("k", OracleDbType.Int64).Value = retainedKey;
                     await update.ExecuteNonQueryAsync(ct);
                 }
                 return retainedKey;
@@ -476,7 +476,7 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
         command.Transaction = transaction;
         command.CommandText = $"UPDATE {_fileTable} SET RECORDS = :records, HEADER = :header, " +
                               "PATH = :path, NAME = :name, COLLECTED_AT = :collected, " +
-                              "BUSINESS_GROUP = :bgroup WHERE FILE_KEY = :key";
+                              "BUSINESS_GROUP = :bgroup WHERE FILE_KEY = :k";
         command.Parameters.Add("records", OracleDbType.Int32).Value = processed;
         command.Parameters.Add("header", OracleDbType.Varchar2).Value = SinkColumns.FileHeader(record);
         command.Parameters.Add("path", OracleDbType.Varchar2).Value = record.Source.RelativePath;
@@ -484,7 +484,7 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
             Path.GetFileName(record.Source.RelativePath);
         command.Parameters.Add("collected", OracleDbType.TimeStamp).Value = DateTime.UtcNow;
         command.Parameters.Add("bgroup", OracleDbType.Varchar2).Value = _options.BusinessGroup;
-        command.Parameters.Add("key", OracleDbType.Int64).Value = fileKey;
+        command.Parameters.Add("k", OracleDbType.Int64).Value = fileKey;
         await command.ExecuteNonQueryAsync(ct);
     }
 

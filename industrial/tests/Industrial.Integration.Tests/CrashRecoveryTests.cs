@@ -651,12 +651,16 @@ public sealed class CrashRecoveryTests
         var targetB = Path.Combine(temp.Root, "target-b.db");
         var ledgerPath = Path.Combine(temp.Root, "industrial-ledger.db");
         var marker = Path.Combine(temp.Root, "crash-ready");
-        var fixtureProject = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "../../../../Industrial.ProcessCrashFixture/Industrial.ProcessCrashFixture.csproj"));
+        // Execute the already-built fixture directly. `dotnet run` adds a
+        // nested MSBuild/launch pass that is pure overhead here and was the
+        // first thing to starve when several integration tests share a runner.
+        var fixtureDll = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "../../../../Industrial.ProcessCrashFixture/bin/Debug/net10.0/Industrial.ProcessCrashFixture.dll"));
 
         var start = new ProcessStartInfo("dotnet")
         {
-            Arguments = $"run --project \"{fixtureProject}\" --no-build -- \"{temp.Root}\"",
+            Arguments = $"\"{fixtureDll}\" \"{temp.Root}\"",
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -669,7 +673,9 @@ public sealed class CrashRecoveryTests
         {
             // Do not await stdout/stderr here: those tasks only complete after
             // the child exits, and this child is intentionally still alive.
-            Assert.True(await WaitForMarkerAsync(marker, TimeSpan.FromSeconds(60)),
+            // The marker is the synchronization point; this is only a safety
+            // valve for a child that failed to start on a loaded runner.
+            Assert.True(await WaitForMarkerAsync(marker, TimeSpan.FromSeconds(120)),
                 "crash fixture never reached its partial-write marker");
         }
         finally

@@ -1,1 +1,1 @@
-Windows real-machine SCM/ACL evidence has not been produced yet.
+Resolved: real-machine SCM/ACL evidence was produced on 2026-12-04 and is recorded in artifacts/windows-scm-result.json (service GocordisIndustrial, per-service SID ACL, sc.exe lifecycle). This file remains only as the fail-closed placeholder used by tools/release/test-report.sh when that result file is absent.

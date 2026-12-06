@@ -47,7 +47,7 @@ public sealed class ResourceReferenceGuardTests
         }
         finally
         {
-            try { Directory.Delete(root, true); } catch (IOException) { }
+            try { TempFiles.DeleteDirectory(root); } catch (IOException) { }
         }
     }
 
@@ -65,7 +65,7 @@ public sealed class ResourceReferenceGuardTests
         }
         finally
         {
-            try { Directory.Delete(root, true); } catch (IOException) { }
+            try { TempFiles.DeleteDirectory(root); } catch (IOException) { }
         }
     }
 
@@ -92,7 +92,7 @@ public sealed class ResourceReferenceGuardTests
         }
         finally
         {
-            try { Directory.Delete(root, true); } catch (IOException) { }
+            try { TempFiles.DeleteDirectory(root); } catch (IOException) { }
         }
     }
 

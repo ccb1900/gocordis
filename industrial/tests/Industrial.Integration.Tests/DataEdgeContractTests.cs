@@ -402,7 +402,7 @@ public sealed class DataEdgeContractTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+            if (Directory.Exists(Root)) TempFiles.DeleteDirectory(Root);
         }
     }
 }

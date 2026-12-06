@@ -34,6 +34,20 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: industrial/web/package-lock.json
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('industrial/web/package-lock.json') }}
+          restore-keys: playwright-${{ runner.os }}-
+      - name: Exclude workspace and temp from Defender scanning
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP
+          Add-MpPreference -ExclusionPath $env:TEMP
+
       - name: Run UNC browser E2E
         id: unc_browser_test
         shell: pwsh

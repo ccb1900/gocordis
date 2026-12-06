@@ -3,6 +3,7 @@ using Industrial.Core;
 using Industrial.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
+using Industrial.TestSupport;
 
 namespace Industrial.Tests;
 
@@ -148,7 +149,7 @@ public sealed class SqliteSinkDuplicateTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+            if (Directory.Exists(Root)) TempFiles.DeleteDirectory(Root);
         }
     }
 }

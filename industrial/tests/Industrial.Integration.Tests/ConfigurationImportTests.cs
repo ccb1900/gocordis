@@ -76,7 +76,7 @@ public sealed class ConfigurationImportTests
         }
         finally
         {
-            try { Directory.Delete(root, true); } catch (IOException) { }
+            try { TempFiles.DeleteDirectory(root); } catch (IOException) { }
         }
     }
 
@@ -168,7 +168,7 @@ public sealed class ConfigurationImportTests
         }
         finally
         {
-            try { Directory.Delete(root, true); } catch (IOException) { }
+            try { TempFiles.DeleteDirectory(root); } catch (IOException) { }
         }
     }
 

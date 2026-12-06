@@ -306,7 +306,7 @@ public sealed class CustomNodeHandlerTests
         public TempDir() => Directory.CreateDirectory(Root);
         public void Dispose()
         {
-            try { Directory.Delete(Root, true); } catch (IOException) { }
+            try { TempFiles.DeleteDirectory(Root); } catch (IOException) { }
         }
     }
 }

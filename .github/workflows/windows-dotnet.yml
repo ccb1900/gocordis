@@ -6,22 +6,28 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
+
 jobs:
-  windows-tests:
+  # Three independent lanes: a frontend failure no longer waits behind the
+  # 10-minute industrial suite, and the platform suite no longer waits for npm.
+  frontend:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
 
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: web/console/package-lock.json
+          cache-dependency-path: |
+            web/console/package-lock.json
+            web/plugin-kit/package-lock.json
+            industrial/web/package-lock.json
 
       - name: Plugin kit tests
         working-directory: web/plugin-kit
@@ -31,18 +37,66 @@ jobs:
         working-directory: web/console
         run: npm ci && npm test && npx tsc --noEmit && npm run build
 
+      - name: Industrial frontend build and tests
+        working-directory: industrial/web
+        run: npm ci && npm test -- --run && npx tsc --noEmit && npm run build
+
+  platform:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json', 'Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Exclude workspace and temp from Defender scanning
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP
+          Add-MpPreference -ExclusionPath $env:TEMP
+
       - name: Build (.NET solution)
         run: dotnet build Gocordis.sln --nologo -m:1
 
       - name: Test (.NET solution, Windows ALC and process paths)
-        run: dotnet test Gocordis.sln --nologo --no-build -m:1
+        run: dotnet test Gocordis.sln --nologo --no-build -m:1 --logger "console;verbosity=normal"
 
-      - name: Industrial frontend build and tests
-        working-directory: industrial/web
-        run: npm ci && npm test -- --run && npx tsc --noEmit && npm run build
+  industrial:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json', 'Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Exclude workspace and temp from Defender scanning
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP
+          Add-MpPreference -ExclusionPath $env:TEMP
 
       - name: Build (industrial solution)
         run: dotnet build industrial/Industrial.slnx --nologo -m:1
 
       - name: Test (industrial solution, Windows source and UNC paths)
-        run: dotnet test industrial/Industrial.slnx --nologo --no-build -m:1
+        run: dotnet test industrial/Industrial.slnx --nologo --no-build -m:1 --logger "console;verbosity=normal"

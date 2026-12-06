@@ -1,5 +1,6 @@
 using Industrial.Contracts;
 using Industrial.Core;
+using Industrial.TestSupport;
 
 namespace Industrial.Unit.Tests;
 
@@ -35,7 +36,7 @@ public sealed class CsvRecordReaderConfigTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            if (Directory.Exists(root)) TempFiles.DeleteDirectory(root);
         }
     }
 }

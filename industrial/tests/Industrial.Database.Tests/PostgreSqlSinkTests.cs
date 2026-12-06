@@ -1,6 +1,7 @@
 using Industrial.Contracts;
 using Industrial.Core;
 using Npgsql;
+using Industrial.TestSupport;
 
 namespace Industrial.Database.Tests;
 
@@ -66,7 +67,7 @@ public sealed class PostgreSqlSinkTests
             await using var command = cleanup.CreateCommand();
             command.CommandText = $"DROP TABLE IF EXISTS \"{table}\";";
             await command.ExecuteNonQueryAsync();
-            Directory.Delete(root, recursive: true);
+            TempFiles.DeleteDirectory(root);
         }
     }
 
@@ -102,7 +103,7 @@ public sealed class PostgreSqlSinkTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TempFiles.DeleteDirectory(root);
         }
     }
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Industrial.Contracts;
 using Industrial.Core;
+using Industrial.TestSupport;
 
 namespace Industrial.Unit.Tests;
 
@@ -39,7 +40,7 @@ public sealed class HeaderlessCsvAndDateTokenTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            if (Directory.Exists(root)) TempFiles.DeleteDirectory(root);
         }
     }
 
@@ -70,7 +71,7 @@ public sealed class HeaderlessCsvAndDateTokenTests
         }
         finally
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            if (Directory.Exists(root)) TempFiles.DeleteDirectory(root);
         }
     }
 

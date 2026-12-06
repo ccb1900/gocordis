@@ -126,7 +126,7 @@ public sealed class IndustrialResourceSharingTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TempFiles.DeleteDirectory(root);
         }
     }
 

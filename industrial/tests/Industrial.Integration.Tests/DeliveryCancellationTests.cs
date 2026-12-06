@@ -223,7 +223,7 @@ public sealed class DeliveryCancellationTests
             {
                 try
                 {
-                    Directory.Delete(Root, recursive: true);
+                    TempFiles.DeleteDirectory(Root);
                     return;
                 }
                 catch (IOException) when (attempt < 20)

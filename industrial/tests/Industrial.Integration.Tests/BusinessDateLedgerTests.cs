@@ -796,7 +796,7 @@ public sealed class BusinessDateLedgerTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Root)) Directory.Delete(Root, true);
+            if (Directory.Exists(Root)) TempFiles.DeleteDirectory(Root);
         }
     }
 }

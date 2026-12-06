@@ -2,6 +2,7 @@ using Industrial.Contracts;
 using Industrial.Core;
 using Industrial.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Industrial.TestSupport;
 
 namespace Industrial.Tests;
 
@@ -347,7 +348,7 @@ public sealed class DeliveryLeaseTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Root)) Directory.Delete(Root, true);
+            if (Directory.Exists(Root)) TempFiles.DeleteDirectory(Root);
         }
     }
 }

@@ -5,6 +5,7 @@ using Industrial.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Industrial.TestSupport;
 
 namespace Industrial.Tests;
 
@@ -122,7 +123,7 @@ public sealed class StoreInitializationTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Root)) Directory.Delete(Root, true);
+            if (Directory.Exists(Root)) TempFiles.DeleteDirectory(Root);
         }
     }
 }

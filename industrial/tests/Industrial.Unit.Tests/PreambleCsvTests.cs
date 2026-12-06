@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Industrial.Contracts;
 using Industrial.Core;
+using Industrial.TestSupport;
 
 namespace Industrial.Unit.Tests;
 
@@ -257,7 +258,7 @@ public sealed class PreambleCsvTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TempFiles.DeleteDirectory(root);
         }
     }
 
@@ -327,7 +328,7 @@ public sealed class PreambleCsvTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TempFiles.DeleteDirectory(root);
         }
     }
 }

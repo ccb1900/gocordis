@@ -37,7 +37,7 @@ public sealed class CsvImportTests
         }
         finally
         {
-            try { Directory.Delete(root, true); } catch (IOException) { }
+            try { TempFiles.DeleteDirectory(root); } catch (IOException) { }
         }
     }
 

@@ -23,4 +23,8 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Industrial.TestSupport/TempFiles.cs" Link="TempFiles.cs" />
+  </ItemGroup>
+
 </Project>

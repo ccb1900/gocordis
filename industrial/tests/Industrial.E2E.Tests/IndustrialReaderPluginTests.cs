@@ -115,7 +115,7 @@ public sealed class IndustrialReaderPluginTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TempFiles.DeleteDirectory(root);
         }
     }
 

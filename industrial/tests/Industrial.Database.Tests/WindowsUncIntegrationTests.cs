@@ -2,6 +2,7 @@ using Industrial.Contracts;
 using Industrial.Core;
 using Industrial.Persistence;
 using Microsoft.Data.Sqlite;
+using Industrial.TestSupport;
 
 namespace Industrial.Database.Tests;
 
@@ -63,7 +64,7 @@ public sealed class WindowsUncIntegrationTests
             // Windows keeps pooled SQLite handles alive briefly; release them
             // before removing the temporary database directory.
             SqliteConnection.ClearAllPools();
-            Directory.Delete(dbRoot, recursive: true);
+            TempFiles.DeleteDirectory(dbRoot);
         }
     }
 }

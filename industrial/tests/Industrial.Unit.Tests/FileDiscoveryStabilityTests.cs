@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Industrial.Contracts;
 using Industrial.Core;
+using Industrial.TestSupport;
 
 namespace Industrial.Unit.Tests;
 
@@ -179,7 +180,7 @@ public sealed class FileDiscoveryStabilityTests
                         File.SetUnixFileMode(directory,
                             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
                 }
-                Directory.Delete(Root, recursive: true);
+                TempFiles.DeleteDirectory(Root);
             }
         }
     }

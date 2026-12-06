@@ -68,7 +68,7 @@ public sealed class ExcelImportTests
         }
         finally
         {
-            try { Directory.Delete(root, true); } catch (IOException) { }
+            try { TempFiles.DeleteDirectory(root); } catch (IOException) { }
         }
     }
 

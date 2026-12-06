@@ -1,6 +1,7 @@
 using Industrial.Contracts;
 using Industrial.Core;
 using Industrial.Persistence;
+using Industrial.TestSupport;
 
 namespace Industrial.Tests;
 
@@ -561,7 +562,7 @@ public sealed class WorkflowValidationTests
         {
             if (Directory.Exists(Root))
             {
-                Directory.Delete(Root, recursive: true);
+                TempFiles.DeleteDirectory(Root);
             }
         }
     }

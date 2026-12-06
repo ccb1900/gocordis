@@ -56,7 +56,7 @@ public sealed class ProductionRootTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Path)) Directory.Delete(Path, recursive: true);
+            if (Directory.Exists(Path)) TempFiles.DeleteDirectory(Path);
         }
     }
 

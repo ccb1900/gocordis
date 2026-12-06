@@ -614,7 +614,7 @@ public sealed class BindingRunIntegrityTests
         public string Root { get; }
         public void Dispose()
         {
-            if (Directory.Exists(Root)) Directory.Delete(Root, true);
+            if (Directory.Exists(Root)) TempFiles.DeleteDirectory(Root);
         }
     }
 }

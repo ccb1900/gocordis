@@ -645,6 +645,6 @@ public sealed class ElsaPocTests
     {
         public TempDir() => Root = Path.Combine(Path.GetTempPath(), "industrial-elsa-" + Guid.NewGuid().ToString("N"));
         public string Root { get; }
-        public void Dispose() { if (Directory.Exists(Root)) Directory.Delete(Root, true); }
+        public void Dispose() { if (Directory.Exists(Root)) TempFiles.DeleteDirectory(Root); }
     }
 }

@@ -332,7 +332,7 @@ public sealed class IndustrialUiPluginTests
         {
             if (Directory.Exists(Root))
             {
-                Directory.Delete(Root, recursive: true);
+                TempFiles.DeleteDirectory(Root);
             }
         }
     }

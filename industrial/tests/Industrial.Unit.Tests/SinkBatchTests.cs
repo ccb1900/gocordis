@@ -1,5 +1,6 @@
 using Industrial.Contracts;
 using Industrial.Core;
+using Industrial.TestSupport;
 
 namespace Industrial.Unit.Tests;
 
@@ -50,7 +51,7 @@ public sealed class SinkBatchTests
         }
         finally
         {
-            try { Directory.Delete(root, true); } catch (IOException) { }
+            try { TempFiles.DeleteDirectory(root); } catch (IOException) { }
         }
     }
 

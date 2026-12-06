@@ -2,6 +2,7 @@ using Industrial.Contracts;
 using Industrial.Core;
 using Industrial.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Industrial.TestSupport;
 
 namespace Industrial.Tests;
 
@@ -159,7 +160,7 @@ public sealed class FinalizationAndRetryLedgerTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+            if (Directory.Exists(Root)) TempFiles.DeleteDirectory(Root);
         }
     }
 }

@@ -15,6 +15,16 @@ from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent / "Industrial.Integration.Tests" / "Industrial.Integration.Tests.csproj"
 
+# Tests whose wall time dominates a shard. Put one on each runner in a fixed
+# rotation; the rest stay hash-partitioned. Keep this list short and measured
+# (the normal-verbosity log reports each duration).
+HEAVY = [
+    "Industrial.Tests.BindingSchedulerTests.HundredBindingsScheduleWithBoundedConcurrencyAndIsolatedFailure",
+    "Industrial.Tests.BusinessDateLedgerTests.LongHistoryRangeResumesAcrossRestartWithoutDuplicateDeliveries",
+    "Industrial.Tests.CrashRecoveryTests.RealProcessKillRecoversOnlyTheIncompleteDelivery",
+    "Industrial.Tests.CollectionPipelineTests.RestartedRuntimeResumesFailedDeliveryFromLedger",
+]
+
 
 def list_tests() -> list[str]:
     result = subprocess.run(
@@ -38,10 +48,18 @@ def main() -> int:
         return 2
 
     tests = list_tests()
-    mine = [
-        name for name in tests
-        if int.from_bytes(hashlib.sha256(name.encode()).digest()[:4], "little") % total == shard
-    ]
+    present = set(tests)
+    heavy = [name for name in HEAVY if name in present]
+    unknown = [name for name in HEAVY if name not in present]
+    if unknown:
+        print(f"warning: heavy test not present: {unknown}", file=sys.stderr)
+
+    def bucket(name: str) -> int:
+        return int.from_bytes(hashlib.sha256(name.encode()).digest()[:4], "little") % total
+
+    mine = {name for index, name in enumerate(heavy) if index % total == shard}
+    mine.update(name for name in tests if name not in heavy and bucket(name) == shard)
+    mine = sorted(mine)
     print(f"shard {shard}/{total}: {len(mine)}/{len(tests)} tests")
     for name in mine:
         print(f"  {name}")

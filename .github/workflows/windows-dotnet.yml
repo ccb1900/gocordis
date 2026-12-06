@@ -99,8 +99,10 @@ jobs:
           Add-MpPreference -ExclusionPath $env:RUNNER_TEMP
           Add-MpPreference -ExclusionPath $env:TEMP
 
-      - name: Build (industrial integration project)
-        run: dotnet build industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj --nologo -m:1
+      - name: Build (industrial integration project and crash fixture)
+        run: |
+          dotnet build industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj --nologo -m:1
+          dotnet build industrial/tests/Industrial.ProcessCrashFixture/Industrial.ProcessCrashFixture.csproj --nologo -m:1
 
       - name: Test (industrial integration shard ${{ matrix.shard }}/4)
         run: python industrial/tests/run_shard.py ${{ matrix.shard }} 4

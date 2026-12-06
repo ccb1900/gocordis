@@ -25,13 +25,17 @@ public sealed class DeliveryHeartbeatTests
     {
         var renewals = 0;
         var cancelled = false;
+        var secondRenewal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var result = await DeliveryLeaseHeartbeat.RunAsync(
             "delivery-slow",
             async token =>
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromMilliseconds(220), token);
+                    // The second renewal is the synchronization point; a fixed
+                    // sleep depends on thread-pool scheduling and fails when a
+                    // shard runner is busy. The timeout is only a safety valve.
+                    await secondRenewal.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
                 }
                 catch (OperationCanceledException)
                 {
@@ -42,7 +46,8 @@ public sealed class DeliveryHeartbeatTests
             },
             _ =>
             {
-                Interlocked.Increment(ref renewals);
+                if (Interlocked.Increment(ref renewals) >= 2)
+                    secondRenewal.TrySetResult();
                 return ValueTask.FromResult(true);
             },
             TimeSpan.FromMilliseconds(60));

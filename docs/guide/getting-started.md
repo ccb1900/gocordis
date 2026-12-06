@@ -33,6 +33,7 @@ Gocordis 是一个插件化应用平台：一个 Runtime 负责生命周期，�
 可选：
 
 - **Node.js 22**：只有从源码重建前端时才需要。仓库已跟踪构建好的 ESM，直接运行宿主不需要 npm。
+- **Python 3**：`industrial/pack.sh` 用它生成产品 manifest；只跑平台/Showcase 不需要。
 - 浏览器：Chrome/Edge/Firefox 任一现代浏览器。
 
 构建整个解决方案：

@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "runner": "ubuntu-latest",
+  "workflow": "database-evidence",
+  "job": "PostgreSQL real-server integration",
+  "runId": 47652252228,
+  "jobId": "postgresql",
+  "url": "https://github.com/ccb1900/gocordis/actions/runs/47652252228",
+  "startedAt": "2026-12-06T12:59:32.986Z",
+  "completedAt": "2026-12-06T12:59:32.991Z",
+  "headSha": "6f36e0cee1a80e37697549704ef7fb347d445a61",
+  "conclusion": "success",
+  "test": "Industrial.Database.Tests.PostgreSqlSinkTests",
+  "command": "GOCORDIS_PG_CONNECTION=<real PostgreSQL> dotnet test industrial/tests/Industrial.Database.Tests/Industrial.Database.Tests.csproj --filter FullyQualifiedName~PostgreSqlSink",
+  "note": "Emitted by the workflow from context.sha; commit the downloaded artifact unchanged."
+}

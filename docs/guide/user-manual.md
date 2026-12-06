@@ -5,6 +5,8 @@
 > 语义权威是论文 *A Programming Paradigm for Spatiotemporal Composability*
 > （`docs/论文.pdf`）。工程约束见根目录 `AGENTS.md`，当前状态见 `docs/current-status.md`。
 
+第一次启动、想先跑起来：看 [`getting-started.md`](getting-started.md)。
+
 ## 1. 产品是什么
 
 Gocordis 是一个基于时空可组合运行时的 .NET 插件应用平台：

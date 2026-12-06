@@ -20,6 +20,7 @@ Web Console 是产品内置插件（`src/Gocordis.Builtin.WebConsole`）：`WebC
 
 ## 从此处开始
 
+- **快速开始（启动 / 使用 / 打包 / 排障）**：[`docs/guide/getting-started.md`](docs/guide/getting-started.md)
 - **当前状态 / 分支 / 验证计数 / 已知边界**：[`docs/current-status.md`](docs/current-status.md)
 - **V1 生产收敛（唯一事实源：裁决、P0/P1、证据、发布定义）**：[`docs/production-convergence.md`](docs/production-convergence.md)
 - **工业采集产品需求（当前基线）**：[`docs/product-requirements.md`](docs/product-requirements.md)

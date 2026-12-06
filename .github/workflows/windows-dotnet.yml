@@ -41,7 +41,7 @@ jobs:
         working-directory: industrial/web
         run: npm ci && npm test -- --run && npx tsc --noEmit && npm run build
 
-  platform:
+  windows-tests:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -73,7 +73,41 @@ jobs:
 
   industrial:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json', 'Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Exclude workspace and temp from Defender scanning
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE
+          Add-MpPreference -ExclusionPath $env:RUNNER_TEMP
+          Add-MpPreference -ExclusionPath $env:TEMP
+
+      - name: Build (industrial integration project)
+        run: dotnet build industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj --nologo -m:1
+
+      - name: Test (industrial integration shard ${{ matrix.shard }}/4)
+        run: python industrial/tests/run_shard.py ${{ matrix.shard }} 4
+
+  industrial-aux:
+    runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -98,5 +132,8 @@ jobs:
       - name: Build (industrial solution)
         run: dotnet build industrial/Industrial.slnx --nologo -m:1
 
-      - name: Test (industrial solution, Windows source and UNC paths)
-        run: dotnet test industrial/Industrial.slnx --nologo --no-build -m:1 --logger "console;verbosity=normal"
+      - name: Test (industrial unit, contract and E2E)
+        run: |
+          dotnet test industrial/tests/Industrial.Unit.Tests/Industrial.Unit.Tests.csproj --nologo --no-build -m:1 --logger "console;verbosity=normal"
+          dotnet test industrial/tests/Industrial.Contract.Tests/Industrial.Contract.Tests.csproj --nologo --no-build -m:1 --logger "console;verbosity=normal"
+          dotnet test industrial/tests/Industrial.E2E.Tests/Industrial.E2E.Tests.csproj --nologo --no-build -m:1 --logger "console;verbosity=normal"

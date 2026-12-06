@@ -123,12 +123,9 @@ public sealed class CrashRecoveryTests
                 ["resourceId"] = "source-1",
             }));
 
-            var sqlDelivery = (await ledger.ListAllDeliveriesAsync()).Single(
-                delivery => delivery.TargetId == "real-sqlserver");
-            var archiveDelivery = (await ledger.ListAllDeliveriesAsync()).Single(
-                delivery => delivery.TargetId == "archive");
-            var mysqlDelivery = (await ledger.ListAllDeliveriesAsync()).Single(
-                delivery => delivery.TargetId == "real-mysql");
+            var sqlDelivery = await OnlyDeliveryAsync(ledger, "real-sqlserver");
+            var archiveDelivery = await OnlyDeliveryAsync(ledger, "archive");
+            var mysqlDelivery = await OnlyDeliveryAsync(ledger, "real-mysql");
             Assert.Equal(CollectionStatus.Succeeded, sqlDelivery.Status);
             Assert.Equal(CollectionStatus.Succeeded, archiveDelivery.Status);
             Assert.Equal(CollectionStatus.Failed, mysqlDelivery.Status);
@@ -161,9 +158,7 @@ public sealed class CrashRecoveryTests
                     ["table"] = mysqlTable,
                 },
             });
-            var failed = (await ledger.ListAllDeliveriesAsync()).Single(
-                delivery => delivery.TargetId == "real-mysql" &&
-                            delivery.Status == CollectionStatus.Failed);
+            var failed = await OnlyDeliveryAsync(ledger, "real-mysql", CollectionStatus.Failed);
             Assert.True(await api.ExecuteAsync("industrial/retry-failed", new JsonObject
             {
                 ["deliveryId"] = failed.Id,
@@ -174,10 +169,9 @@ public sealed class CrashRecoveryTests
         Assert.Single(archiveFiles);
         await Compose(temp.Root, factories, async (_, _, _, ledger, _, _) =>
         {
-            var deliveries = await ledger.ListAllDeliveriesAsync();
-            var sql = deliveries.Single(delivery => delivery.TargetId == "real-sqlserver");
-            var archive = deliveries.Single(delivery => delivery.TargetId == "archive");
-            var mysql = deliveries.Single(delivery => delivery.TargetId == "real-mysql");
+            var sql = await OnlyDeliveryAsync(ledger, "real-sqlserver");
+            var archive = await OnlyDeliveryAsync(ledger, "archive");
+            var mysql = await OnlyDeliveryAsync(ledger, "real-mysql");
             Assert.Equal(CollectionStatus.Succeeded, sql.Status);
             Assert.Equal(CollectionStatus.Succeeded, archive.Status);
             Assert.Equal(CollectionStatus.Succeeded, mysql.Status);
@@ -744,6 +738,32 @@ public sealed class CrashRecoveryTests
     {
         await using var db = IndustrialStore.CreateTarget(path);
         return await db.Records.AsNoTracking().CountAsync();
+    }
+
+    /// <summary>A bare Single(...) only reports "no matching element" and hides
+    /// whether discovery, target resolution or delivery creation was at fault.
+    /// Real-database failures must carry the ledger state that explains them.</summary>
+    private static async Task<FileDelivery> OnlyDeliveryAsync(
+        ICollectionLedger ledger, string targetId, string? status = null)
+    {
+        var deliveries = await ledger.ListAllDeliveriesAsync();
+        var matches = deliveries.Where(delivery =>
+            delivery.TargetId == targetId &&
+            (status is null || delivery.Status == status)).ToArray();
+        if (matches.Length == 1) return matches[0];
+        var runs = await ledger.ListRunsPageAsync(0, 10);
+        var files = await ledger.ListAllFilesAsync();
+        throw new InvalidOperationException(
+            $"Expected exactly one delivery for target '{targetId}'" +
+            (status is null ? string.Empty : $" with status '{status}'") +
+            $", found {matches.Length}.\n" +
+            "Runs: " + string.Join(" | ", runs.Select(run =>
+                $"{run.Id}:{run.Status}:{run.Error ?? "<no error>"}:dates={run.BusinessDates ?? "<none>"}")) + "\n" +
+            "Files: " + string.Join(" | ", files.Select(file =>
+                $"{file.Identity.SourceResourceId}:{file.SourceDate:yyyy-MM-dd}:{file.Status}:{file.Identity.RelativePath}")) + "\n" +
+            "Deliveries: " + string.Join(" | ", deliveries.Select(delivery =>
+                $"{delivery.TargetId}:{delivery.Status}:attempts={delivery.Attempts}:" +
+                $"{delivery.Error ?? delivery.LastError ?? "<no error>"}")));
     }
 
     private static async Task RegisterTargetAsync(

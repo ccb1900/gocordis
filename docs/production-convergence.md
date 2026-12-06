@@ -1,7 +1,7 @@
 # Gocordis Industrial V1 — 生产收敛报告
 
 - 状态：**进行中**（生产阻断项未全部关闭，禁止宣告 1.0）
-- 审查基准：`dotnet` 分支；本轮本地 HEAD 为 `57dcdc8077d2159394954896be1548169c2791aa`，工作树含未提交改动，不能作为候选发布 SHA。已核对的远端 `dotnet` HEAD 为 `0ac167b0a2bbb9ebf953ab9a5078402df584a3a3`。
+- 审查基准：`dotnet` 分支；本轮验证的功能基线为 `6bfe54b43cfb3413fb4f27d4b24eebc2734b3f37`（含 `02b05699` 的同路径更正 / 审计链修复），测试诊断增强与本文事实刷新随本次提交落地；均不是候选发布 SHA。已核对的远端 `dotnet` HEAD 为 `0ac167b0a2bbb9ebf953ab9a5078402df584a3a3`。
 - 历史审查基准（仅作参考，不代表当前）：`b7c9749`、`dfc2f57c`、`0f5cfda2`
 - Go 只读对照仓库：`industrial-data-collector` @ `ccb81d3`（不作为开发目标）
 - 判据：**关闭已确认缺陷 / 补生产证据，不创造新设计方向**
@@ -57,12 +57,13 @@ D2 的兼容范围不能再按「只承诺 typed/file_key」裁剪——必须�
 
 ### 1.3 本机已验证
 
-- `dotnet build Gocordis.sln --nologo -m:1`：0 警告 / 0 错误
-- `DOTNET_ROLL_FORWARD=Major dotnet test Gocordis.sln --nologo --no-build -m:1`：703 passed / 1 skipped
-- `industrial/Industrial.slnx`：build 0 warning / 0 error；Contract 2、E2E 6、Integration 200、Unit 133 全通过，共 341 passed / 1 skipped。跳过的是需 SQL Server+MySQL 环境变量的 `MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase`；相同真实数据库部分失败用例已用本机 SQL Server + MySQL 容器单独通过。
+- `dotnet build Gocordis.sln --nologo -m:1`：0 警告 / 0 错误（功能基线 `6bfe54b4`）
+- `DOTNET_ROLL_FORWARD=Major dotnet test Gocordis.sln --nologo --no-build -m:1`：702 passed / 1 skipped / 1 failed。`CrossBackendCapabilityTests.WasmTrapFailsTheProviderWhileWithdrawalOnlyPendsTheConsumer` 在全量并行下偶发读到中间态 `Unloading`（期望 `Pending`），单独重跑该用例通过；尚不能判定为产品缺陷，也**不能写成全绿**。
+- `industrial/Industrial.slnx`：build 0 warning / 0 error；在真实 SQL Server（容器 1433）+ MySQL（容器映射到 13306，本机 3306 已被 mysqld 占用）连接串下 Contract 2、E2E 6、Integration 205、Unit 133 全通过，共 346 passed / 0 skipped。`MultiTargetPartialFailureRetriesOnlyTheFailedRealDatabase` 全链路通过，含更正 / 重试后两个目标库的行计数。
+- `industrial/tests/Industrial.Database.Tests`（未纳入 `Industrial.slnx`）：真实 SQL Server / MySQL 同路径更正回归 11 passed；PostgreSQL / Oracle / Windows UNC 因缺各自环境变量 10 skipped。
+- 本轮真实库首次失败是 `CountMySqlRowsAsync` 认证错误：`127.0.0.1:3306` 上已有本机 mysqld，连接打到本机服务而非临时容器；容器改映射 13306 后用例通过。此前 `Single(...)` 未找到记录的具体成因本轮未复现；相关断言已改为失败时输出 runs / files / deliveries 快照，可区分「发现阶段零文件」与「目标解析不匹配」。
 - `industrial/web` `tsc --noEmit`：通过
 - **本机为 macOS + .NET 11 roll-forward，Windows 文件锁行为本机无法证伪。**
-- 本轮 `industrial/Industrial.slnx` 完整结果：Contract 2、E2E 6、Integration 200 passed / 1 skipped、Unit 133 passed；新增 API 错误脱敏回归通过。跳过项为需 SQL Server+MySQL 环境变量的多目标测试，同一测试已用真实 SQL Server + MySQL 容器单独通过。
 - 本轮 `industrial/web`：Vitest 41 passed；`npm run build` 通过。Playwright 清单在两个 viewport project 各列出 102 条用例；本机未运行 Windows UNC 浏览器验收。
 - 本轮 Go 解析与 header 默认聚焦测试：26 passed；覆盖 Go bool/auto 编码、timestamp/date layout 和 MappingTransform 默认 strict。
 - 测试宿主在受限沙箱内因 loopback socket 权限失败；提权重跑后通过。完整验证须在候选提交和 CI 环境重发。
@@ -77,7 +78,7 @@ D2 的兼容范围不能再按「只承诺 typed/file_key」裁剪——必须�
 |---|---|---|---|---|---|---|
 | P0-01 | Windows 插件卸载/升级后 DLL 可立即删除 | `src/Gocordis.Runtime.Managed/PluginLoadContext.cs`（`Unload`/`Detach`/`WaitForReclaim`）；`src/Gocordis.Platform/PlatformApplication.cs`（`StopAsync` 释放顺序）；Industrial SQLite 文件锁 | `dotnet test Gocordis.sln --nologo --no-build -m:1`（workflow `windows-dotnet` / job `windows-tests`） | CI run + 聚焦文件释放门禁 | `windows-tests` 0 failed；临时目标库可在每个测试结束后立即删除 | 运行时 DLL 修复已提交；本轮补了 Industrial 测试连接 `Pooling=False` 和 SQLite PRAGMA 检查，远端仍在旧提交上，**待 Windows CI** |
 | P0-02 | 上传流在取消/异常时释放 | `src/Gocordis.Packaging/PluginControlService.cs` `UploadAsync`；回归测试 `tests/Gocordis.Product.Tests/ControlBoundaryTests.cs::CancellationBeforeGateEntryStillDisposesTheUploadStream` | 同上 | CI run | 取消 semaphore 等待时流被释放且未获取时不 `Release()` | 代码已修 + 测试通过，待 CI |
-| P0-03 | 更正文件状态机与多目标补偿 | `industrial/src/Industrial.Core/RecordSinks.cs`；`ExtendedIo.cs`；`OracleSink.cs`；`SinkWriteOptions.cs`；`IndustrialElsaComponent.Runs.cs` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` + 真实 SQL Server/MySQL 故障注入 | 状态机文档 + 故障注入测试报告 | 覆盖同内容重放、同路径新内容、迟到、手工更正、部分目标失败、崩溃恢复；书面决策为同路径替换、成功日期自动重开且留痕 | 真实 SQL Server + MySQL 的“仅重试失败目标”已单独通过；更正版本的自动发现/成功日期重开/审计链尚未实现，**未关闭** |
+| P0-03 | 更正文件状态机与多目标补偿 | `industrial/src/Industrial.Core/RecordSinks.cs`；`ExtendedIo.cs`；`OracleSink.cs`；`SinkWriteOptions.cs`；`IndustrialElsaComponent.Runs.cs`；`CollectionLedger.cs`（`CollectionDateCorrections`） | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` + 真实 SQL Server/MySQL 故障注入 | 状态机文档 + 故障注入测试报告（候选提交上重发） | 覆盖同内容重放、同路径新内容、迟到、手工更正、部分目标失败、崩溃恢复；书面决策为同路径替换、成功日期自动重开且留痕 | 同路径新内容身份识别、成功日期自动重开、有界审计链与五后端旧路径版本清理已实现并有回归；隔离容器下真实多目标故障注入 + SQL Server/MySQL 方言更正回归本机通过。仍缺绑定候选提交的状态机文档与故障注入报告，**未关闭（待 CI / 文档）** |
 | P0-04 | 调度/恢复失败结构化持久化 | `industrial/src/Industrial.Elsa/IndustrialElsaComponent.cs`；`IndustrialElsaComponent.BindingScheduler.cs`、`.Schedules.cs`、`.Runs.cs`、`.Recovery.cs`；`CollectionLedger.cs` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | 重启后可查询的失败证据 | 重启后仍能回答：哪些绑定连续失败、从何时、最后成功何时、是否重试中 | 绑定级 fire 摘要现从持久化 ledger 投影，新增重启后无 tick 查询测试；全局 `_lastRecovery` 和顶层 scheduler error 仍是进程内状态，**部分关闭** |
 | P0-05 | 备份恢复 + 主密钥恢复演练 | `industrial/src/Industrial.Core/CredentialVault.cs:15,30-46`；`industrial/deploy/windows/install-service.ps1:48`（密钥写注册表）；`industrial/docs/operations/field-deployment.md:71-83`（仅人工步骤）；Go 对照 `app/backup/backup.go` | 演练脚本/手册 + 空环境恢复 | 恢复演练报告（含实测 RPO/RTO） | 空目录恢复台账+密钥+配置后，原凭证可用，历史日期重放幂等 | 未关闭：本轮未执行空环境恢复；须在独立目录/目标数据库完成并记录 RPO/RTO |
 | P0-06 | Windows 服务最小权限 ACL 进入正式安装 | `industrial/deploy/windows/install-service.ps1`（现已配置 `sidtype restricted`、`obj= NT SERVICE\…`、`icacls` F/RX）；`industrial/e2e-windows-scm.ps1:171-189`（验收做法）；`service-config.example.json`（新增 `logsDir`） | `pwsh industrial/e2e-windows-scm.ps1`（真机） | 刷新后的 `artifacts/windows-scm-result.json`，并清除 `windows-scm-blocker.md` 的矛盾文本 | 安装脚本自动配置受限服务 SID + data/store/logs/source 的 `icacls`；卸载/重装保持密钥一致 | 代码已补，**待真机验收** |

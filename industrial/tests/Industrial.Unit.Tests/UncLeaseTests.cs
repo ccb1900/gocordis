@@ -32,9 +32,11 @@ public sealed class UncLeaseTests : IDisposable
     public async Task CredentialConflictIsReportedExplicitly()
     {
         var native = new FakeNetworkConnection { AddResult = 1219 };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Task.Run(() =>
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => Task.Run(() =>
             UncConnectionLease.Acquire(@"\\server\share", "user", "bad", null, native)));
-        Assert.Equal(0, native.Cancels);
+        // An unowned stale session is evicted before the conflict is
+        // reported; the fake still rejects the retry, so the error surfaces.
+        Assert.Equal(1, native.Cancels);
     }
 
     [Fact]
@@ -184,6 +186,44 @@ public sealed class UncLeaseTests : IDisposable
         await replacement.DisposeAsync();
     }
 
+    /// <summary>Reproduces the Windows redirector behaviour behind the UNC
+    /// browser E2E failure: a credential switch leaves the previous server
+    /// session alive until a second Cancel, so the next Add returns 1219.</summary>
+    [Fact]
+    public async Task StaleServerSessionIsEvictedWhenNoLeaseStillOwnsIt()
+    {
+        var native = new SessionNetworkConnection { StaleCancels = 1 };
+        var first = UncConnectionLease.Acquire(
+            @"\\server\share", "user-a", "secret-a", null, native);
+        await first.DisposeAsync();
+        Assert.Equal("user-a", native.CurrentUser);
+
+        var second = UncConnectionLease.Acquire(
+            @"\\server\share", "user-b", "secret-b", null, native);
+        Assert.Equal("user-b", native.CurrentUser);
+        Assert.Equal(3, native.Adds); // direct add, 1219, retry after eviction
+        Assert.Equal(2, native.Cancels); // owner cancel, forced eviction
+        await second.DisposeAsync();
+        Assert.Null(native.CurrentUser);
+    }
+
+    [Fact]
+    public async Task ActiveLeaseWithAnotherCredentialIsNeverEvicted()
+    {
+        var native = new SessionNetworkConnection();
+        var first = UncConnectionLease.Acquire(
+            @"\\server\share", "user-a", "secret-a", null, native);
+
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => Task.Run(() =>
+            UncConnectionLease.Acquire(
+                @"\\server\share", "user-b", "secret-b", null, native)));
+
+        Assert.Equal("user-a", native.CurrentUser);
+        Assert.Equal(0, native.Cancels);
+        await first.DisposeAsync();
+        Assert.Equal(1, native.Cancels);
+    }
+
     private sealed class FakeNetworkConnection : INativeNetworkConnection
     {
         private readonly object _gate = new();
@@ -221,6 +261,49 @@ public sealed class UncLeaseTests : IDisposable
             ReleaseCancel?.Task.GetAwaiter().GetResult();
             lock (_gate) _calls.Add("Cancel:end");
             return 0;
+        }
+    }
+
+    private sealed class SessionNetworkConnection : INativeNetworkConnection
+    {
+        private readonly object _gate = new();
+        public int StaleCancels { get; set; }
+        public int Adds { get; private set; }
+        public int Cancels { get; private set; }
+        public string? CurrentUser { get; private set; }
+
+        public int Add(string remote, string userName, string password)
+        {
+            lock (_gate)
+            {
+                Adds++;
+                if (CurrentUser is null)
+                {
+                    CurrentUser = userName;
+                    return 0;
+                }
+                return string.Equals(CurrentUser, userName, StringComparison.Ordinal)
+                    ? 2250
+                    : 1219;
+            }
+        }
+
+        public int Cancel(string remote)
+        {
+            lock (_gate)
+            {
+                Cancels++;
+                if (CurrentUser is null) return 0;
+                // The redirector can keep a session alive past the first
+                // cancel; a second, forced cancel removes it.
+                if (StaleCancels > 0)
+                {
+                    StaleCancels--;
+                    return 0;
+                }
+                CurrentUser = null;
+                return 0;
+            }
         }
     }
 }

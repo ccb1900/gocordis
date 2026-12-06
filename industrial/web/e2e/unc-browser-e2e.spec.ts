@@ -167,6 +167,28 @@ test("blank environment: UI creates UNC machine, credential and resource, reads 
   }).toBe(true);
   await expect(sourceRow).toContainText(/目录可访问|目录存在/);
 
+  // Windows allows one credential per server per logon session (error 1219).
+  // Both viewport projects share this host and logon session, so leave the
+  // final identity on the account the next project starts from. Without this
+  // the second project's resource test can pass against the cached session and
+  // its first real run then fails at WNetAddConnection2.
+  await page.goto("/industrial/credentials");
+  await credentialRow.getByRole("button", { name: /轮\s*换/ }).click();
+  await page.getByLabel("用户名", { exact: true }).fill(userA);
+  await page.getByLabel("密码", { exact: true }).fill(passwordA);
+  await page.getByRole("dialog").getByRole("button", { name: /轮\s*换/ }).click();
+  await expect.poll(async () => {
+    const rows = (await (await page.request.get("/api/query/industrial/credentials")).json()).data;
+    return rows.find((row: { id: string }) => row.id === credentialId)?.version;
+  }).toBe(4);
+
+  await page.goto("/industrial/resources");
+  const restoredTest = page.waitForResponse(response =>
+    response.request().method() === "POST" &&
+    response.url().includes("/api/command/industrial/test-resource"));
+  await sourceRow.getByRole("button", { name: "测试连接" }).click();
+  expect((await restoredTest).ok()).toBe(true);
+
   // The workflow still references this resource: deletion must be refused.
   await sourceRow.getByRole("button", { name: /删\s*除/ }).click();
   await expect.poll(async () => {

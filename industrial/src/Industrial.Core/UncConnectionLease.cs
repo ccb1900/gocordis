@@ -50,10 +50,9 @@ public sealed class UncConnectionLease : IAsyncDisposable
         // 2250 means another handle in this logon session already mapped it.
         if (result is not (0 or 2250))
         {
-            throw new InvalidOperationException(
-                result == 1219
-                    ? "SMB credential conflict for the same server (error 1219)"
-                    : $"WNetAddConnection2 failed with {result}");
+            throw result == 1219
+                ? new CredentialConflictException(remote)
+                : new InvalidOperationException($"WNetAddConnection2 failed with {result}");
         }
     }
 
@@ -84,6 +83,7 @@ public sealed class UncConnectionLease : IAsyncDisposable
         var identity = $"{remote}|{account.ToUpperInvariant()}|{password}";
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
 
+        var connection = native ?? new WindowsNetworkConnection();
         var started = Stopwatch.GetTimestamp();
         var spin = new SpinWait();
         while (true)
@@ -113,8 +113,22 @@ public sealed class UncConnectionLease : IAsyncDisposable
 
                 if (!waitForCancel)
                 {
-                    var created = new UncConnectionLease(
-                        key, remote, account, password, native ?? new WindowsNetworkConnection());
+                    UncConnectionLease created;
+                    try
+                    {
+                        created = new UncConnectionLease(key, remote, account, password, connection);
+                    }
+                    catch (CredentialConflictException) when (!HasActiveSessionFor(remote))
+                    {
+                        // Windows keeps an SMB session for the logon session
+                        // after the last handle closes, and the redirector can
+                        // require a second, forced cancel before another
+                        // account may map the share. No live lease owns the
+                        // share here, so evict the stale session and retry
+                        // once. A conflict with a live lease stays fatal.
+                        connection.Cancel(remote);
+                        created = new UncConnectionLease(key, remote, account, password, connection);
+                    }
                     created._references = 1;
                     Sessions[key] = created;
                     return created;
@@ -199,6 +213,17 @@ public sealed class UncConnectionLease : IAsyncDisposable
         }
     }
 
+    private static bool HasActiveSessionFor(string remote)
+    {
+        foreach (var session in Sessions.Values)
+        {
+            if (session._state == SessionState.Active &&
+                string.Equals(session._remote, remote, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
     private static string NormalizeShareRoot(string uncPath)
     {
         if (string.IsNullOrWhiteSpace(uncPath) || !uncPath.StartsWith(@"\\", StringComparison.Ordinal))
@@ -215,6 +240,14 @@ public sealed class UncConnectionLease : IAsyncDisposable
         }
         return $@"\\{parts[0].ToLowerInvariant()}\{parts[1].ToLowerInvariant()}";
     }
+}
+
+/// <summary>A different account already owns this server in the logon
+/// session. The lease may evict a stale (unowned) session once; this type
+/// distinguishes that recoverable case from other native failures.</summary>
+internal sealed class CredentialConflictException(string remote)
+    : InvalidOperationException($"SMB credential conflict for the same server (error 1219): {remote}")
+{
 }
 
 public sealed class WindowsNetworkConnection : INativeNetworkConnection

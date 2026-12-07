@@ -13,6 +13,7 @@ public sealed class BackupRestoreDrillTests
     [Fact]
     public async Task EmptyDirectoryRestoreKeepsTheCommittedDateAndReplayIsIdempotent()
     {
+        var totalClock = Stopwatch.StartNew();
         using var temp = new BindingTestDir();
         var date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
         var targetDatabase = Path.Combine(temp.Root, "drill-target.db");
@@ -70,6 +71,9 @@ public sealed class BackupRestoreDrillTests
             var collectedDate = Assert.Single(await restoredLedger.ListDatesAsync(),
                 row => row.BusinessDate == date);
             Assert.Equal(CollectionDateStatus.Succeeded, collectedDate.Status);
+            Console.WriteLine(
+                $"DRILL_RESULT rpo=0 restore_ms={restoreClock.ElapsedMilliseconds} " +
+                $"rto_ms={totalClock.ElapsedMilliseconds}");
         }
         finally
         {

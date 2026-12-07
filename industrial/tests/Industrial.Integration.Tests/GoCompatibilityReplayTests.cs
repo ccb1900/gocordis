@@ -38,6 +38,16 @@ public sealed class GoMssqlFactAttribute : FactAttribute
     }
 }
 
+public sealed class GoMssqlWriteFactAttribute : FactAttribute
+{
+    public GoMssqlWriteFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GOCORDIS_GO_MSSQL_WRITE_CONNECTION")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GOCORDIS_GO_MSSQL_IDENTITY")))
+            Skip = "Set GOCORDIS_GO_MSSQL_WRITE_CONNECTION / IDENTITY for the C#-first MSSQL replay";
+    }
+}
+
 public sealed class GoWriteFactAttribute : FactAttribute
 {
     public GoWriteFactAttribute()
@@ -50,6 +60,27 @@ public sealed class GoWriteFactAttribute : FactAttribute
 
 public sealed class GoCompatibilityReplayTests
 {
+    [GoMssqlWriteFact]
+    public async Task CSharpWritesRealSampleForTheGoMssqlReplay()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_GO_MSSQL_WRITE_CONNECTION")!;
+        var key = Environment.GetEnvironmentVariable("GOCORDIS_GO_MSSQL_IDENTITY")!;
+        var table = Environment.GetEnvironmentVariable("GOCORDIS_GO_MSSQL_TABLE") ?? "laser_m307";
+        var registry = Environment.GetEnvironmentVariable("GOCORDIS_GO_MSSQL_FILE_TABLE") ?? "laser_files";
+        var rows = int.Parse(Environment.GetEnvironmentVariable("GOCORDIS_GO_MSSQL_ROWS") ?? "19");
+        var identity = new FileIdentity(key, key.Split('|')[1], 0, DateTimeOffset.UnixEpoch,
+            "sample", key.Split('|')[0]);
+
+        var sink = new SqlServerRecordSink(connectionString, "csharp-first", options:
+            new SinkWriteOptions("append", Table: table, FileTable: registry));
+        Assert.Equal(rows,
+            (await sink.WriteAsync("csharp-first", SampleRows(identity, rows), "csharp-first-key")).Records);
+        Assert.Equal(rows, await CountSqlServerAsync(connectionString,
+            $"SELECT COUNT(*) FROM dbo.[{table}];"));
+        Assert.Equal(1, await CountSqlServerAsync(connectionString,
+            $"SELECT COUNT(*) FROM dbo.[{registry}];"));
+    }
+
     [GoMssqlFact]
     public async Task CSharpReplayOfGoMssqlRegistryIsIdempotent()
     {

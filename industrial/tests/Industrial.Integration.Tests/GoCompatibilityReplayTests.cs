@@ -17,6 +17,16 @@ public sealed class GoReplayFactAttribute : FactAttribute
     }
 }
 
+public sealed class GoSampleFactAttribute : FactAttribute
+{
+    public GoSampleFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GOCORDIS_GO_SAMPLE_DB")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GOCORDIS_GO_SAMPLE_IDENTITY")))
+            Skip = "Set GOCORDIS_GO_SAMPLE_DB / GOCORDIS_GO_SAMPLE_IDENTITY after a Go run on real sample logs";
+    }
+}
+
 public sealed class GoWriteFactAttribute : FactAttribute
 {
     public GoWriteFactAttribute()
@@ -29,6 +39,30 @@ public sealed class GoWriteFactAttribute : FactAttribute
 
 public sealed class GoCompatibilityReplayTests
 {
+    [GoSampleFact]
+    public async Task CSharpReplayOfGoRealSampleRegistryIsIdempotent()
+    {
+        var database = Environment.GetEnvironmentVariable("GOCORDIS_GO_SAMPLE_DB")!;
+        var key = Environment.GetEnvironmentVariable("GOCORDIS_GO_SAMPLE_IDENTITY")!;
+        var table = Environment.GetEnvironmentVariable("GOCORDIS_GO_SAMPLE_TABLE") ?? "laser_m307";
+        var registry = Environment.GetEnvironmentVariable("GOCORDIS_GO_SAMPLE_FILE_TABLE") ?? "laser_files";
+        var sourceId = key.Split('|')[0];
+        var rows = int.Parse(Environment.GetEnvironmentVariable("GOCORDIS_GO_SAMPLE_ROWS") ?? "19");
+
+        var identity = new FileIdentity(key, key.Split('|')[1], 0, DateTimeOffset.UnixEpoch, "sample", sourceId);
+        var before = await ScalarAsync(database, $"SELECT COUNT(*) FROM {table};");
+        var fileKey = await ScalarAsync(database,
+            $"SELECT file_key FROM {registry} WHERE file_id='{Escape(key)}';");
+        Assert.True(fileKey > 0, "Go registry must contain the real sample file identity");
+
+        var sink = new SqliteRecordSink(database, options: new SinkWriteOptions(
+            "append", Table: table, FileTable: registry));
+        var replay = await sink.WriteAsync("real-sample-replay", SampleRows(identity, rows),
+            "real-sample-key");
+        Assert.Equal(0, replay.Records);
+        Assert.Equal(before, await ScalarAsync(database, $"SELECT COUNT(*) FROM {table};"));
+    }
+
     [GoWriteFact]
     public async Task CSharpWritesTheSharedSkeletonForTheGoReplay()
     {
@@ -66,6 +100,19 @@ public sealed class GoCompatibilityReplayTests
         Assert.Equal(1, await ScalarAsync(database, "SELECT COUNT(*) FROM source_files;"));
         Assert.Equal(keyBefore, await ScalarAsync(database,
             $"SELECT file_key FROM source_files WHERE file_id='{Escape(identity.Key)}';"));
+    }
+
+    private static async IAsyncEnumerable<RecordEnvelope> SampleRows(FileIdentity identity, int count)
+    {
+        var date = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
+        for (var index = 1; index <= count; index++)
+        {
+            await ValueTask.CompletedTask;
+            yield return new RecordEnvelope(new Dictionary<string, object?>
+            {
+                ["row_number"] = index,
+            }, identity, date, ["row_number"], date);
+        }
     }
 
     private static async IAsyncEnumerable<RecordEnvelope> Records(FileIdentity identity)

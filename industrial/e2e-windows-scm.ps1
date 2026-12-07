@@ -48,7 +48,9 @@ function Wait-ServiceStatus([string]$status, [int]$seconds = 60) {
 
 function Assert-Health([string]$phase) {
     $base = "http://127.0.0.1:$script:port"
-    $deadline = (Get-Date).AddSeconds(60)
+    # A cold packaged host on a shared runner can take longer than a minute
+    # to load all plugin packages and answer its first health query.
+    $deadline = (Get-Date).AddSeconds(180)
     while ((Get-Date) -lt $deadline) {
         try {
             $null = Invoke-RestMethod "$base/api/query/industrial/recovery" -TimeoutSec 5

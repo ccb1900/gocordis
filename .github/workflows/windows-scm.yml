@@ -57,3 +57,14 @@ jobs:
           name: windows-scm-evidence
           path: artifacts/windows-scm-result.json
           if-no-files-found: warn
+
+      - name: Upload SCM diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-scm-diagnostics
+          path: |
+            artifacts/windows-scm-run/**/logs/**
+            artifacts/windows-scm-run/**/host.err.log
+            artifacts/windows-scm-run/**/deploy/**
+          if-no-files-found: warn

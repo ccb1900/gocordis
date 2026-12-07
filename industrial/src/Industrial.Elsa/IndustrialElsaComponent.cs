@@ -497,8 +497,13 @@ public sealed partial class IndustrialElsaComponent : Component
                     };
                 }, owner);
                 api.RegisterQuery("industrial/recovery", () => _lastRecovery is null
-                    ? null
-                    : JsonNode.Parse(_lastRecovery), owner);
+                    ? (JsonNode)new JsonObject
+                    {
+                        ["expiredLeases"] = 0,
+                        ["recovered"] = 0,
+                        ["failures"] = new JsonArray(),
+                    }
+                    : JsonNode.Parse(_lastRecovery)!, owner);
                 api.RegisterCommand("industrial/inspect-instance", async payload =>
                 {
                     var body = payload as JsonObject;

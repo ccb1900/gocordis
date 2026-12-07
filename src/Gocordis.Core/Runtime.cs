@@ -1534,6 +1534,17 @@ public sealed class Runtime : IAsyncDisposable
         }, $"{activation.Fiber.Component.Name}.ApplyAsync");
     }
 
+    /// <summary>Cancellation during unwind is a signal, not a new outcome.
+    /// Teardown callbacks (notably Elsa's CancelWorkflow) can reject a state
+    /// transition that already happened, e.g. Faulted -> Cancelled. The fiber's
+    /// own terminal state stays authoritative; such callback errors must not
+    /// abort the rest of the LIFO unwind.</summary>
+    private static void CancelForUnwind(CancellationTokenSource source)
+    {
+        try { source.Cancel(); }
+        catch (AggregateException) { }
+    }
+
     private void StartUnwind(Fiber fiber, bool dependencyLoss)
     {
         var activation = fiber.CurrentActivation;
@@ -1548,14 +1559,14 @@ public sealed class Runtime : IAsyncDisposable
             // Inertial divert (paper §4.4): let the in-flight Apply land, then
             // its inverse is registered by StepInstalled before unwind runs.
             activation.UnwindRequested = true;
-            activation.Cancellation.Cancel();
+            CancelForUnwind(activation.Cancellation);
             return;
         }
 
         // Relied guard (paper Def 54): provider stays Active/Committed until
         // consumers and children finished teardown, so their Cleanup can
         // still Require the dependency.
-        activation.Cancellation.Cancel();
+        CancelForUnwind(activation.Cancellation);
 
         // O(affected consumers) instead of O(all fibers × all bindings).
         var consumers = ConsumersOf(fiber.Id, activation.Id)

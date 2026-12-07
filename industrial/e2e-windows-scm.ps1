@@ -165,6 +165,37 @@ $deployedConfig.environment | Add-Member -Force -MemberType NoteProperty `
 $deployedConfig | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $configPath -Encoding utf8
 $pwsh = (Get-Process -Id $PID).Path
 
+# Probe the packaged host interactively with the same inputs so a startup
+# failure is visible in redirected stdout/stderr instead of a silent service.
+Invoke-Step "interactive packaged host probe" {
+    $env:GOCORDIS_INDUSTRIAL_ROOT = $dataDir
+    $env:GOCORDIS_INDUSTRIAL_KEY = $secretKey
+    $env:GOCORDIS_INDUSTRIAL_SOURCE_ROOT = $sourceDir
+    $env:GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY = 'true'
+    $probeOut = Join-Path $logsDir 'probe.out.log'
+    $probeErr = Join-Path $logsDir 'probe.err.log'
+    $probe = Start-Process -FilePath (Get-Command dotnet.exe).Path `
+        -ArgumentList @($hostAssembly, (Join-Path $appDir 'gocordis.app.json'), (Join-Path $appDir 'store'), "http://127.0.0.1:$script:port") `
+        -PassThru -RedirectStandardOutput $probeOut -RedirectStandardError $probeErr
+    try {
+        $ready = $false
+        foreach ($attempt in 1..90) {
+            try {
+                $null = Invoke-RestMethod "http://127.0.0.1:$script:port/api/query/industrial/recovery" -TimeoutSec 2
+                $ready = $true
+                break
+            } catch { Start-Sleep -Milliseconds 500 }
+        }
+        if (-not $ready) {
+            Write-Host "probe stdout:"; Get-Content -LiteralPath $probeOut -Tail 40
+            Write-Host "probe stderr:"; Get-Content -LiteralPath $probeErr -Tail 40
+            throw "packaged host did not answer health interactively"
+        }
+    } finally {
+        if (-not $probe.HasExited) { Stop-Process -Id $probe.Id -Force }
+    }
+}
+
 Invoke-Step "install-service (sc.exe create + registry env + start)" {
     & $pwsh -NoProfile -File "$repo/industrial/deploy/windows/install-service.ps1" -Config $configPath -Force
     if ($LASTEXITCODE -ne 0) { throw "install-service.ps1 failed with $LASTEXITCODE" }

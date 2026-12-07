@@ -35,7 +35,9 @@ jobs:
           set -o pipefail
           dotnet test industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj \
             --no-build --nologo -m:1 \
-            --filter FullyQualifiedName~BackupRestoreDrillTests 2>&1 | tee drill.log
+            --logger 'console;verbosity=detailed' \
+            --filter FullyQualifiedName~BackupRestoreDrillTests > drill.log 2>&1
+          cat drill.log
 
       - name: Record simulated RPO/RTO evidence
         if: always()
@@ -45,7 +47,7 @@ jobs:
             const fs = require('fs');
             const passed = '${{ steps.drill.outcome }}' === 'success';
             const log = fs.existsSync('drill.log') ? fs.readFileSync('drill.log', 'utf8') : '';
-            const match = log.match(/DRILL_RESULT rpo=(\d+) restore_ms=(\d+) rto_ms=(\d+)/);
+            const match = log.match(/DRILL_RESULT\s+rpo=(\d+)\s+restore_ms=(\d+)\s+rto_ms=(\d+)/);
             const evidence = {
               status: passed && !!match ? 'passed' : 'failed',
               runner: 'ubuntu-latest',

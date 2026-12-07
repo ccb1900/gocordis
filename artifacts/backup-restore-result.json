@@ -1,0 +1,19 @@
+{
+  "status": "failed",
+  "runner": "ubuntu-latest",
+  "workflow": "backup-restore-drill",
+  "job": "simulated RPO/RTO drill",
+  "runId": 47842786198,
+  "jobId": "drill",
+  "url": "https://github.com/ccb1900/gocordis/actions/runs/47842786198",
+  "startedAt": "2026-12-07T14:31:54.619Z",
+  "completedAt": "2026-12-07T14:31:54.624Z",
+  "headSha": "5aeaea27425d7a11b937f811354f393a76b721d5",
+  "conclusion": "failure",
+  "test": "Industrial.Tests.BackupRestoreDrillTests",
+  "command": "dotnet test ... --filter FullyQualifiedName~BackupRestoreDrillTests",
+  "simulatedRpo": null,
+  "simulatedRestoreMs": null,
+  "simulatedRtoMs": null,
+  "note": "Simulated equivalent environment. NOT an on-site RPO/RTO measurement."
+}

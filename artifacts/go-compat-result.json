@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "runner": "ubuntu-latest",
+  "workflow": "go-compat",
+  "job": "Go/C# same-DB bidirectional replay",
+  "runId": 47842785858,
+  "jobId": "same-db-replay",
+  "url": "https://github.com/ccb1900/gocordis/actions/runs/47842785858",
+  "startedAt": "2026-12-07T14:31:53.919Z",
+  "completedAt": "2026-12-07T14:31:53.925Z",
+  "headSha": "5aeaea27425d7a11b937f811354f393a76b721d5",
+  "conclusion": "success",
+  "test": "GoCompatibilityReplayTests (Go->C# and C#->Go)",
+  "command": "bash industrial/scripts/go-compat-replay.sh go-baseline",
+  "note": "Equivalent SQLite environment; production table snapshot replay is a separate field acceptance."
+}

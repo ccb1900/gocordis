@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Industrial.Contracts;
+using Industrial.Core;
+using Industrial.Persistence;
 using Microsoft.Data.Sqlite;
 
 namespace Industrial.Tests;
@@ -79,6 +81,31 @@ public sealed class BackupRestoreDrillTests
         {
             if (Directory.Exists(backup)) Directory.Delete(backup, true);
         }
+    }
+
+    [Fact]
+    public async Task RestoredMasterKeyDecryptsTheBackedUpCredential()
+    {
+        using var temp = new BindingTestDir();
+        var ledger = Path.Combine(temp.Root, "credential-ledger.db");
+        var backup = Path.Combine(temp.Root, "credential-ledger.backup.db");
+        var key = System.Text.Encoding.UTF8.GetBytes("01234567890123456789012345678901");
+        const string secret = "restored-credential-secret";
+
+        var original = new CredentialVault(() => IndustrialStore.Create(ledger), key);
+        await original.PutAsync("drill-cred", "Drill", CredentialKinds.UsernamePassword, secret);
+        Assert.Equal(secret, await original.RevealAsync("drill-cred"));
+
+        File.Copy(ledger, backup, true);
+        File.Delete(ledger);
+        File.Copy(backup, ledger, true);
+
+        var restored = new CredentialVault(() => IndustrialStore.Create(ledger), key);
+        Assert.Equal(secret, await restored.RevealAsync("drill-cred"));
+
+        var wrongKey = System.Text.Encoding.UTF8.GetBytes("99999999999999999999999999999999");
+        var wrong = new CredentialVault(() => IndustrialStore.Create(ledger), wrongKey);
+        await Assert.ThrowsAnyAsync<Exception>(() => wrong.RevealAsync("drill-cred").AsTask());
     }
 
     private static async Task<int> CountRowsAsync(string database)

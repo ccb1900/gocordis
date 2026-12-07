@@ -1,7 +1,7 @@
 # Gocordis Industrial V1 — 生产收敛报告
 
 - 状态：**进行中**（生产阻断项未全部关闭，禁止宣告 1.0）
-- 审查基准：`dotnet` 分支；本轮验证的功能基线为 `6bfe54b43cfb3413fb4f27d4b24eebc2734b3f37`（含 `02b05699` 的同路径更正 / 审计链修复），测试诊断增强与本文事实刷新随本次提交落地；均不是候选发布 SHA。已核对的远端 `dotnet` HEAD 为 `0ac167b0a2bbb9ebf953ab9a5078402df584a3a3`。
+- 审查基准：`dotnet` 分支；本轮候选提交为 `6f36e0cee1a80e37697549704ef7fb347d445a61`（四个 CI 工作流全绿，证据 JSON 均绑定该 SHA），当前 HEAD 为 `336495aea908d497f6b0cb54d10543acc8a32967`（仅文档 / 指南更新，不改变功能）。`6bfe54b`、`0ac167b` 为历史基线，不代表当前状态。
 - 历史审查基准（仅作参考，不代表当前）：`b7c9749`、`dfc2f57c`、`0f5cfda2`
 - Go 只读对照仓库：`industrial-data-collector` @ `ccb81d3`（不作为开发目标）
 - 判据：**关闭已确认缺陷 / 补生产证据，不创造新设计方向**
@@ -18,7 +18,7 @@
 |---|---|---|---|
 | D1 | V1 部署形态 | **共用 Go 现有生产目标表**（用户裁决 2026-12-05） | **已裁决：共用生产表** |
 | D2 | Go 兼容范围 | 承诺 **typed 四键 + file_key 数据模型**；不承诺全部 legacy JSON 表；历史台账/TOML 走显式迁移 | **已裁决（用户 2026-12-06 确认）**：现场仅 typed 四键 + file_key 表在用，legacy JSON 表已停用 |
-| D3 | 现场容量包络 | 最大文件字节、日行数、绑定数、目标数、并发、数据库版本、网络、完成时限、RPO/RTO 必须先填写 | **已填写（2026-12-06）**：无实时，仅采昨天及更早；80 台并发；每台 1 个目标库；目标库 PostgreSQL / MSSQL（版本按最近稳定版，现场未给具体号，当前 CI 基线为 SQL Server 2019 / PostgreSQL 16，PostgreSQL job 已补入 `database-evidence`，待候选提交重跑）；网络千兆；最大文件 10 MB；完成时限 10 分钟；RPO = 0（不允许丢数据）；RTO = 24 小时（一天一次）。日行数有大有小、未固定。→ **性能门禁仍因缺实测证据未验收** |
+| D3 | 现场容量包络 | 最大文件字节、日行数、绑定数、目标数、并发、数据库版本、网络、完成时限、RPO/RTO 必须先填写 | **已填写（2026-12-06）**：无实时，仅采昨天及更早；80 台并发；每台 1 个目标库；目标库 PostgreSQL / MSSQL（版本按最近稳定版，现场未给具体号，当前 CI 基线为 SQL Server 2019 / PostgreSQL 16，PostgreSQL job 已在候选 `6f36e0ce` 通过）；网络千兆；最大文件 10 MB；完成时限 10 分钟；RPO = 0（不允许丢数据）；RTO = 24 小时（一天一次）。日行数有大有小、未固定。→ **性能门禁仍因缺实测证据未验收** |
 | D4 | P1 降级审批人 | 任何带限制发布需指定审批人；无审批人不得降级 | **已指定：ccb1900（2026-12-06）** |
 
 D1 已裁决为**共用生产表**，由此产生三条硬约束：
@@ -73,7 +73,7 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 | P0-07 | 日志敏感信息扫描 | `industrial/src/Industrial.Core/SensitiveDataRedactor.cs`；`Industrial.Elsa` 错误出口；`CollectionLedger.cs`；`ResourceConnectionTester.cs` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | 安全扫描报告 | 注入测试密码后触发连接/解析/导入/FTP 失败，日志、审计、错误响应、导出均无敏感值 | 已加多格式脱敏、非回溯正则、超时安全降级、持久化/API 边界断言；新增 API 错误用例与完整套件通过。日志/审计/导出全链路注入扫描仍未关闭 |
 | P0-08 | UI：1366×768 现场走查 + 破坏性操作保护 | `industrial/web/playwright.config.ts`；`industrial/web/e2e/unc-browser-e2e.spec.ts`；`CredentialConsole.tsx`、`MachineConsole.tsx`、`ResourceConsole.tsx` | `npx playwright test`（两个 viewport project） | 绑定候选提交的走查记录 | 用户故事通过；删除确认可见；无横向溢出与按钮遮挡 | `windows-unc-browser` 在 `6f36e0ce` 的 `shop-floor` 与 `wide-regression` 两个视口均 passed；删除确认与无横向溢出由该场景覆盖。**已关闭（CI）** |
 | P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`release.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | 候选 `6f36e0ce`：四个工作流全绿，证据 JSON 由 `context.sha` 发出并逐字提交。`release.yml` 为手动打包，未在本轮触发。**已关闭（除发布打包外）** |
-| P0-10 | Go 文件身份 / 解析语义兼容（RC 阻断，共用生产表） | C# `FileSource.cs` identity；Go `app/model/model.go` identity；`IndustrialDbContext.cs` HeaderCheck 默认；`EncodingCatalog.cs`；`SinkColumns.cs` bool/date/timestamp 解析 | 跨仓库黄金样本 + 同库重放 | 黄金样本报告 + 同库共存测试报告 | 同一文件双方身份字符串一致；Go 写→C# 重放、C# 写→Go 重放后行数与登记唯一；覆盖现场实际使用的目标数据库 | **实现层语义已对齐并有本地测试**：identity 为 `SourceID|完整路径|小写 SHA256`（无长度）；HeaderCheck 默认 strict；bool 对齐 Go `strconv.ParseBool`；encoding `auto` 对齐 BOM→严格 UTF-8→GB18030；日期与 timestamp 有 Go layout 测试。仍缺生产 Go 配置 `dedupe_content_hash` 实值、实际在用表/方言清单，以及真实 Go↔C# 同库历史数据重放；D2 未确认前仍是 RC 阻断 |
+| P0-10 | Go 文件身份 / 解析语义兼容（RC 阻断，共用生产表） | C# `FileSource.cs` identity；Go `app/model/model.go` identity；`IndustrialDbContext.cs` HeaderCheck 默认；`EncodingCatalog.cs`；`SinkColumns.cs` bool/date/timestamp 解析 | 跨仓库黄金样本 + 同库重放 | 黄金样本报告 + 同库共存测试报告 | 同一文件双方身份字符串一致；Go 写→C# 重放、C# 写→Go 重放后行数与登记唯一；覆盖现场实际使用的目标数据库 | **实现层语义已对齐并有本地测试**：identity 为 `SourceID|完整路径|小写 SHA256`（无长度）；HeaderCheck 默认 strict；bool 对齐 Go `strconv.ParseBool`；encoding `auto` 对齐 BOM→严格 UTF-8→GB18030；日期与 timestamp 有 Go layout 测试。D2 已确认，但仍缺生产 Go 配置 `dedupe_content_hash` 实值、实际在用表/方言清单，以及真实 Go↔C# 同库历史数据重放；**保持 RC 阻断** |
 
 P0-01/02/03/08/09 已在候选 `6f36e0ce` 上由 CI 证据关闭。仍阻断 RC 的是：P0-04（全局恢复/调度错误仍是进程内状态）、P0-05（空环境备份恢复与主密钥演练未执行，RPO=0 未证明）、P0-06（SCM 真机证据需在候选提交重跑）、P0-07（日志/审计/导出全链路敏感信息扫描未关闭）、P0-10（生产 Go↔C# 同库历史重放未执行）。其他 P0 按各行状态跟踪，不能以本机绿色测试替代现场验收。
 
@@ -86,7 +86,7 @@ P0-01/02/03/08/09 已在候选 `6f36e0ce` 上由 CI 证据关闭。仍阻断 RC 
 
 | 项 | 限制 | 告警 | 代码位置 |
 |---|---|---|---|
-| JSON 全量加载 | 用户 2026-12-06 确认现场量级不会 OOM，**接受** `JsonDocument.ParseAsync` 全量加载；上限按 D3 的 **10 MB** | 文件接近 10 MB 时告警 | `industrial/src/Industrial.Core/JsonRecordReader.cs:15-16`。CSV 读取器是逐行流式（`CsvRecordReader.cs:112-137`），JSON 读取器不是；「流式采集」指 CSV 路径，不等同于 JSON 全量加载已消除。仍需 D4 指定审批人方可带限制发布 |
+| JSON 全量加载 | 用户 2026-12-06 确认现场量级不会 OOM，**接受** `JsonDocument.ParseAsync` 全量加载；上限按 D3 的 **10 MB** | 文件接近 10 MB 时告警 | `industrial/src/Industrial.Core/JsonRecordReader.cs:15-16`。CSV 读取器是逐行流式（`CsvRecordReader.cs:112-137`），JSON 读取器不是；「流式采集」指 CSV 路径，不等同于 JSON 全量加载已消除。D4 已指定 ccb1900，限制与告警齐备后可带限制发布 |
 | Stage 校验结果缓存 | 大文件重复顺序 IO 暂时容忍 | Stage 目录磁盘水位 | `industrial/src/Industrial.Core/StageOutputStore.cs:181-219`（每消费者读两遍） |
 | 快照清理分页/按运行隔离 | 限制保留期 | 磁盘水位 + 非终态运行时长 | `industrial/src/Industrial.Core/SnapshotMaintenance.cs:56-75`（全量加载，非终态阻塞） |
 | 密钥版本与在线轮换 | V1 受控停机轮换 + 保留旧密钥恢复窗口 | 密钥到期提醒 | `CredentialVault.cs` |

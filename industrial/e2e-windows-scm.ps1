@@ -292,10 +292,10 @@ Invoke-Step "restart once more, then uninstall" {
     if ($leftover) { throw "service Environment registry value was not removed" }
 }
 
+$evidencePath = (Join-Path $repo "artifacts\windows-scm-result.json") -replace "\\", "/"
 $evidence = [ordered]@{
     status        = "passed"
     runner        = $env:COMPUTERNAME
-$evidencePath = (Join-Path $repo "artifacts\windows-scm-result.json") -replace "\\", "/"
     workflow      = "windows-scm"
     job           = "scm-acceptance"
     startedAt     = (Get-Item $configPath).CreationTime.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")

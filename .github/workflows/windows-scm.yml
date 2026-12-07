@@ -40,6 +40,12 @@ jobs:
         shell: pwsh
         run: dotnet build industrial/Industrial.slnx --nologo -m:1
 
+      # pack.sh is invoked by the acceptance script with
+      # GOCORDIS_SKIP_DOTNET_BUILD=1, so the CLI must be pre-built here.
+      - name: Build packaging CLI
+        shell: pwsh
+        run: dotnet build tools/Gocordis.Cli/Gocordis.Cli.csproj --nologo -m:1
+
       - name: Run Windows SCM/ACL acceptance
         shell: pwsh
         run: ./industrial/e2e-windows-scm.ps1

@@ -1,7 +1,7 @@
 # Gocordis Industrial V1 — 生产收敛报告
 
 - 状态：**进行中**（生产阻断项未全部关闭，禁止宣告 1.0）
-- 审查基准：`dotnet` 分支；本轮候选提交为 `6f36e0cee1a80e37697549704ef7fb347d445a61`（四个 CI 工作流全绿，证据 JSON 均绑定该 SHA），当前 HEAD 为 `336495aea908d497f6b0cb54d10543acc8a32967`（仅文档 / 指南更新，不改变功能）。`6bfe54b`、`0ac167b` 为历史基线，不代表当前状态。
+- 审查基准：`dotnet` 分支；本轮候选提交为 `5aeaea27`（七个 CI 工作流全绿，证据 JSON 均绑定该 SHA；`windows-scm` 真机验收也在该提交上通过）。`5aeaea27`、`5aeaea27`、`6bfe54b`、`0ac167b` 为历史候选 / 基线，不代表当前状态。
 - 历史审查基准（仅作参考，不代表当前）：`b7c9749`、`dfc2f57c`、`0f5cfda2`
 - Go 只读对照仓库：`industrial-data-collector` @ `ccb81d3`（不作为开发目标）
 - 判据：**关闭已确认缺陷 / 补生产证据，不创造新设计方向**
@@ -18,7 +18,7 @@
 |---|---|---|---|
 | D1 | V1 部署形态 | **共用 Go 现有生产目标表**（用户裁决 2026-12-05） | **已裁决：共用生产表** |
 | D2 | Go 兼容范围 | 承诺 **typed 四键 + file_key 数据模型**；不承诺全部 legacy JSON 表；历史台账/TOML 走显式迁移 | **已裁决（用户 2026-12-06 确认）**：现场仅 typed 四键 + file_key 表在用，legacy JSON 表已停用 |
-| D3 | 现场容量包络 | 最大文件字节、日行数、绑定数、目标数、并发、数据库版本、网络、完成时限、RPO/RTO 必须先填写 | **已填写（2026-12-06）**：无实时，仅采昨天及更早；80 台并发；每台 1 个目标库；目标库 PostgreSQL / MSSQL（版本按最近稳定版，现场未给具体号，当前 CI 基线为 SQL Server 2019 / PostgreSQL 16，PostgreSQL job 已在候选 `6f36e0ce` 通过）；网络千兆；最大文件 10 MB；完成时限 10 分钟；RPO = 0（不允许丢数据）；RTO = 24 小时（一天一次）。日行数有大有小、未固定。→ **性能门禁仍因缺实测证据未验收** |
+| D3 | 现场容量包络 | 最大文件字节、日行数、绑定数、目标数、并发、数据库版本、网络、完成时限、RPO/RTO 必须先填写 | **已填写（2026-12-06）**：无实时，仅采昨天及更早；80 台并发；每台 1 个目标库；目标库 PostgreSQL / MSSQL（版本按最近稳定版，现场未给具体号，当前 CI 基线为 SQL Server 2019 / PostgreSQL 16，PostgreSQL job 已在候选 `5aeaea27` 通过）；网络千兆；最大文件 10 MB；完成时限 10 分钟；RPO = 0（不允许丢数据）；RTO = 24 小时（一天一次）。日行数有大有小、未固定。→ **性能门禁仍因缺实测证据未验收** |
 | D4 | P1 降级审批人 | 任何带限制发布需指定审批人；无审批人不得降级 | **已指定：ccb1900（2026-12-06）** |
 
 D1 已裁决为**共用生产表**，由此产生三条硬约束：
@@ -39,10 +39,13 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 
 | workflow | job | 结果 | 依据 |
 |---|---|---|---|
-| `windows-dotnet` | `frontend` / `windows-tests` / integration shards / `industrial-aux` | 候选 `6f36e0ce` **passed**，302 s 墙钟；四个 shard 301/261/210/215 s，单元/契约/E2E 与平台测试并行 | run `47652252229` |
-| `database-evidence` | SQL Server / PostgreSQL / MySQL / Oracle / 多目标部分失败恢复 | 候选 `6f36e0ce` **passed** | run `47652252228` |
-| `windows-unc` | `unc-integration` | 候选 `6f36e0ce` **passed** | run `47652252168` |
-| `windows-unc-browser` | `shop-floor` + `wide-regression` | 候选 `6f36e0ce` **passed**（两个视口） | run `47652252192` |
+| `windows-dotnet` | `frontend` / `windows-tests` / integration shards / `industrial-aux` | 候选 `5aeaea27` **passed** | run `47842786476` |
+| `database-evidence` | SQL Server / PostgreSQL / MySQL / Oracle / 多目标部分失败恢复 | 候选 `5aeaea27` **passed** | run `47842785834` |
+| `windows-unc` | `unc-integration` | 候选 `5aeaea27` **passed** | run `47842785844` |
+| `windows-unc-browser` | `shop-floor` + `wide-regression` | 候选 `5aeaea27` **passed**（两个视口） | run `47842785752` |
+| `windows-scm` | `scm-acceptance` | 候选 `5aeaea27` **passed**：真实 SCM 安装/启动/停止/卸载 + 受限服务 SID + ACL | run `47842785754` / `47842789978` |
+| `go-compat` | Go/C# 同库双向重放 | 候选 `5aeaea27` **passed** | run `47842785858` |
+| `backup-restore-drill` | 模拟 RPO/RTO 空目录恢复演练 | 候选 `5aeaea27` **passed** | run `47842786198` |
 
 **业务层 CI 只在 Windows 跑**：`.github/workflows/ci.yml` 的 Linux job 已移除，plugin-kit 测试、Console 测试/类型检查/生产构建与 .NET build/test 已迁入 `windows-dotnet.yml`（最终程序执行环境是 Windows）。`database-evidence` 与 `release` 仍在 Linux：数据库服务环境独立于执行宿主，发布打包也不要求 Windows runner。仓库没有 macOS 工作流。
 
@@ -50,13 +53,15 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 
 | 证据 | 绑定提交 | 状态 |
 |---|---|---|
-| `artifacts/sqlserver-result.json`、`postgresql-result.json`、`mysql-result.json`、`oracle-result.json`、`multi-target-result.json` | `6f36e0ce` | passed，CI 发出后逐字提交 |
-| `artifacts/windows-unc-result.json` | `6f36e0ce` | passed |
-| `artifacts/windows-unc-browser-result.json` | `6f36e0ce` | passed（两个视口） |
-| `artifacts/windows-scm-result.json` | `a6ab8fa` | passed，但需在候选提交上由真机重跑刷新 |
+| `artifacts/sqlserver-result.json`、`postgresql-result.json`、`mysql-result.json`、`oracle-result.json`、`multi-target-result.json` | `5aeaea27` | passed，CI 发出后逐字提交 |
+| `artifacts/windows-unc-result.json` | `5aeaea27` | passed |
+| `artifacts/windows-unc-browser-result.json` | `5aeaea27` | passed（两个视口） |
+| `artifacts/windows-scm-result.json` | `5aeaea27` | passed，真机 SCM 在候选提交上重跑 |
+| `artifacts/go-compat-result.json` | `5aeaea27` | passed，Go↔C# 双向同库重放 |
+| `artifacts/backup-restore-result.json` | `5aeaea27` | passed，模拟 RPO/RTO（非现场实测） |
 | `artifacts/perf-baseline.json` | `77da264c` | 历史基准，非当前 HEAD |
 
-**候选验收证据已全部绑定 `6f36e0ce` 并由 CI 发出、逐字提交。** Windows SCM 真机证据仍绑定旧提交，必须在候选提交上重跑；P0-05 恢复演练与 P0-10 Go↔C# 同库重放尚无候选证据。
+**候选验收证据已全部绑定 `5aeaea27` 并由 CI 发出、逐字提交。** 现场生产表快照与现场 RPO/RTO 实测仍缺，不能由模拟值替代。
 
 ## 2. P0 — 生产发布阻断项
 
@@ -64,18 +69,18 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 
 | 编号 | 项 | 代码位置 | 测试命令 | 证据文件 | 通过条件 | 状态 |
 |---|---|---|---|---|---|---|
-| P0-01 | Windows 插件卸载/升级后 DLL 可立即删除 | `src/Gocordis.Runtime.Managed/PluginLoadContext.cs`（`Unload`/`Detach`/`WaitForReclaim`）；`src/Gocordis.Platform/PlatformApplication.cs`（`StopAsync` 释放顺序）；Industrial SQLite 文件锁 | `dotnet test Gocordis.sln --nologo --no-build -m:1`（workflow `windows-dotnet` / job `windows-tests`） | CI run + 聚焦文件释放门禁 | `windows-tests` 0 failed；临时目标库可在每个测试结束后立即删除 | 候选 `6f36e0ce` 的 `windows-tests` 0 failed；测试临时目录统一经 `TempFiles.DeleteDirectory` 有界重试，持久句柄仍失败。**已关闭（CI）** |
-| P0-02 | 上传流在取消/异常时释放 | `src/Gocordis.Packaging/PluginControlService.cs` `UploadAsync`；回归测试 `tests/Gocordis.Product.Tests/ControlBoundaryTests.cs::CancellationBeforeGateEntryStillDisposesTheUploadStream` | 同上 | CI run | 取消 semaphore 等待时流被释放且未获取时不 `Release()` | 候选 `6f36e0ce` CI green。**已关闭（CI）** |
-| P0-03 | 更正文件状态机与多目标补偿 | `industrial/src/Industrial.Core/RecordSinks.cs`；`ExtendedIo.cs`；`OracleSink.cs`；`SinkWriteOptions.cs`；`IndustrialElsaComponent.Runs.cs`；`CollectionLedger.cs`（`CollectionDateCorrections`） | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` + 真实 SQL Server/MySQL 故障注入 | `industrial/docs/architecture/correction-state-machine.md` + `artifacts/multi-target-result.json`（已绑定 `6f36e0ce`） | 覆盖同内容重放、同路径新内容、迟到、手工更正、部分目标失败、崩溃恢复；书面决策为同路径替换、成功日期自动重开且留痕 | 同路径新内容身份识别、成功日期自动重开、有界审计链与五后端旧路径版本清理已实现并有回归；隔离容器下真实多目标故障注入 + SQL Server/MySQL 方言更正回归本机通过。状态机文档已补齐；`multi-target-result.json` 在 `6f36e0ce` 由真实 SQL Server/MySQL 故障注入发出并逐字提交。**已关闭（CI）** |
-| P0-04 | 调度/恢复失败结构化持久化 | `industrial/src/Industrial.Elsa/IndustrialElsaComponent.cs`；`IndustrialElsaComponent.BindingScheduler.cs`、`.Schedules.cs`、`.Runs.cs`、`.Recovery.cs`；`CollectionLedger.cs`（`RuntimeDiagnostics`） | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | CI run + `RuntimeDiagnosticsTests`（重启后查询） | 重启后仍能回答：哪些绑定连续失败、从何时、最后成功何时、是否重试中 | 顶层恢复结果、调度器 tick 与错误已写盘并在重启时回填到 `industrial/recovery` / `industrial/binding-scheduler-status`；绑定级 fire 摘要本就在账本。CI `f3c549d8` 四工作流全绿；新增两条重启回归。**已关闭（CI）** |
+| P0-01 | Windows 插件卸载/升级后 DLL 可立即删除 | `src/Gocordis.Runtime.Managed/PluginLoadContext.cs`（`Unload`/`Detach`/`WaitForReclaim`）；`src/Gocordis.Platform/PlatformApplication.cs`（`StopAsync` 释放顺序）；Industrial SQLite 文件锁 | `dotnet test Gocordis.sln --nologo --no-build -m:1`（workflow `windows-dotnet` / job `windows-tests`） | CI run + 聚焦文件释放门禁 | `windows-tests` 0 failed；临时目标库可在每个测试结束后立即删除 | 候选 `5aeaea27` 的 `windows-tests` 0 failed；测试临时目录统一经 `TempFiles.DeleteDirectory` 有界重试，持久句柄仍失败。**已关闭（CI）** |
+| P0-02 | 上传流在取消/异常时释放 | `src/Gocordis.Packaging/PluginControlService.cs` `UploadAsync`；回归测试 `tests/Gocordis.Product.Tests/ControlBoundaryTests.cs::CancellationBeforeGateEntryStillDisposesTheUploadStream` | 同上 | CI run | 取消 semaphore 等待时流被释放且未获取时不 `Release()` | 候选 `5aeaea27` CI green。**已关闭（CI）** |
+| P0-03 | 更正文件状态机与多目标补偿 | `industrial/src/Industrial.Core/RecordSinks.cs`；`ExtendedIo.cs`；`OracleSink.cs`；`SinkWriteOptions.cs`；`IndustrialElsaComponent.Runs.cs`；`CollectionLedger.cs`（`CollectionDateCorrections`） | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` + 真实 SQL Server/MySQL 故障注入 | `industrial/docs/architecture/correction-state-machine.md` + `artifacts/multi-target-result.json`（已绑定 `5aeaea27`） | 覆盖同内容重放、同路径新内容、迟到、手工更正、部分目标失败、崩溃恢复；书面决策为同路径替换、成功日期自动重开且留痕 | 同路径新内容身份识别、成功日期自动重开、有界审计链与五后端旧路径版本清理已实现并有回归；隔离容器下真实多目标故障注入 + SQL Server/MySQL 方言更正回归本机通过。状态机文档已补齐；`multi-target-result.json` 在 `5aeaea27` 由真实 SQL Server/MySQL 故障注入发出并逐字提交。**已关闭（CI）** |
+| P0-04 | 调度/恢复失败结构化持久化 | `industrial/src/Industrial.Elsa/IndustrialElsaComponent.cs`；`IndustrialElsaComponent.BindingScheduler.cs`、`.Schedules.cs`、`.Runs.cs`、`.Recovery.cs`；`CollectionLedger.cs`（`RuntimeDiagnostics`） | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | CI run + `RuntimeDiagnosticsTests`（重启后查询） | 重启后仍能回答：哪些绑定连续失败、从何时、最后成功何时、是否重试中 | 顶层恢复结果、调度器 tick 与错误已写盘并在重启时回填到 `industrial/recovery` / `industrial/binding-scheduler-status`；绑定级 fire 摘要本就在账本。CI `5aeaea27` 七工作流全绿；新增两条重启回归。**已关闭（CI）** |
 | P0-05 | 备份恢复 + 主密钥恢复演练 | `industrial/src/Industrial.Core/CredentialVault.cs:15,30-46`；`industrial/deploy/windows/install-service.ps1:48`（密钥写注册表）；`industrial/docs/operations/field-deployment.md:71-83`；`industrial/tests/Industrial.Integration.Tests/BackupRestoreDrillTests.cs` | 演练脚本/手册 + 空环境恢复 | 恢复演练报告（含实测 RPO/RTO） | 空目录恢复台账+密钥+配置后，原凭证可用，历史日期重放幂等 | **等价环境演练已通过**：真实运行时产生提交后备份 → 空目录恢复 → 新宿主查回同一运行/交付 → 重放同日不重复入库（RPO=0 在等价环境验证）。`backup-restore-drill.yml` 在 CI 上自动跑该演练并产出绑定候选 SHA 的 `artifacts/backup-restore-result.json`（`simulatedRpo` / `simulatedRestoreMs` / `simulatedRtoMs`，明确标注**模拟值，不是现场实测**）。仍缺生产快照与主密钥真机演练、现场实测 RPO/RTO，**未完全关闭（待现场）** |
-| P0-06 | Windows 服务最小权限 ACL 进入正式安装 | `industrial/deploy/windows/install-service.ps1`（现已配置 `sidtype restricted`、`obj= NT SERVICE\…`、`icacls` F/RX）；`industrial/e2e-windows-scm.ps1:171-189`（验收做法）；`service-config.example.json`（新增 `logsDir`） | `pwsh industrial/e2e-windows-scm.ps1`（真机） | 刷新后的 `artifacts/windows-scm-result.json`，并清除 `windows-scm-blocker.md` 的矛盾文本 | 安装脚本自动配置受限服务 SID + data/store/logs/source 的 `icacls`；卸载/重装保持密钥一致 | 代码已补，**待真机验收** |
-| P0-07 | 日志敏感信息扫描 | `industrial/src/Industrial.Core/SensitiveDataRedactor.cs`；`Industrial.Elsa` 错误出口；`CollectionLedger.cs`；`ResourceConnectionTester.cs`；`SensitiveDataApiBoundaryTests.cs` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | CI run + 注入回归 | 注入测试密码后触发连接/解析/导入/FTP 失败，日志、审计、错误响应、导出均无敏感值 | 已覆盖命令错误、连接测试失败、账本审计与 `industrial/export-config` 导出；新增凭证注入回归。CI `f3c549d8` 全绿。**已关闭（CI）**；FTP/导入路径的独立注入样本仍建议后续补 |
-| P0-08 | UI：1366×768 现场走查 + 破坏性操作保护 | `industrial/web/playwright.config.ts`；`industrial/web/e2e/unc-browser-e2e.spec.ts`；`CredentialConsole.tsx`、`MachineConsole.tsx`、`ResourceConsole.tsx` | `npx playwright test`（两个 viewport project） | 绑定候选提交的走查记录 | 用户故事通过；删除确认可见；无横向溢出与按钮遮挡 | `windows-unc-browser` 在 `6f36e0ce` 的 `shop-floor` 与 `wide-regression` 两个视口均 passed；删除确认与无横向溢出由该场景覆盖。**已关闭（CI）** |
-| P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`release.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | 候选 `6f36e0ce`：四个工作流全绿，证据 JSON 由 `context.sha` 发出并逐字提交。`release.yml` 为手动打包，未在本轮触发。**已关闭（除发布打包外）** |
+| P0-06 | Windows 服务最小权限 ACL 进入正式安装 | `industrial/deploy/windows/install-service.ps1`（`sidtype restricted`、`obj= NT SERVICE\…`、`icacls` F/RX）；`industrial/e2e-windows-scm.ps1`；`.github/workflows/windows-scm.yml` | `pwsh industrial/e2e-windows-scm.ps1`（CI `windows-latest` 真机） | `artifacts/windows-scm-result.json`（`5aeaea27`） | 安装脚本自动配置受限服务 SID + data/store/logs/source 的 `icacls`；卸载/重装保持密钥一致 | CI 在 `windows-latest` 上完成 `sc.exe` 安装/启动/停止/卸载、AUTO_START、受限制服务 SID 与 ACL 校验；`headSha` 绑定 `5aeaea27`。**已关闭（CI）** |
+| P0-07 | 日志敏感信息扫描 | `industrial/src/Industrial.Core/SensitiveDataRedactor.cs`；`Industrial.Elsa` 错误出口；`CollectionLedger.cs`；`ResourceConnectionTester.cs`；`SensitiveDataApiBoundaryTests.cs` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | CI run + 注入回归 | 注入测试密码后触发连接/解析/导入/FTP 失败，日志、审计、错误响应、导出均无敏感值 | 已覆盖命令错误、连接测试失败、账本审计与 `industrial/export-config` 导出；新增凭证注入回归。CI `5aeaea27` 全绿。**已关闭（CI）**；FTP/导入路径的独立注入样本仍建议后续补 |
+| P0-08 | UI：1366×768 现场走查 + 破坏性操作保护 | `industrial/web/playwright.config.ts`；`industrial/web/e2e/unc-browser-e2e.spec.ts`；`CredentialConsole.tsx`、`MachineConsole.tsx`、`ResourceConsole.tsx` | `npx playwright test`（两个 viewport project） | 绑定候选提交的走查记录 | 用户故事通过；删除确认可见；无横向溢出与按钮遮挡 | `windows-unc-browser` 在 `5aeaea27` 的 `shop-floor` 与 `wide-regression` 两个视口均 passed；删除确认与无横向溢出由该场景覆盖。**已关闭（CI）** |
+| P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`windows-scm.yml`、`go-compat.yml`、`backup-restore-drill.yml`、`release.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | 候选 `5aeaea27`：七个门禁工作流全绿，证据 JSON 由 `context.sha` 发出并逐字提交。`release.yml` 为手动打包，未在本轮触发。**已关闭（除发布打包外）** |
 | P0-10 | Go 文件身份 / 解析语义兼容（RC 阻断，共用生产表） | C# `FileSource.cs` identity；Go `app/model/model.go` identity；`IndustrialDbContext.cs` HeaderCheck 默认；`EncodingCatalog.cs`；`SinkColumns.cs` bool/date/timestamp 解析 | 跨仓库黄金样本 + 同库重放 | 黄金样本报告 + 同库共存测试报告 | 同一文件双方身份字符串一致；Go 写→C# 重放、C# 写→Go 重放后行数与登记唯一；覆盖现场实际使用的目标数据库 | **实现层语义已对齐并有本地测试**：identity 为 `SourceID|完整路径|小写 SHA256`（无长度）；HeaderCheck 默认 strict；bool 对齐 Go `strconv.ParseBool`；encoding `auto` 对齐 BOM→严格 UTF-8→GB18030；日期与 timestamp 有 Go layout 测试。D2 已确认。Go 基线生产配置 `laser_prod_mssql.toml` 使用 `file_key=true` / `file_table=laser_files`；`dedupe_content_hash` 源码默认 `true`（生产配置文件未显式设置）。等价 SQLite 上已完成 **Go 写→C# 重放**与 **C# 写→Go 重放**双向验证：同一 `SourceID|Path|小写SHA256` 身份命中同一 `file_key`，行数与登记均不重复。另用 Go 基线**生产格式清单 + 228 个真实样本日志**在本地 SQL Server 上跑了一次采集（15 张 `laser_*` 表 / 840 个文件登记），并完成双向重放：`10#-m307` 的 **Go 写→C# 重放 0 新增行**；**C# 写→Go 重放**后同一 file_key 仍为 19 行 / 1 条登记。仍缺现场生产表快照与生产 Go 配置实值确认，**未完全关闭（待现场）** |
 
-P0-01/02/03/08/09 已在候选 `6f36e0ce`、P0-04/07 已在候选 `f3c549d8` 上由 CI 证据关闭。P0-05 与 P0-10 已完成等价环境演练/双向重放，但生产快照与真机证据仍缺；P0-06 的真机 SCM 证据也待刷新。其它 P0 按各行状态跟踪，不能以本机绿色测试替代现场验收。
+P0-01/02/03/04/06/07/08/09 已在候选 `5aeaea27` 上由 CI 证据关闭。P0-05 与 P0-10 已完成等价环境演练/双向重放（含真实样本 + 本地 SQL Server），但生产快照与现场实测仍缺。其余 P0 按各行状态跟踪，不能以本机绿色测试替代现场验收。
 
 ---
 
@@ -154,5 +159,5 @@ D3 已按 10 MB / 80 台 / 千兆 / 10 分钟 / RPO 0 / RTO 24 小时填写，�
 | 项 | 需要的环境 | 验证方法 | 当前状态 |
 |---|---|---|---|
 | P0-05 备份恢复 | 一个空目录；工业台账库、Elsa 库、Stage、快照、配置、凭证密钥的备份副本；生产表快照或等价库；一个可重放的历史日期文件 | 在空目录恢复全部组件，重放该历史日期，验证幂等与凭证可用；记录实测 RPO / RTO（目标 RPO=0、RTO=24h） | 等价环境演练已通过；仍缺生产快照、主密钥真机与现场 RPO/RTO |
-| P0-06 Windows 服务 ACL | 一台 Windows 机器，具备管理员权限；服务账户 `NT SERVICE\GocordisIndustrial`；已安装发布制品 | `pwsh industrial/e2e-windows-scm.ps1`，刷新 `artifacts/windows-scm-result.json`，清除矛盾 blocker 文本 | 缺真机，未执行 |
+| P0-06 Windows 服务 ACL | GitHub `windows-latest` runner（具备管理员权限）+ 发布制品 | `pwsh industrial/e2e-windows-scm.ps1`，产出 `artifacts/windows-scm-result.json`（含 `headSha`） | CI 在候选 `5aeaea27` 上通过，已关闭（现场真机仍建议在部署环境复跑） |
 | P0-10 Go↔C# 同库重放 | 生产表快照或等价库（同 schema + 历史数据）；Go 编译产物与生产配置中 `dedupe_content_hash` 实值；数天真实历史文件 | 在同一库上先 Go 写→C# 重放、再 C# 写→Go 重放；比对行数与文件登记唯一性。**严禁两边同时写线上表** | 等价 SQLite 双向重放已通过；仍缺生产快照、配置实值确认与真实历史文件 |

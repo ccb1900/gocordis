@@ -65,7 +65,14 @@ function Assert-Health([string]$phase) {
             }
         } catch { Start-Sleep -Seconds 1 }
     }
-    throw "health endpoints did not come up in phase [$phase]"
+    $serviceState = (sc.exe query $serviceName | Out-String)
+    $events = ""
+    try {
+        $events = (Get-WinEvent -FilterHashtable @{
+            LogName = 'System'; Id = 7031, 7034; StartTime = (Get-Date).AddMinutes(-10)
+        } -MaxEvents 10 | Out-String)
+    } catch { $events = "(event log unavailable: $($_.Exception.Message))" }
+    throw "health endpoints did not come up in phase [$phase]; service=[$serviceState] events=[$events]"
 }
 
 # --- pick a free loopback port ----------------------------------------------

@@ -71,7 +71,14 @@ function Assert-Health([string]$phase) {
         $events = (Get-WinEvent -FilterHashtable @{
             LogName = 'System'; Id = 7031, 7034; StartTime = (Get-Date).AddMinutes(-10)
         } -MaxEvents 10 | Out-String)
-    } catch { $events = "(event log unavailable: $($_.Exception.Message))" }
+    } catch { $events = "(system event log unavailable: $($_.Exception.Message))" }
+    try {
+        $events += (Get-WinEvent -FilterHashtable @{
+            LogName = 'Application'; Id = 1000, 1026; StartTime = (Get-Date).AddMinutes(-10)
+        } -MaxEvents 10 | ForEach-Object { $_.Message } | Out-String)
+    } catch { $events += "(application event log unavailable: $($_.Exception.Message))" }
+    $errLog = Join-Path $logsDir 'host.err.log'
+    if (Test-Path -LiteralPath $errLog) { $events += (Get-Content -LiteralPath $errLog -Tail 40 | Out-String) }
     throw "health endpoints did not come up in phase [$phase]; service=[$serviceState] events=[$events]"
 }
 

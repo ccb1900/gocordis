@@ -134,7 +134,10 @@ $serviceConfig = [ordered]@{
         GOCORDIS_INDUSTRIAL_ROOT          = $dataDir
         GOCORDIS_INDUSTRIAL_KEY           = '${GOCORDIS_INDUSTRIAL_KEY}'
         GOCORDIS_INDUSTRIAL_SOURCE_ROOT   = $sourceDir
-        GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY = "false"
+        # pack.sh emits development-trusted packages; the SCM test proves
+        # service/ACL behavior, not production signing. Other packaged E2E
+        # lanes use the same flag, otherwise the host cannot load its plugins.
+        GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY = "true"
         GOCORDIS_INDUSTRIAL_BINDING_CONCURRENCY = "8"
     }
 } | ConvertTo-Json -Depth 4

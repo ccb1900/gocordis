@@ -155,10 +155,13 @@ Invoke-Step "check-config (deployment contract gate)" {
 # from the process environment; the secret never lands in the JSON on disk.
 $secretKey = [guid]::NewGuid().ToString("N")
 $env:GOCORDIS_INDUSTRIAL_KEY = $secretKey
-# pack.sh emits development-trusted packages. Keep the flag out of the
-# production-shaped config (check-config forbids it) and supply it at machine
-# scope so the test service can load the fixture packages.
-[Environment]::SetEnvironmentVariable('GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY', 'true', 'Machine')
+# pack.sh emits development-trusted packages. check-config has already
+# validated the production-shaped config; inject the fixture-only trust flag
+# AFTER that gate so install-service writes it into the service's own registry
+# environment, which the service is guaranteed to inherit.
+$deployedConfig = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+$deployedConfig.environment.GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY = 'true'
+$deployedConfig | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $configPath -Encoding utf8
 $pwsh = (Get-Process -Id $PID).Path
 
 Invoke-Step "install-service (sc.exe create + registry env + start)" {
@@ -255,7 +258,6 @@ Invoke-Step "restart once more, then uninstall" {
     $leftover = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName" `
         -Name Environment -ErrorAction SilentlyContinue
     if ($leftover) { throw "service Environment registry value was not removed" }
-    [Environment]::SetEnvironmentVariable('GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY', $null, 'Machine')
 }
 
 $evidence = [ordered]@{

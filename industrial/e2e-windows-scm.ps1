@@ -160,7 +160,8 @@ $env:GOCORDIS_INDUSTRIAL_KEY = $secretKey
 # AFTER that gate so install-service writes it into the service's own registry
 # environment, which the service is guaranteed to inherit.
 $deployedConfig = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-$deployedConfig.environment.GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY = 'true'
+$deployedConfig.environment | Add-Member -Force -MemberType NoteProperty `
+    -Name 'GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY' -Value 'true'
 $deployedConfig | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $configPath -Encoding utf8
 $pwsh = (Get-Process -Id $PID).Path
 

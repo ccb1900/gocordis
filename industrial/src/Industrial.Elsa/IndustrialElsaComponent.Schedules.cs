@@ -307,6 +307,8 @@ public sealed partial class IndustrialElsaComponent
         catch (Exception ex)
         {
             _lastScheduleError["scheduler"] = SensitiveDataRedactor.Redact(ex.Message);
+            await PersistDiagnosticAsync(ledger, "schedule:scheduler",
+                _lastScheduleError["scheduler"], ct);
         }
     }
 

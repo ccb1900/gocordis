@@ -344,6 +344,7 @@ public static class IndustrialStore
                 context.Database.Migrate();
             }
             EnsureScheduleFireTable(context);
+            EnsureRuntimeDiagnosticsTable(context);
             EnsureConfigurationTables(context);
             // Migrations and EnsureCreated both predate several ledger columns.
             // UpgradeLedgerSchema is idempotent (duplicate-column errors are
@@ -438,6 +439,20 @@ public static class IndustrialStore
         {
             if (opened) connection.Close();
         }
+    }
+
+    private static void EnsureRuntimeDiagnosticsTable(IndustrialDbContext context)
+    {
+        // Query-facing diagnostics are ledger data: a restarted host must still
+        // be able to answer what the previous process last saw.
+        Execute(context, """
+            CREATE TABLE IF NOT EXISTS RuntimeDiagnostics (
+                Category TEXT NOT NULL,
+                Key TEXT NOT NULL,
+                Payload TEXT NOT NULL,
+                UpdatedAtUtc TEXT NOT NULL,
+                PRIMARY KEY (Category, Key));
+            """);
     }
 
     private static void EnsureScheduleFireTable(IndustrialDbContext context)

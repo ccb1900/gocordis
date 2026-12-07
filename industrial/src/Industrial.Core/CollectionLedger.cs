@@ -1099,6 +1099,37 @@ public sealed class CollectionLedger : ICollectionLedger
             row.Status, row.SnapshotPath, row.ParsedRows)).ToArray();
     }
 
+    public async ValueTask RecordDiagnosticAsync(
+        string category, string key, string payload, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(category);
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        await using var db = _db();
+        await Exec(db,
+            """
+            INSERT INTO RuntimeDiagnostics (Category, Key, Payload, UpdatedAtUtc)
+            VALUES ({0}, {1}, {2}, {3})
+            ON CONFLICT(Category, Key) DO UPDATE SET Payload = excluded.Payload,
+                UpdatedAtUtc = excluded.UpdatedAtUtc;
+            """,
+            category, key, payload,
+            DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture), ct);
+    }
+
+    public async ValueTask<IReadOnlyList<RuntimeDiagnostic>> ListDiagnosticsAsync(
+        string category, CancellationToken ct = default)
+    {
+        await using var db = _db();
+        var rows = await db.Database.SqlQueryRaw<DiagnosticRow>(
+            """
+            SELECT Category, Key, Payload, UpdatedAtUtc FROM RuntimeDiagnostics
+             WHERE Category = {0} ORDER BY Key;
+            """, category).ToListAsync(ct);
+        return rows.Select(row => new RuntimeDiagnostic(
+            row.Category, row.Key, row.Payload,
+            DateTimeOffset.Parse(row.UpdatedAtUtc, CultureInfo.InvariantCulture))).ToArray();
+    }
+
     public async ValueTask<IReadOnlyList<CollectionDateState>> ListDatesAsync(CancellationToken ct = default)
     {
         await using var db = _db();
@@ -1426,6 +1457,14 @@ public sealed class CollectionLedger : ICollectionLedger
             ? null : DateTimeOffset.Parse(row.LastSourceProbeAtUtc, CultureInfo.InvariantCulture));
 
     private sealed class CountRow { public int Value { get; set; } }
+
+    private sealed class DiagnosticRow
+    {
+        public string Category { get; set; } = "";
+        public string Key { get; set; } = "";
+        public string Payload { get; set; } = "";
+        public string UpdatedAtUtc { get; set; } = "";
+    }
 
     private static DateTimeOffset? ParseDate(string? value) => string.IsNullOrEmpty(value)
         ? null

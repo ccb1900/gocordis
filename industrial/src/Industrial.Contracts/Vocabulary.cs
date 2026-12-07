@@ -492,6 +492,12 @@ public static class ScheduleFireStatus
 
 public sealed record ScheduleFireClaim(string Key, string Token, int Attempts);
 
+/// <summary>Durable, query-facing runtime diagnostic. Payload is already
+/// redacted by the producer; the ledger stores it verbatim so a restart can
+/// answer the same questions as a live process.</summary>
+public sealed record RuntimeDiagnostic(
+    string Category, string Key, string Payload, DateTimeOffset UpdatedAtUtc);
+
 public sealed record ScheduleFireView(
     string Key, string WorkflowId, int Version, DateTimeOffset DueAtUtc,
     string Status, int Attempts, string? Error, DateTimeOffset? FinishedAtUtc,
@@ -1073,6 +1079,12 @@ public interface ICollectionLedger
     ValueTask<IReadOnlyList<CollectionFile>> ListFilesForResourceAsync(
         string resourceId, DateOnly fromInclusive, DateOnly toInclusive,
         CancellationToken ct = default);
+    /// <summary>Durable diagnostics for top-level recovery/scheduler findings.
+    /// Payload is already redacted by the producer.</summary>
+    ValueTask RecordDiagnosticAsync(
+        string category, string key, string payload, CancellationToken ct = default);
+    ValueTask<IReadOnlyList<RuntimeDiagnostic>> ListDiagnosticsAsync(
+        string category, CancellationToken ct = default);
 }
 
 public interface IHistoricalRangePlanner

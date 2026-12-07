@@ -48,6 +48,13 @@ public sealed partial class IndustrialElsaComponent : Component
     private string? _lastDefinitionId;
     private string? _lastError;
     private string? _lastRecovery;
+
+    /// <summary>Diagnostics are query-facing, so they are written through to
+    /// the ledger and hydrated on the next start; they never drive activation.</summary>
+    private static async ValueTask PersistDiagnosticAsync(
+        ICollectionLedger ledger, string key, string payload, CancellationToken ct = default) =>
+        await ledger.RecordDiagnosticAsync("runtime", key, payload, ct);
+
     private IReadOnlyList<NodeExecutionView> _lastNodeViews = [];
     private readonly SemaphoreSlim _recoveryLock = new(1, 1);
     private readonly SemaphoreSlim _publishLock = new(1, 1);
@@ -75,6 +82,8 @@ public sealed partial class IndustrialElsaComponent : Component
         {
             // Housekeeping only; the next day tries again.
             _lastScheduleError["schedule-fires"] = SensitiveDataRedactor.Redact(ex.Message);
+            await PersistDiagnosticAsync(ledger, "schedule:schedule-fires",
+                _lastScheduleError["schedule-fires"], ct);
         }
     }
     private IMachineRegistry? _machines;
@@ -299,6 +308,16 @@ public sealed partial class IndustrialElsaComponent : Component
         await context.EffectAsync(
             async () =>
             {
+                // Hydrate query-facing diagnostics before recovery: a restarted
+                // host must still answer what the previous process last saw.
+                foreach (var diagnostic in await ledger.ListDiagnosticsAsync("runtime", context.CancellationToken))
+                {
+                    if (diagnostic.Key == "recovery") _lastRecovery = diagnostic.Payload;
+                    else if (diagnostic.Key == "binding-tick")
+                        _lastBindingTick = JsonNode.Parse(diagnostic.Payload) as JsonObject;
+                    else if (diagnostic.Key.StartsWith("schedule:", StringComparison.Ordinal))
+                        _lastScheduleError[diagnostic.Key["schedule:".Length..]] = diagnostic.Payload;
+                }
                 // Recovery is diagnostics-bearing, never an activation gate:
                 // a broken historical instance must not withdraw this plugin's
                 // commands and queries from a fresh process.
@@ -316,6 +335,8 @@ public sealed partial class IndustrialElsaComponent : Component
                         ["recovered"] = 0,
                         ["failures"] = new JsonArray(JsonValue.Create(SensitiveDataRedactor.Redact(ex.Message))),
                     });
+                    await PersistDiagnosticAsync(ledger, "recovery", _lastRecovery,
+                        context.CancellationToken);
                 }
             },
             () => ValueTask.CompletedTask);

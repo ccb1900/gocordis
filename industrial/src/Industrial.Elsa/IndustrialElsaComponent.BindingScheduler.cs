@@ -161,18 +161,22 @@ public sealed partial class IndustrialElsaComponent
                 ["scanned"] = scheduled.Length,
             };
             foreach (var pair in counters.ToJson()) _lastBindingTick[pair.Key] = pair.Value?.DeepClone();
+            await PersistDiagnosticAsync(ledger, "binding-tick", _lastBindingTick.ToJsonString(), ct);
         }
         catch (Exception ex)
         {
             // A single top-level failure is a diagnostic, never a reason to
             // kill the timer. Manual ticks go through the same guarded path.
             _lastScheduleError["binding-scheduler"] = SensitiveDataRedactor.Redact(ex.Message);
+            await PersistDiagnosticAsync(ledger, "schedule:binding-scheduler",
+                _lastScheduleError["binding-scheduler"], ct);
             _lastBindingTick = new JsonObject
             {
                 ["at"] = DateTimeOffset.UtcNow.ToString("O"),
                 ["lastError"] = SensitiveDataRedactor.Redact(ex.Message),
             };
             foreach (var pair in counters.ToJson()) _lastBindingTick[pair.Key] = pair.Value?.DeepClone();
+            await PersistDiagnosticAsync(ledger, "binding-tick", _lastBindingTick.ToJsonString(), ct);
         }
         finally
         {

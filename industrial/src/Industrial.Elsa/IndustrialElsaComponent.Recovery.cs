@@ -126,12 +126,18 @@ public sealed partial class IndustrialElsaComponent
                     failures.Add($"{instance.InstanceId}: {SensitiveDataRedactor.Redact(ex.Message)}");
                 }
             }
-            _lastRecovery = System.Text.Json.JsonSerializer.Serialize(new JsonObject
+            // An idle restart is not a new finding. Keep the hydrated diagnostic
+            // from the previous host instead of replacing it with an empty one.
+            if (expiredLeases > 0 || recovered > 0 || failures.Count > 0)
             {
-                ["expiredLeases"] = expiredLeases,
-                ["recovered"] = recovered,
-                ["failures"] = new JsonArray(failures.Select(f => (JsonNode?)JsonValue.Create(f)).ToArray()),
-            });
+                _lastRecovery = System.Text.Json.JsonSerializer.Serialize(new JsonObject
+                {
+                    ["expiredLeases"] = expiredLeases,
+                    ["recovered"] = recovered,
+                    ["failures"] = new JsonArray(failures.Select(f => (JsonNode?)JsonValue.Create(f)).ToArray()),
+                });
+                await PersistDiagnosticAsync(ledger, "recovery", _lastRecovery, callerCt);
+            }
         }
         finally
         {

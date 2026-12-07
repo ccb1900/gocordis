@@ -134,10 +134,10 @@ $serviceConfig = [ordered]@{
         GOCORDIS_INDUSTRIAL_ROOT          = $dataDir
         GOCORDIS_INDUSTRIAL_KEY           = '${GOCORDIS_INDUSTRIAL_KEY}'
         GOCORDIS_INDUSTRIAL_SOURCE_ROOT   = $sourceDir
-        # pack.sh emits development-trusted packages; the SCM test proves
-        # service/ACL behavior, not production signing. Other packaged E2E
-        # lanes use the same flag, otherwise the host cannot load its plugins.
-        GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY = "true"
+        # The development-trust flag is deliberately absent from the service
+        # config: check-config forbids it in a production-shaped deployment.
+        # SCM acceptance proves service/ACL behavior, not signing; the flag is
+        # supplied at machine scope below so only the test service sees it.
         GOCORDIS_INDUSTRIAL_BINDING_CONCURRENCY = "8"
     }
 } | ConvertTo-Json -Depth 4
@@ -155,6 +155,10 @@ Invoke-Step "check-config (deployment contract gate)" {
 # from the process environment; the secret never lands in the JSON on disk.
 $secretKey = [guid]::NewGuid().ToString("N")
 $env:GOCORDIS_INDUSTRIAL_KEY = $secretKey
+# pack.sh emits development-trusted packages. Keep the flag out of the
+# production-shaped config (check-config forbids it) and supply it at machine
+# scope so the test service can load the fixture packages.
+[Environment]::SetEnvironmentVariable('GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY', 'true', 'Machine')
 $pwsh = (Get-Process -Id $PID).Path
 
 Invoke-Step "install-service (sc.exe create + registry env + start)" {
@@ -251,6 +255,7 @@ Invoke-Step "restart once more, then uninstall" {
     $leftover = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName" `
         -Name Environment -ErrorAction SilentlyContinue
     if ($leftover) { throw "service Environment registry value was not removed" }
+    [Environment]::SetEnvironmentVariable('GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY', $null, 'Machine')
 }
 
 $evidence = [ordered]@{

@@ -4,10 +4,14 @@
 # must leave the same file_key and the same row count. Called by the
 # go-compat workflow with the checked-out Go baseline as $1.
 set -euo pipefail
+export DOTNET_ROLL_FORWARD=Major
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GO_DIR="${1:?Go baseline checkout directory is required}"
 OUT="$(mktemp -d)"
-SOURCE_ID="m1-readings"
+# Go builds source_id as <machine.no>-<format.name>; keep it aligned with the
+# GOCORDIS_GO_COMPAT_SOURCE value used by the C# replay tests.
+MACHINE="m1"
+SOURCE_ID="${MACHINE}-readings"
 DATE="2026-09-07"
 
 make_config() {
@@ -39,7 +43,7 @@ header = true
 name = "g"
 formats = ["readings"]
 [[machines]]
-no = "$SOURCE_ID"
+no = "$MACHINE"
 path = "$OUT/source/$DATE/readings.csv"
 group = "g"
 [[components]]

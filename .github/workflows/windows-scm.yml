@@ -1,0 +1,53 @@
+name: windows-scm
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dotnet]
+    paths:
+      - 'industrial/**'
+      - '.github/workflows/windows-scm.yml'
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  scm-acceptance:
+    name: Windows service SCM/ACL acceptance
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: industrial/web/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      # The gate pre-builds Industrial.slnx; the script packs with
+      # GOCORDIS_SKIP_DOTNET_BUILD=1 so a lane never races another msbuild.
+      - name: Build industrial solution
+        shell: pwsh
+        run: dotnet build industrial/Industrial.slnx --nologo -m:1
+
+      - name: Run Windows SCM/ACL acceptance
+        shell: pwsh
+        run: ./industrial/e2e-windows-scm.ps1
+
+      - name: Upload SCM evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-scm-evidence
+          path: artifacts/windows-scm-result.json
+          if-no-files-found: warn

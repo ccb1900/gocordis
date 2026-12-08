@@ -33,6 +33,13 @@ industrial/web/test-results/
 industrial/web/playwright-report/
 artifacts/test-report/*.log
 artifacts/test-report/*.code
+# Run output of acceptance drills: multi-GB stores/renders, reports are the
+# tracked evidence (`artifacts/windows-scm-result.json`, industrial-run reports).
+artifacts/windows-scm-run/
+artifacts/industrial-run/
+# Release zips are rebuilt by .github/workflows/release.yml; GitHub refuses
+# the 100 MB+ ones anyway.
+artifacts/*.zip
 __pycache__/
 *.pyc
 
@@ -49,8 +56,10 @@ BenchmarkDotNet.Artifacts/
 # Locally packed SDK feed for plugin development
 local-packages/
 
-# Uploaded review artifacts / Windows alternate data streams
+# Uploaded review artifacts / Windows alternate data streams (the
+# full-width colon variant appears when the ADS is materialised as a file)
 *:Zone.Identifier
+*Zone.Identifier
 
 # Uploaded review artifacts (not source)
 docs/gocordis-paper-chapter-coverage-matrix.md

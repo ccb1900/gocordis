@@ -21,7 +21,6 @@ interface ProfileRow {
   mapping: Record<string, string>; requiredFields: string[];
   directoryPattern: string; datePattern: string; flat: boolean;
   targetTable: string;
-  businessGroup: string;
   fileTable: string;
   columns?: Array<{
     target: string; source: string; type: string; required: boolean;
@@ -74,9 +73,9 @@ function SwitchField({ label, hint, checked, onChange }: {
 }
 
 const templateHeader = "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required,"
-  + "directoryPattern,datePattern,flat,metadataRules,table,businessGroup,fileTable";
+  + "directoryPattern,datePattern,flat,metadataRules,table,fileTable";
 const templateRow = "daily-csv,示例：每日 CSV,*.csv,csv,,true,utf-8,reading=record_value,reading,"
-  + ",,false,filename|(?<value>\\d{8})|date|false,records,laser,laser_files";
+  + ",,false,filename|(?<value>\\d{8})|date|false,records,laser_files";
 
 const fileBase64 = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
@@ -91,7 +90,7 @@ const empty = (): ProfileRow => ({
   name: "", version: 0, fileNamePattern: "*.csv", format: "csv", delimiter: ",",
   hasHeader: true, encoding: "utf-8", enabled: true, mapping: {}, requiredFields: [],
   directoryPattern: "", datePattern: "", flat: false, targetTable: "records",
-  businessGroup: "", fileTable: "", columns: [], headerCheck: "strict", autoColumns: false,
+  fileTable: "", columns: [], headerCheck: "strict", autoColumns: false,
   metadataRules: [],
 });
 
@@ -161,8 +160,7 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
 
   const open = useCallback((row?: ProfileRow) => {
     const value = row
-      ? { ...row, targetTable: row.targetTable || "records", businessGroup: row.businessGroup || "",
-          fileTable: row.fileTable || "" }
+      ? { ...row, targetTable: row.targetTable || "records", fileTable: row.fileTable || "" }
       : empty();
     setDraft(value);
     setTrialReport(null);
@@ -206,7 +204,6 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
       mapping: { reading: "record_value" },
       requiredFields: ["reading"],
       targetTable: "records",
-      businessGroup: "laser",
       fileTable: "laser_files",
       metadataRules: [
         { from: "filename", pattern: "(?<value>\\d{8})", key: "date", required: false },
@@ -282,7 +279,6 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
       await ctx.hubCommand("industrial/save-file-profile", {
         id: draft.id, name: draft.name.trim(), fileNamePattern: draft.fileNamePattern,
         table: draft.targetTable || "records",
-        businessGroup: draft.businessGroup,
         fileTable: draft.fileTable,
         columns: columnRows.filter((column) => column.target.trim() && column.source.trim())
           .map((column) => ({
@@ -377,7 +373,6 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
           { title: "文件匹配", dataIndex: "fileNamePattern" },
           { title: "格式", dataIndex: "format" },
           { title: "目标表", dataIndex: "targetTable" },
-          { title: "业务分组", dataIndex: "businessGroup" },
           { title: "文件登记表", dataIndex: "fileTable", render: (value: string) => value || "目标资源默认" },
           { title: "版本", dataIndex: "version" },
           { title: "操作", key: "actions", render: (_: unknown, row: ProfileRow) =>
@@ -419,10 +414,6 @@ export function FileProfileConsole({ block, ctx }: { block?: { query?: string };
               <Field label="目标表名" hint="每种格式一张表，例如 laser_aaa、laser_sinsyuku">
                 <Input aria-label="目标表名" placeholder="records" value={draft.targetTable}
                   onChange={(e: any) => setDraft({ ...draft, targetTable: e.target.value })} />
-              </Field>
-              <Field label="业务分组" hint="写入文件登记表，用于区分不同业务，例如 laser">
-                <Input aria-label="业务分组" placeholder="laser" value={draft.businessGroup}
-                  onChange={(e: any) => setDraft({ ...draft, businessGroup: e.target.value })} />
               </Field>
               <Field label="文件登记表" hint="不同业务请使用不同表；留空则用目标资源默认">
                 <Input aria-label="文件登记表" placeholder="laser_files" value={draft.fileTable}

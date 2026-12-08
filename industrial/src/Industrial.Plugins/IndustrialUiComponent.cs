@@ -2053,7 +2053,6 @@ public sealed class IndustrialUiComponent : Component
                 bool.TryParse(Field("flat", "false"), out var flat) && flat,
                 ParseMetadataRules(Field("metadataRules", string.Empty), where),
                 TargetTable: Field("table", "records"),
-                BusinessGroup: Field("businessGroup", string.Empty),
                 FileTable: Field("fileTable", string.Empty),
                 Columns: ParseColumns(Field("columns", "[]")),
                 HeaderCheck: Field("headerCheck", "strict"),
@@ -2469,7 +2468,6 @@ public sealed class IndustrialUiComponent : Component
             TargetTable: Text(body, "table") is { Length: > 0 } table
                 ? SqlIdentifier.Validate(table.Trim())
                 : existing?.TargetTable ?? "records",
-            BusinessGroup: Text(body, "businessGroup") ?? existing?.BusinessGroup ?? string.Empty,
             FileTable: Text(body, "fileTable") is { Length: > 0 } fileTable
                 ? SqlIdentifier.Validate(fileTable.Trim())
                 : existing?.FileTable ?? string.Empty,

@@ -19,7 +19,6 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
     private readonly string _connectionString;
     private readonly string _table;
     private readonly string _fileTable;
-    private readonly string _businessGroup;
     private SnowflakeFileKey? _snowflake;
     private readonly SinkWriteOptions _options;
 
@@ -35,7 +34,6 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
             string.IsNullOrWhiteSpace(_options.Table) ? "records" : _options.Table);
         _fileTable = string.IsNullOrWhiteSpace(_options.FileTable)
             ? string.Empty : SqlIdentifier.Validate(_options.FileTable);
-        _businessGroup = _options.BusinessGroup;
         TargetId = targetId ?? "sqlite";
     }
 
@@ -285,7 +283,6 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
                     records INTEGER,
                     header TEXT,
                     collected_at TEXT,
-                    business_group TEXT,
                     PRIMARY KEY (source_id, collection_date, file_id)
                 );
                 """;
@@ -299,7 +296,7 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
                 while (await reader.ReadAsync(ct)) fileColumns.Add(reader.GetString(1));
             }
             foreach (var (column, type) in new[]
-                     { ("file_key", "INTEGER"), ("business_group", "TEXT") })
+                     { ("file_key", "INTEGER") })
             {
                 if (fileColumns.Contains(column)) continue;
                 await using var alter = connection.CreateCommand();
@@ -394,14 +391,13 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
                 {
                     update.Transaction = transaction;
                     update.CommandText = $"UPDATE {Quote(_fileTable)} SET file_id=@file, records=0, " +
-                        "header=@header, path=@path, name=@name, collected_at=@collected, " +
-                        "business_group=@group WHERE file_key=@key;";
+                        "header=@header, path=@path, name=@name, collected_at=@collected " +
+                        "WHERE file_key=@key;";
                     update.Parameters.Add("@file", SqliteType.Text).Value = record.Source.Key;
                     update.Parameters.Add("@header", SqliteType.Text).Value = SinkColumns.FileHeader(record);
                     update.Parameters.Add("@path", SqliteType.Text).Value = record.Source.RelativePath;
                     update.Parameters.Add("@name", SqliteType.Text).Value = Path.GetFileName(record.Source.RelativePath);
                     update.Parameters.Add("@collected", SqliteType.Text).Value = DateTimeOffset.UtcNow.ToString("O");
-                    update.Parameters.Add("@group", SqliteType.Text).Value = _businessGroup;
                     update.Parameters.Add("@key", SqliteType.Integer).Value = retainedKey;
                     await update.ExecuteNonQueryAsync(ct);
                 }
@@ -417,8 +413,8 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
             insert.CommandText = $"""
                 INSERT INTO {Quote(_fileTable)}
                     (source_id, collection_date, file_id, file_key, path, name, records,
-                     header, collected_at, business_group)
-                VALUES (@source, @date, @file, @key, @path, @name, 0, @header, @collected, @group)
+                     header, collected_at)
+                VALUES (@source, @date, @file, @key, @path, @name, 0, @header, @collected)
                 ON CONFLICT(source_id, collection_date, file_id) DO NOTHING;
                 """;
             insert.Parameters.Add("@source", SqliteType.Text).Value = sourceId;
@@ -429,7 +425,6 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
             insert.Parameters.Add("@name", SqliteType.Text).Value = Path.GetFileName(record.Source.RelativePath);
             insert.Parameters.Add("@header", SqliteType.Text).Value = SinkColumns.FileHeader(record);
             insert.Parameters.Add("@collected", SqliteType.Text).Value = DateTimeOffset.UtcNow.ToString("O");
-            insert.Parameters.Add("@group", SqliteType.Text).Value = _businessGroup;
             await insert.ExecuteNonQueryAsync(ct);
         }
         if (await LookupAsync(ct) is { } inserted) return inserted;
@@ -456,14 +451,13 @@ public sealed class SqliteRecordSink : IRecordSink, IRecordSinkInspector
         await using var command = connection.CreateCommand();
         command.Transaction = (SqliteTransaction)transaction;
         command.CommandText = $"UPDATE {Quote(_fileTable)} SET records=@records, header=@header, "
-                              + "path=@path, name=@name, collected_at=@collected, business_group=@group "
+                              + "path=@path, name=@name, collected_at=@collected "
                               + "WHERE file_key=@key;";
         command.Parameters.Add("@records", SqliteType.Integer).Value = processed;
         command.Parameters.Add("@header", SqliteType.Text).Value = SinkColumns.FileHeader(record);
         command.Parameters.Add("@path", SqliteType.Text).Value = record.Source.RelativePath;
         command.Parameters.Add("@name", SqliteType.Text).Value = Path.GetFileName(record.Source.RelativePath);
         command.Parameters.Add("@collected", SqliteType.Text).Value = DateTimeOffset.UtcNow.ToString("O");
-        command.Parameters.Add("@group", SqliteType.Text).Value = _businessGroup;
         command.Parameters.Add("@key", SqliteType.Integer).Value = fileKey;
         await command.ExecuteNonQueryAsync(ct);
     }
@@ -564,7 +558,6 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
     private readonly string _schemaTable;
     private readonly string _fileTable;
     private readonly string _fileSchemaTable;
-    private readonly string _businessGroup;
     private SnowflakeFileKey? _snowflake;
     private readonly string _writeMode;
     private readonly SinkWriteOptions _options;
@@ -585,7 +578,6 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
         _fileTable = string.IsNullOrWhiteSpace(_options.FileTable)
             ? string.Empty : SqlIdentifier.Validate(_options.FileTable);
         _fileSchemaTable = _fileTable.Length == 0 ? string.Empty : $"dbo.{_fileTable}";
-        _businessGroup = _options.BusinessGroup;
         _writeMode = _options.WriteMode;
         TargetId = targetId ?? "sqlserver";
     }
@@ -926,7 +918,6 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
                 records BIGINT NULL,
                 header NVARCHAR(4000) NULL,
                 collected_at DATETIME2 NULL,
-                business_group NVARCHAR(255) NULL,
                 PRIMARY KEY (source_id, collection_date, file_id)
             );
             """;
@@ -943,8 +934,6 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
             alter.Transaction = (SqlTransaction?)transaction;
             alter.CommandText = $"IF COL_LENGTH(N'{Literal(_fileSchemaTable)}', N'file_key') IS NULL "
                                 + $"ALTER TABLE {ft} ADD file_key BIGINT NULL; "
-                                + $"IF COL_LENGTH(N'{Literal(_fileSchemaTable)}', N'business_group') IS NULL "
-                                + $"ALTER TABLE {ft} ADD business_group NVARCHAR(255) NULL; "
                                 // A narrow, deterministic seek key for same-path replacement.
                                 // NVARCHAR(1000) cannot be an index key; a persisted hash can.
                                 + $"IF COL_LENGTH(N'{Literal(_fileSchemaTable)}', N'path_key') IS NULL "
@@ -1082,13 +1071,12 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
                 {
                     update.Transaction = (SqlTransaction?)transaction;
                     update.CommandText = $"UPDATE {ft} SET file_id=@file, records=0, header=@header, " +
-                        "path=@path, name=@name, collected_at=@collected, business_group=@group WHERE file_key=@key;";
+                        "path=@path, name=@name, collected_at=@collected WHERE file_key=@key;";
                     update.Parameters.Add("@file", System.Data.SqlDbType.NVarChar, 255).Value = fileId;
                     update.Parameters.Add("@header", System.Data.SqlDbType.NVarChar, 4000).Value = SinkColumns.FileHeader(record);
                     update.Parameters.Add("@path", System.Data.SqlDbType.NVarChar, 1000).Value = record.Source.RelativePath;
                     update.Parameters.Add("@name", System.Data.SqlDbType.NVarChar, 255).Value = Path.GetFileName(record.Source.RelativePath);
                     update.Parameters.Add("@collected", System.Data.SqlDbType.DateTime2).Value = DateTime.UtcNow;
-                    update.Parameters.Add("@group", System.Data.SqlDbType.NVarChar, 255).Value = _businessGroup;
                     update.Parameters.Add("@key", System.Data.SqlDbType.BigInt).Value = key;
                     await update.ExecuteNonQueryAsync(ct);
                 }
@@ -1104,8 +1092,8 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
             insert.CommandText = $"""
                 INSERT INTO {ft}
                     (source_id, collection_date, file_id, file_key, path, name, records,
-                     header, collected_at, business_group)
-                SELECT @source, @date, @file, @key, @path, @name, 0, @header, @collected, @group
+                     header, collected_at)
+                SELECT @source, @date, @file, @key, @path, @name, 0, @header, @collected
                 WHERE NOT EXISTS (SELECT 1 FROM {ft} WHERE source_id=@source
                     AND collection_date=@date AND file_id=@file);
                 """;
@@ -1117,7 +1105,6 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
             insert.Parameters.Add("@name", System.Data.SqlDbType.NVarChar, 255).Value = Path.GetFileName(record.Source.RelativePath);
             insert.Parameters.Add("@header", System.Data.SqlDbType.NVarChar, 4000).Value = SinkColumns.FileHeader(record);
             insert.Parameters.Add("@collected", System.Data.SqlDbType.DateTime2).Value = DateTimeOffset.UtcNow.UtcDateTime;
-            insert.Parameters.Add("@group", System.Data.SqlDbType.NVarChar, 255).Value = _businessGroup;
             try
             {
                 await insert.ExecuteNonQueryAsync(ct);
@@ -1157,14 +1144,13 @@ public sealed class SqlServerRecordSink : IRecordSink, IRecordSinkInspector
         await using var command = connection.CreateCommand();
         command.Transaction = (SqlTransaction?)transaction;
         command.CommandText = $"UPDATE dbo.[{_fileTable}] SET records=@records, header=@header, "
-                              + "path=@path, name=@name, collected_at=@collected, business_group=@group "
+                              + "path=@path, name=@name, collected_at=@collected "
                               + "WHERE file_key=@key;";
         command.Parameters.Add("@records", System.Data.SqlDbType.BigInt).Value = processed;
         command.Parameters.Add("@header", System.Data.SqlDbType.NVarChar, 4000).Value = SinkColumns.FileHeader(record);
         command.Parameters.Add("@path", System.Data.SqlDbType.NVarChar, 1000).Value = record.Source.RelativePath;
         command.Parameters.Add("@name", System.Data.SqlDbType.NVarChar, 255).Value = Path.GetFileName(record.Source.RelativePath);
         command.Parameters.Add("@collected", System.Data.SqlDbType.DateTime2).Value = DateTimeOffset.UtcNow.UtcDateTime;
-        command.Parameters.Add("@group", System.Data.SqlDbType.NVarChar, 255).Value = _businessGroup;
         command.Parameters.Add("@key", System.Data.SqlDbType.BigInt).Value = fileKey;
         await command.ExecuteNonQueryAsync(ct);
     }

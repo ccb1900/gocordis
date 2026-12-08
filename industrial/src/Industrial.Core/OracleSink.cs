@@ -309,7 +309,7 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
             var fileColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             await LoadColumnsAsync(connection, rawFileTable, fileColumns, ct);
             foreach (var column in new[]
-                     { ("PATH", "VARCHAR2(1000 CHAR)"), ("NAME", "VARCHAR2(400 CHAR)"), ("RECORDS", "NUMBER(10)"), ("HEADER", "VARCHAR2(4000 CHAR)"), ("COLLECTED_AT", "TIMESTAMP"), ("BUSINESS_GROUP", "VARCHAR2(100 CHAR)") })
+                     { ("PATH", "VARCHAR2(1000 CHAR)"), ("NAME", "VARCHAR2(400 CHAR)"), ("RECORDS", "NUMBER(10)"), ("HEADER", "VARCHAR2(4000 CHAR)"), ("COLLECTED_AT", "TIMESTAMP") })
             {
                 if (fileColumns.Contains(column.Item1)) continue;
                 await using var alter = connection.CreateCommand();
@@ -329,7 +329,7 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
                                 "FILE_KEY NUMBER(19) NOT NULL, " +
                                 "PATH VARCHAR2(1000 CHAR), NAME VARCHAR2(400 CHAR), " +
                                 "RECORDS NUMBER(10), HEADER VARCHAR2(4000 CHAR), " +
-                                "COLLECTED_AT TIMESTAMP, BUSINESS_GROUP VARCHAR2(100 CHAR), " +
+                                "COLLECTED_AT TIMESTAMP, " +
                                 "PRIMARY KEY (SOURCE_ID, COLLECTION_DATE, FILE_ID))";
             await ExecuteCreatingAsync(files, ct);
             await using var unique = connection.CreateCommand();
@@ -419,14 +419,13 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
                 {
                     update.Transaction = transaction;
                     update.CommandText = $"UPDATE {_fileTable} SET FILE_ID=:fid, RECORDS=0, HEADER=:header, " +
-                        "PATH=:path, NAME=:name, COLLECTED_AT=:collected, BUSINESS_GROUP=:bgroup " +
+                        "PATH=:path, NAME=:name, COLLECTED_AT=:collected " +
                         "WHERE FILE_KEY=:k";
                     update.Parameters.Add("fid", OracleDbType.Varchar2).Value = fileId;
                     update.Parameters.Add("header", OracleDbType.Varchar2).Value = SinkColumns.FileHeader(record);
                     update.Parameters.Add("path", OracleDbType.Varchar2).Value = record.Source.RelativePath;
                     update.Parameters.Add("name", OracleDbType.Varchar2).Value = Path.GetFileName(record.Source.RelativePath);
                     update.Parameters.Add("collected", OracleDbType.TimeStamp).Value = DateTime.UtcNow;
-                    update.Parameters.Add("bgroup", OracleDbType.Varchar2).Value = _options.BusinessGroup;
                     update.Parameters.Add("k", OracleDbType.Int64).Value = retainedKey;
                     await update.ExecuteNonQueryAsync(ct);
                 }
@@ -443,15 +442,15 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
                 MERGE INTO {_fileTable} t
                 USING (SELECT :s AS SOURCE_ID, :d AS COLLECTION_DATE, :f AS FILE_ID,
                               :k AS FILE_KEY, :p AS PATH, :n AS NAME, :h AS HEADER,
-                              :c AS COLLECTED_AT, :g AS BUSINESS_GROUP
+                              :c AS COLLECTED_AT
                        FROM dual) s
                 ON (t.SOURCE_ID = s.SOURCE_ID AND t.COLLECTION_DATE = s.COLLECTION_DATE
                     AND t.FILE_ID = s.FILE_ID)
                 WHEN NOT MATCHED THEN INSERT
                     (SOURCE_ID, COLLECTION_DATE, FILE_ID, FILE_KEY, PATH, NAME,
-                     RECORDS, HEADER, COLLECTED_AT, BUSINESS_GROUP)
+                     RECORDS, HEADER, COLLECTED_AT)
                     VALUES (s.SOURCE_ID, s.COLLECTION_DATE, s.FILE_ID, s.FILE_KEY,
-                            s.PATH, s.NAME, 0, s.HEADER, s.COLLECTED_AT, s.BUSINESS_GROUP)
+                            s.PATH, s.NAME, 0, s.HEADER, s.COLLECTED_AT)
                 """;
             insert.Parameters.Add("s", OracleDbType.Varchar2).Value = sourceId;
             insert.Parameters.Add("d", OracleDbType.Date).Value = date;
@@ -462,7 +461,6 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
                 Path.GetFileName(record.Source.RelativePath);
             insert.Parameters.Add("h", OracleDbType.Varchar2).Value = SinkColumns.FileHeader(record);
             insert.Parameters.Add("c", OracleDbType.TimeStamp).Value = DateTime.UtcNow;
-            insert.Parameters.Add("g", OracleDbType.Varchar2).Value = _options.BusinessGroup;
             await insert.ExecuteNonQueryAsync(ct);
         }
         return await LookupAsync(ct) ?? next;
@@ -475,15 +473,14 @@ public sealed class OracleRecordSink : IRecordSink, IRecordSinkInspector
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"UPDATE {_fileTable} SET RECORDS = :records, HEADER = :header, " +
-                              "PATH = :path, NAME = :name, COLLECTED_AT = :collected, " +
-                              "BUSINESS_GROUP = :bgroup WHERE FILE_KEY = :k";
+                              "PATH = :path, NAME = :name, COLLECTED_AT = :collected " +
+                              "WHERE FILE_KEY = :k";
         command.Parameters.Add("records", OracleDbType.Int32).Value = processed;
         command.Parameters.Add("header", OracleDbType.Varchar2).Value = SinkColumns.FileHeader(record);
         command.Parameters.Add("path", OracleDbType.Varchar2).Value = record.Source.RelativePath;
         command.Parameters.Add("name", OracleDbType.Varchar2).Value =
             Path.GetFileName(record.Source.RelativePath);
         command.Parameters.Add("collected", OracleDbType.TimeStamp).Value = DateTime.UtcNow;
-        command.Parameters.Add("bgroup", OracleDbType.Varchar2).Value = _options.BusinessGroup;
         command.Parameters.Add("k", OracleDbType.Int64).Value = fileKey;
         await command.ExecuteNonQueryAsync(ct);
     }

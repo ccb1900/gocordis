@@ -44,7 +44,7 @@ public sealed class FileProfileRuntimeTests
                 true, 8, [":", "："],
                 new Dictionary<string, string> { ["工单号"] = "work_order" },
                 ["work_order"])),
-            TargetTable: "target", BusinessGroup: "biz", FileTable: "biz_files");
+            TargetTable: "target", FileTable: "biz_files");
 
         var bound = WorkflowBinding.ApplyFileProfile(definition, profile);
 
@@ -176,9 +176,9 @@ public sealed class FileProfileRuntimeTests
             foreach (var profile in new[]
             {
                 new { Id = "fp-business-a", Pattern = "a_*.csv", Delimiter = ";", Table = "a_records",
-                    Group = "a", Files = "a_files", DatePattern = "a_yyyyMMdd.csv" },
+                    Files = "a_files", DatePattern = "a_yyyyMMdd.csv" },
                 new { Id = "fp-business-b", Pattern = "b_*.csv", Delimiter = ",", Table = "b_records",
-                    Group = "b", Files = "b_files", DatePattern = "b_yyyyMMdd.csv" },
+                    Files = "b_files", DatePattern = "b_yyyyMMdd.csv" },
             })
             {
                 Assert.True(await api.ExecuteAsync("industrial/save-file-profile", new JsonObject
@@ -194,7 +194,7 @@ public sealed class FileProfileRuntimeTests
                     }),
                     ["headerCheck"] = "strict",
                     ["datePattern"] = profile.DatePattern, ["table"] = profile.Table,
-                    ["businessGroup"] = profile.Group, ["fileTable"] = profile.Files,
+                    ["fileTable"] = profile.Files,
                 }));
             }
             var definition = new WorkflowDefinition(
@@ -243,20 +243,19 @@ public sealed class FileProfileRuntimeTests
             await connection.OpenAsync();
             foreach (var expected in new[]
             {
-                (Files: "a_files", Table: "a_records", Group: "a", Name: $"a_{stamp}.csv",
+                (Files: "a_files", Table: "a_records", Name: $"a_{stamp}.csv",
                     Header: "record_id,reading", Value: "42"),
-                (Files: "b_files", Table: "b_records", Group: "b", Name: $"b_{stamp}.csv",
+                (Files: "b_files", Table: "b_records", Name: $"b_{stamp}.csv",
                     Header: "record_id,reading", Value: "43"),
             })
             {
                 await using var registry = connection.CreateCommand();
-                registry.CommandText = $"SELECT records, header, name, business_group FROM \"{expected.Files}\";";
+                registry.CommandText = $"SELECT records, header, name FROM \"{expected.Files}\";";
                 await using var reader = await registry.ExecuteReaderAsync();
                 Assert.True(await reader.ReadAsync());
                 Assert.Equal(1L, reader.GetInt64(0));
                 Assert.Equal(expected.Header, reader.GetString(1));
                 Assert.Equal(expected.Name, reader.GetString(2));
-                Assert.Equal(expected.Group, reader.GetString(3));
                 Assert.False(await reader.ReadAsync());
                 await reader.DisposeAsync();
 
@@ -702,7 +701,7 @@ public sealed class FileProfileRuntimeTests
                 ["encoding"] = "utf-8", ["mapping"] = new JsonObject { ["value"] = "temperature" },
                 ["required"] = new JsonArray("value"), ["enabled"] = true,
                 ["directoryPattern"] = "yyyyMM", ["datePattern"] = "aaa_yyyyMMdd.log",
-                ["table"] = "laser_aaa", ["businessGroup"] = "laser",
+                ["table"] = "laser_aaa",
             }));
             Assert.True(await api.ExecuteAsync("industrial/save-file-profile", new JsonObject
             {
@@ -712,7 +711,7 @@ public sealed class FileProfileRuntimeTests
                 ["mapping"] = new JsonObject { ["reading"] = "humidity" },
                 ["required"] = new JsonArray("reading"), ["enabled"] = true,
                 ["directoryPattern"] = "yyyyMM", ["datePattern"] = "sinsyu_yyyyMMdd.log",
-                ["table"] = "laser_sinsyu", ["businessGroup"] = "laser",
+                ["table"] = "laser_sinsyu",
             }));
 
             var definition = new WorkflowDefinition(
@@ -838,17 +837,16 @@ public sealed class FileProfileRuntimeTests
             Assert.Contains("IX_laser_aaa_fk", dataIndexNames);
 
             await using var files = connection.CreateCommand();
-            files.CommandText = "SELECT file_key, records, header, name, path, business_group "
+            files.CommandText = "SELECT file_key, records, header, name, path "
                                 + "FROM \"laser_files\" ORDER BY name, path;";
-            var fileRows = new List<(long Key, long Records, string Header, string Name, string Path, string Group)>();
+            var fileRows = new List<(long Key, long Records, string Header, string Name, string Path)>();
             await using (var reader = await files.ExecuteReaderAsync())
                 while (await reader.ReadAsync())
                     fileRows.Add((reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2),
-                        reader.GetString(3), reader.GetString(4), reader.GetString(5)));
+                        reader.GetString(3), reader.GetString(4)));
             Assert.Equal(4, fileRows.Count);
             Assert.Equal(4, fileRows.Select(row => row.Key).Distinct().Count());
             Assert.All(fileRows, row => Assert.Equal(1, row.Records));
-            Assert.All(fileRows, row => Assert.Equal("laser", row.Group));
             Assert.Contains(fileRows, row => row.Name == $"aaa_{stamp}.log"
                 && row.Header == "record_id,temperature");
             Assert.Contains(fileRows, row => row.Name == $"sinsyu_{stamp}.log"

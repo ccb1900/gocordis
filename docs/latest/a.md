@@ -429,7 +429,6 @@ Target Delivery
 - 组合主键 (file_key, row_number)。
 - 文件登记表。
 - source_id、collection_date、file_id 等登记字段。
-- business_group 等业务元数据。
   目前 C# 还实现了 SQLite、SQL Server、PostgreSQL、MySQL、Oracle 的目标写入。
 
 最新提交 b7c9749 上，database-evidence 已通过，包含真实数据库证据。
@@ -875,7 +874,7 @@ Go 工业采集器不在 `go-cordis/cmd/collector`；后者只是 CSV 打印示�
 | 主题             | Go 行为                                                                      | .NET 行为                                                        | 结论                                            |
 | ---------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------- | ------------------- | --------------------------------------- | ---------- | ---------------- | -------------- |
 | 雪花 file_key    | 41 位时间 + 16 位节点 + 6 位序号；Epoch 2026-01-01 UTC；注册表级单例         | 相同布局和 Epoch；按连接串/文件表共享                            | 布局兼容，但必须做跨进程同库测试                |
-| file_key schema  | 数据表 `(file_key,row_number)`，登记表 `(source_id,collection_date,file_id)` | 相同主键骨架，额外 `business_group`                              | 结构基本兼容，需验证 Go 对额外列的容忍          |
+| file_key schema  | 数据表 `(file_key,row_number)`，登记表 `(source_id,collection_date,file_id)` | 相同主键骨架，无额外分组列                                        | 结构基本兼容                                  |
 | legacy 四键      | Go 支持 typed 四键骨架                                                       | .NET 支持 typed 四键骨架，但拒绝部分 legacy 结构                 | 仅承诺 typed 四键；legacy JSON 表需单独迁移     |
 | 文件身份有 hash  | `SourceID                                                                    | Path                                                             | Hash`，hash 小写十六进制                        | `SourceID           | RelativePath                            | Length     | HASH`，hash 大写 | **不兼容，P0** |
 | 文件身份无 hash  | `SourceID                                                                    | Path                                                             | Size                                            | ModTime.UnixNano()` | 当前始终计算 hash，没有等价无 hash 模式 | 不兼容，P0 |

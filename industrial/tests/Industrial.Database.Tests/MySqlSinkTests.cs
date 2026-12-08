@@ -69,7 +69,7 @@ public sealed class MySqlSinkTests
                 {
                     ["table"] = table, ["fileTable"] = fileTable,
                     ["columnTypes"] = new Dictionary<string, string> { ["reading"] = "int" },
-                    ["businessGroup"] = "mysql-biz", ["keyScope"] = "global",
+                    ["keyScope"] = "global",
                 }));
 
             Assert.Equal(2, (await sink.WriteAsync("file-1", Stream(records), "key-1")).Records);
@@ -88,13 +88,12 @@ public sealed class MySqlSinkTests
                 Assert.Equal(new[] { 42, 43 }, values);
             }
             await using (var registry = new MySqlCommand(
-                $"SELECT records, header, business_group FROM `{fileTable}`;", connection))
+                $"SELECT records, header FROM `{fileTable}`;", connection))
             {
                 await using var reader = await registry.ExecuteReaderAsync();
                 Assert.True(await reader.ReadAsync());
                 Assert.Equal(2, reader.GetInt32(0));
                 Assert.Equal("record_id,reading", reader.GetString(1));
-                Assert.Equal("mysql-biz", reader.GetString(2));
             }
         }
         finally

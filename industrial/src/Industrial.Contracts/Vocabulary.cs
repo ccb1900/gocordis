@@ -256,9 +256,8 @@ public sealed record FileProfileDefinition(
     IReadOnlyList<MetadataRule>? MetadataRules = null,
     FileReaderOptions? ReaderOptions = null,
     string TargetTable = "records",
-    string BusinessGroup = "",
-    /// <summary>Optional per-business file registry table. Different business
-    /// groups on one target resource must not share this table.</summary>
+    /// <summary>Optional per-business file registry table. Different businesses
+    /// on one target resource must not share this table.</summary>
     string FileTable = "",
     /// <summary>Structured typed column contract. When present it is the
     /// authoritative mapping; Mapping/RequiredFields remain the legacy view.</summary>

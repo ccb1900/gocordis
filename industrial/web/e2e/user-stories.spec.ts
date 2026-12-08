@@ -386,7 +386,6 @@ test("a quick wizard creates and publishes a standard workflow", async ({ page }
   const profiles = (await (await page.request.get("/api/query/industrial/file-profiles")).json()).data;
   const createdProfile = profiles.find((row: any) => row.name === "Wizard flow 文件配置");
   expect(createdProfile.targetTable).toBe("wizard_records");
-  expect(createdProfile.businessGroup).toBe("wizard");
 });
 
 test("a user manages machines end to end and credentials by type", async ({ page }) => {

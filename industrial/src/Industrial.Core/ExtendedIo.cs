@@ -311,7 +311,6 @@ public sealed class PostgreSqlRecordSink : IRecordSink, IRecordSinkInspector
                 records integer,
                 header text,
                 collected_at timestamptz,
-                business_group text,
                 PRIMARY KEY (source_id, collection_date, file_id));
             CREATE UNIQUE INDEX IF NOT EXISTS "{_fileTable}_file_key_uq"
                 ON "{_fileTable}"(file_key);
@@ -388,13 +387,12 @@ public sealed class PostgreSqlRecordSink : IRecordSink, IRecordSinkInspector
                 {
                     update.Transaction = transaction;
                     update.CommandText = $"UPDATE \"{_fileTable}\" SET file_id=@file, records=0, header=@header, " +
-                        "path=@path, name=@name, collected_at=@collected, business_group=@group WHERE file_key=@key;";
+                        "path=@path, name=@name, collected_at=@collected WHERE file_key=@key;";
                     update.Parameters.Add("@file", NpgsqlTypes.NpgsqlDbType.Text).Value = fileId;
                     update.Parameters.Add("@header", NpgsqlTypes.NpgsqlDbType.Text).Value = SinkColumns.FileHeader(record);
                     update.Parameters.Add("@path", NpgsqlTypes.NpgsqlDbType.Text).Value = record.Source.RelativePath;
                     update.Parameters.Add("@name", NpgsqlTypes.NpgsqlDbType.Text).Value = Path.GetFileName(record.Source.RelativePath);
                     update.Parameters.Add("@collected", NpgsqlTypes.NpgsqlDbType.TimestampTz).Value = DateTimeOffset.UtcNow;
-                    update.Parameters.Add("@group", NpgsqlTypes.NpgsqlDbType.Text).Value = _options.BusinessGroup;
                     update.Parameters.Add("@key", NpgsqlTypes.NpgsqlDbType.Bigint).Value = key;
                     await update.ExecuteNonQueryAsync(ct);
                 }
@@ -410,8 +408,8 @@ public sealed class PostgreSqlRecordSink : IRecordSink, IRecordSinkInspector
             insert.CommandText = $"""
                 INSERT INTO "{_fileTable}"
                     (source_id, collection_date, file_id, file_key, path, name, records,
-                     header, collected_at, business_group)
-                VALUES (@source, @date, @file, @key, @path, @name, 0, @header, @collected, @group)
+                     header, collected_at)
+                VALUES (@source, @date, @file, @key, @path, @name, 0, @header, @collected)
                 ON CONFLICT (source_id, collection_date, file_id) DO NOTHING;
                 """;
             insert.Parameters.Add("@source", NpgsqlTypes.NpgsqlDbType.Text).Value = sourceId;
@@ -424,7 +422,6 @@ public sealed class PostgreSqlRecordSink : IRecordSink, IRecordSinkInspector
             insert.Parameters.Add("@header", NpgsqlTypes.NpgsqlDbType.Text).Value =
                 SinkColumns.FileHeader(record);
             insert.Parameters.Add("@collected", NpgsqlTypes.NpgsqlDbType.TimestampTz).Value = DateTimeOffset.UtcNow;
-            insert.Parameters.Add("@group", NpgsqlTypes.NpgsqlDbType.Text).Value = _options.BusinessGroup;
             await insert.ExecuteNonQueryAsync(ct);
         }
         if (await LookupAsync(ct) is { } inserted) return inserted;
@@ -450,7 +447,7 @@ public sealed class PostgreSqlRecordSink : IRecordSink, IRecordSinkInspector
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"UPDATE \"{_fileTable}\" SET records=@records, header=@header, "
-                              + "path=@path, name=@name, collected_at=@collected, business_group=@group "
+                              + "path=@path, name=@name, collected_at=@collected "
                               + "WHERE file_key=@key;";
         command.Parameters.Add("@records", NpgsqlTypes.NpgsqlDbType.Integer).Value = processed;
         command.Parameters.Add("@header", NpgsqlTypes.NpgsqlDbType.Text).Value =
@@ -459,7 +456,6 @@ public sealed class PostgreSqlRecordSink : IRecordSink, IRecordSinkInspector
         command.Parameters.Add("@name", NpgsqlTypes.NpgsqlDbType.Text).Value =
             Path.GetFileName(record.Source.RelativePath);
         command.Parameters.Add("@collected", NpgsqlTypes.NpgsqlDbType.TimestampTz).Value = DateTimeOffset.UtcNow;
-        command.Parameters.Add("@group", NpgsqlTypes.NpgsqlDbType.Text).Value = _options.BusinessGroup;
         command.Parameters.Add("@key", NpgsqlTypes.NpgsqlDbType.Bigint).Value = fileKey;
         await command.ExecuteNonQueryAsync(ct);
     }
@@ -824,7 +820,6 @@ public sealed class MySqlRecordSink : IRecordSink, IRecordSinkInspector
                 records INT,
                 header TEXT,
                 collected_at DATETIME,
-                business_group VARCHAR(100),
                 PRIMARY KEY (source_id, collection_date, file_id),
                 UNIQUE KEY `{_fileTable}_file_key_uq` (file_key),
                 KEY `IX_{_fileTable}_date` (collection_date),
@@ -898,13 +893,12 @@ public sealed class MySqlRecordSink : IRecordSink, IRecordSinkInspector
                 {
                     update.Transaction = transaction;
                     update.CommandText = $"UPDATE `{_fileTable}` SET file_id=@file, records=0, header=@header, " +
-                        "path=@path, name=@name, collected_at=@collected, business_group=@group WHERE file_key=@key;";
+                        "path=@path, name=@name, collected_at=@collected WHERE file_key=@key;";
                     update.Parameters.Add("@file", MySqlDbType.VarChar, 400).Value = fileId;
                     update.Parameters.Add("@header", MySqlDbType.Text).Value = SinkColumns.FileHeader(record);
                     update.Parameters.Add("@path", MySqlDbType.Text).Value = record.Source.RelativePath;
                     update.Parameters.Add("@name", MySqlDbType.VarChar, 400).Value = Path.GetFileName(record.Source.RelativePath);
                     update.Parameters.Add("@collected", MySqlDbType.DateTime).Value = DateTime.UtcNow;
-                    update.Parameters.Add("@group", MySqlDbType.VarChar, 100).Value = _options.BusinessGroup;
                     update.Parameters.Add("@key", MySqlDbType.Int64).Value = key;
                     await update.ExecuteNonQueryAsync(ct);
                 }
@@ -920,8 +914,8 @@ public sealed class MySqlRecordSink : IRecordSink, IRecordSinkInspector
             insert.CommandText = $"""
                 INSERT IGNORE INTO `{_fileTable}`
                     (source_id, collection_date, file_id, file_key, path, name, records,
-                     header, collected_at, business_group)
-                VALUES (@source, @date, @file, @key, @path, @name, 0, @header, @collected, @group);
+                     header, collected_at)
+                VALUES (@source, @date, @file, @key, @path, @name, 0, @header, @collected);
                 """;
             insert.Parameters.Add("@source", MySqlDbType.VarChar, 100).Value = sourceId;
             insert.Parameters.Add("@date", MySqlDbType.Date).Value = date.ToDateTime(TimeOnly.MinValue);
@@ -932,7 +926,6 @@ public sealed class MySqlRecordSink : IRecordSink, IRecordSinkInspector
                 Path.GetFileName(record.Source.RelativePath);
             insert.Parameters.Add("@header", MySqlDbType.Text).Value = SinkColumns.FileHeader(record);
             insert.Parameters.Add("@collected", MySqlDbType.DateTime).Value = DateTime.UtcNow;
-            insert.Parameters.Add("@group", MySqlDbType.VarChar, 100).Value = _options.BusinessGroup;
             await insert.ExecuteNonQueryAsync(ct);
         }
         return await LookupAsync(ct) ?? next;
@@ -945,7 +938,7 @@ public sealed class MySqlRecordSink : IRecordSink, IRecordSinkInspector
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"UPDATE `{_fileTable}` SET records=@records, header=@header, "
-                              + "path=@path, name=@name, collected_at=@collected, business_group=@group "
+                              + "path=@path, name=@name, collected_at=@collected "
                               + "WHERE file_key=@key;";
         command.Parameters.Add("@records", MySqlDbType.Int32).Value = processed;
         command.Parameters.Add("@header", MySqlDbType.Text).Value = SinkColumns.FileHeader(record);
@@ -953,7 +946,6 @@ public sealed class MySqlRecordSink : IRecordSink, IRecordSinkInspector
         command.Parameters.Add("@name", MySqlDbType.VarChar, 400).Value =
             Path.GetFileName(record.Source.RelativePath);
         command.Parameters.Add("@collected", MySqlDbType.DateTime).Value = DateTime.UtcNow;
-        command.Parameters.Add("@group", MySqlDbType.VarChar, 100).Value = _options.BusinessGroup;
         command.Parameters.Add("@key", MySqlDbType.Int64).Value = fileKey;
         await command.ExecuteNonQueryAsync(ct);
     }

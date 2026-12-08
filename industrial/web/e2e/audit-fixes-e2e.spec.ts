@@ -145,7 +145,6 @@ test("file profile round-trip accepts comma and semicolon lists and locates bad 
   expect(saved.readerOptions.preamble.required).toEqual(["work_order"]);
   expect(saved.readerOptions.preamble.separators).toEqual([":", "：", "=", "\t"]);
   expect(saved.targetTable).toBe("t_collector_audit");
-  expect(saved.businessGroup).toBe("audit");
 
   const imported = await page.request.post("/api/command/industrial/import-file-profiles", { data: {
     csv: "id,name,fileNamePattern,format,delimiter,hasHeader,encoding,mapping,required,metadataRules\n" +

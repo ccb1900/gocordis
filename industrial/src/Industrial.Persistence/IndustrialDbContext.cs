@@ -535,7 +535,6 @@ public static class IndustrialStore
                 MetadataJson TEXT NOT NULL DEFAULT '[]',
                 ReaderJson TEXT NOT NULL DEFAULT '{{}}',
                 TargetTable TEXT NOT NULL DEFAULT 'records',
-                BusinessGroup TEXT NOT NULL DEFAULT '',
                 FileTable TEXT NOT NULL DEFAULT '',
                 ColumnsJson TEXT NOT NULL DEFAULT '[]',
                 HeaderCheck TEXT NOT NULL DEFAULT 'strict',
@@ -653,7 +652,6 @@ public static class IndustrialStore
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN MetadataJson TEXT NOT NULL DEFAULT '[]';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN ReaderJson TEXT NOT NULL DEFAULT '{{}}';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN TargetTable TEXT NOT NULL DEFAULT 'records';");
-        Execute(context, "ALTER TABLE FileProfiles ADD COLUMN BusinessGroup TEXT NOT NULL DEFAULT '';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN FileTable TEXT NOT NULL DEFAULT '';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN ColumnsJson TEXT NOT NULL DEFAULT '[]';");
         Execute(context, "ALTER TABLE FileProfiles ADD COLUMN HeaderCheck TEXT NOT NULL DEFAULT 'strict';");

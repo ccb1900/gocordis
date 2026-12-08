@@ -2,6 +2,7 @@ using Industrial.Contracts;
 using Industrial.Core;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
+using Npgsql;
 
 namespace Industrial.Tests;
 
@@ -48,6 +49,16 @@ public sealed class GoMssqlWriteFactAttribute : FactAttribute
     }
 }
 
+public sealed class GoPgFactAttribute : FactAttribute
+{
+    public GoPgFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GOCORDIS_GO_PG_CONNECTION")) ||
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GOCORDIS_GO_PG_IDENTITY")))
+            Skip = "Set GOCORDIS_GO_PG_CONNECTION / IDENTITY after the Go run on PostgreSQL";
+    }
+}
+
 public sealed class GoWriteFactAttribute : FactAttribute
 {
     public GoWriteFactAttribute()
@@ -60,6 +71,30 @@ public sealed class GoWriteFactAttribute : FactAttribute
 
 public sealed class GoCompatibilityReplayTests
 {
+    [GoPgFact]
+    public async Task CSharpReplayOfGoPostgresRegistryIsIdempotent()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_GO_PG_CONNECTION")!;
+        var key = Environment.GetEnvironmentVariable("GOCORDIS_GO_PG_IDENTITY")!;
+        var table = Environment.GetEnvironmentVariable("GOCORDIS_GO_PG_TABLE") ?? "laser_m307";
+        var registry = Environment.GetEnvironmentVariable("GOCORDIS_GO_PG_FILE_TABLE") ?? "laser_files";
+        var rows = int.Parse(Environment.GetEnvironmentVariable("GOCORDIS_GO_PG_ROWS") ?? "19");
+
+        var before = await CountPostgresAsync(connectionString, $"SELECT COUNT(*) FROM \"{table}\";");
+        var fileKey = await CountPostgresAsync(connectionString,
+            $"SELECT file_key FROM \"{registry}\" WHERE file_id='{Escape(key)}';");
+        Assert.True(fileKey > 0, "Go must have registered this identity in the shared PostgreSQL table");
+
+        var identity = new FileIdentity(key, key.Split('|')[1], 0, DateTimeOffset.UnixEpoch,
+            "sample", key.Split('|')[0]);
+        var sink = new PostgreSqlRecordSink(connectionString, "csharp-replay", options:
+            new SinkWriteOptions("append", Table: table, FileTable: registry));
+        var replay = await sink.WriteAsync("pg-replay", SampleRows(identity, rows), "pg-key");
+        Assert.Equal(0, replay.Records);
+        Assert.Equal(before, await CountPostgresAsync(connectionString,
+            $"SELECT COUNT(*) FROM \"{table}\";"));
+    }
+
     [GoMssqlWriteFact]
     public async Task CSharpWritesRealSampleForTheGoMssqlReplay()
     {
@@ -194,6 +229,15 @@ public sealed class GoCompatibilityReplayTests
                 ["reading"] = rows[index].Item2,
             }, identity, date, ["row_number", "reading"], date);
         }
+    }
+
+    private static async Task<long> CountPostgresAsync(string connectionString, string sql)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToInt64(await command.ExecuteScalarAsync());
     }
 
     private static async Task<long> CountSqlServerAsync(string connectionString, string sql)

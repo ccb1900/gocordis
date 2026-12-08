@@ -215,9 +215,8 @@ public static class WorkflowBinding
         if (IndustrialNodeKinds.IsSink(type) && !IndustrialNodeKinds.IsArchive(type))
         {
             // Go parity: each file format writes to its own table, and each
-            // business can own a separate file registry table on the same target.
+            // format can own a separate file registry table on the same target.
             config["table"] = profile.TargetTable;
-            config["businessGroup"] = profile.BusinessGroup;
             // An empty profile value means "use the target resource default";
             // clear any template-level table so the profile stays authoritative.
             config["fileTable"] = profile.FileTable;

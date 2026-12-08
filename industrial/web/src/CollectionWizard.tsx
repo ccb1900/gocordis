@@ -31,7 +31,6 @@ export function CollectionWizard({ block, ctx }: {
   const [profileId, setProfileId] = useState("");
   const [fileNamePattern, setFileNamePattern] = useState("*.csv");
   const [targetTable, setTargetTable] = useState("records");
-  const [businessGroup, setBusinessGroup] = useState("");
   const [fileTable, setFileTable] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,7 +95,6 @@ export function CollectionWizard({ block, ctx }: {
           flat: false,
           metadataRules: [],
           table: targetTable.trim() || "records",
-          businessGroup: businessGroup.trim(),
           fileTable: fileTable.trim(),
         });
       }
@@ -145,7 +143,7 @@ export function CollectionWizard({ block, ctx }: {
     } finally {
       setBusy(false);
     }
-  }, [businessGroup, ctx, fileNamePattern, fileTable, format, lookup, name, profileId, resources,
+  }, [ctx, fileNamePattern, fileTable, format, lookup, name, profileId, resources,
     sourceId, targetIds, targetTable]);
 
   const field = (label: string, hint: string, children: any) => (
@@ -212,9 +210,6 @@ export function CollectionWizard({ block, ctx }: {
         {!profileId && field("目标表名", "每种格式独立表，例如 t_collector_laser_aaa",
           <Input aria-label="目标表名" placeholder="records" value={targetTable}
             onChange={(event: { target: { value: string } }) => setTargetTable(event.target.value)} />)}
-        {!profileId && field("业务分组", "写入文件登记表，用于区分不同业务",
-          <Input aria-label="业务分组" placeholder="例如：laser" value={businessGroup}
-            onChange={(event: { target: { value: string } }) => setBusinessGroup(event.target.value)} />)}
       </div>
       <Space>
         <Button type="primary" loading={busy} onClick={() => void create()}>创建并发布</Button>

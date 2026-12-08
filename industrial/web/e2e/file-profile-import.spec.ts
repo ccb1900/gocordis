@@ -36,12 +36,11 @@ test("file profile and target resource expose Go table fields", async ({ page })
   await page.getByLabel("配置名称").fill("Go table profile");
   await expect(page.getByText("目标表名", { exact: true })).toBeVisible();
   await page.getByLabel("目标表名").fill("t_collector_laser_aaa");
-  await page.getByLabel("业务分组").fill("laser");
   await page.getByRole("button", { name: "保存配置" }).click();
   await expect.poll(async () => {
     const rows = (await (await page.request.get("/api/query/industrial/file-profiles")).json()).data;
     return rows.find((row: any) => row.name === "Go table profile");
-  }).toMatchObject({ targetTable: "t_collector_laser_aaa", businessGroup: "laser" });
+  }).toMatchObject({ targetTable: "t_collector_laser_aaa" });
 
   await page.goto("/industrial/resources");
   await page.getByRole("button", { name: "新建资源" }).click();

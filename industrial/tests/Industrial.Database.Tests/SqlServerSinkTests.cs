@@ -71,7 +71,6 @@ public sealed class SqlServerSinkTests
         {
             ["table"] = dataTable,
             ["fileTable"] = fileTable,
-            ["businessGroup"] = "laser",
             ["fileKeyNode"] = node,
         });
         var sink = new SqlServerRecordSink(connectionString, dataTable, "sqlserver-file-key",
@@ -107,7 +106,7 @@ public sealed class SqlServerSinkTests
 
             await using (var registry = connection.CreateCommand())
             {
-                registry.CommandText = $"SELECT file_key, records, header, name, path, business_group, collected_at "
+                registry.CommandText = $"SELECT file_key, records, header, name, path, collected_at "
                                        + $"FROM dbo.[{fileTable}];";
                 await using var reader = await registry.ExecuteReaderAsync();
                 Assert.True(await reader.ReadAsync());
@@ -116,8 +115,7 @@ public sealed class SqlServerSinkTests
                 Assert.Equal("record_id,reading,biz_date,biz_time", reader.GetString(2));
                 Assert.Equal("aaa_20261101.log", reader.GetString(3));
                 Assert.Equal("202611/aaa_20261101.log", reader.GetString(4));
-                Assert.Equal("laser", reader.GetString(5));
-                Assert.False(reader.IsDBNull(6));
+                Assert.False(reader.IsDBNull(5));
                 Assert.False(await reader.ReadAsync());
             }
 
@@ -155,7 +153,6 @@ public sealed class SqlServerSinkTests
             ["table"] = dataTable,
             ["fileTable"] = fileTable,
             ["writeMode"] = "replace",
-            ["businessGroup"] = "laser",
         });
         var sink = new SqlServerRecordSink(connectionString, dataTable, "sqlserver-replace",
             "replace", options);
@@ -265,7 +262,6 @@ public sealed class SqlServerSinkTests
         {
             ["table"] = dataTable,
             ["fileTable"] = fileTable,
-            ["businessGroup"] = "laser",
             ["fileKeyNode"] = node,
         });
         var sourceDate = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
@@ -326,7 +322,6 @@ public sealed class SqlServerSinkTests
             ["table"] = dataTable,
             ["fileTable"] = fileTable,
             ["writeMode"] = "replace",
-            ["businessGroup"] = "laser",
             ["fileKeyNode"] = node,
         });
         var sourceDate = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);

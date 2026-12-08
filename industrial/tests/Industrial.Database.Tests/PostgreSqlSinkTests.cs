@@ -128,7 +128,7 @@ public sealed class PostgreSqlSinkTests
                 {
                     ["table"] = table, ["fileTable"] = fileTable,
                     ["columnTypes"] = new Dictionary<string, string> { ["reading"] = "int" },
-                    ["businessGroup"] = "pg-biz", ["keyScope"] = "global",
+                    ["keyScope"] = "global",
                 }));
 
             Assert.Equal(2, (await sink.WriteAsync("file-1", Stream(records), "key-1")).Records);
@@ -148,12 +148,11 @@ public sealed class PostgreSqlSinkTests
             }
             await using (var registry = connection.CreateCommand())
             {
-                registry.CommandText = $"SELECT records, header, business_group FROM \"{fileTable}\";";
+                registry.CommandText = $"SELECT records, header FROM \"{fileTable}\";";
                 await using var reader = await registry.ExecuteReaderAsync();
                 Assert.True(await reader.ReadAsync());
                 Assert.Equal(2, reader.GetInt32(0));
                 Assert.Equal("record_id,reading", reader.GetString(1));
-                Assert.Equal("pg-biz", reader.GetString(2));
             }
         }
         finally

@@ -65,7 +65,7 @@ public sealed class OracleSinkTests
                 {
                     ["table"] = table, ["fileTable"] = fileTable,
                     ["columnTypes"] = new Dictionary<string, string> { ["reading"] = "int" },
-                    ["businessGroup"] = "ora-biz", ["keyScope"] = "global",
+                    ["keyScope"] = "global",
                 }));
 
             Assert.Equal(2, (await sink.WriteAsync("file-1", Stream(records), "key")).Records);
@@ -86,12 +86,11 @@ public sealed class OracleSinkTests
             await using (var registry = connection.CreateCommand())
             {
                 registry.CommandText =
-                    $"SELECT RECORDS, HEADER, BUSINESS_GROUP FROM {SinkColumns.Oracle(fileTable)}";
+                    $"SELECT RECORDS, HEADER FROM {SinkColumns.Oracle(fileTable)}";
                 await using var reader = await registry.ExecuteReaderAsync();
                 Assert.True(await reader.ReadAsync());
                 Assert.Equal(2, reader.GetInt32(0));
                 Assert.Equal("record_id,reading", reader.GetString(1));
-                Assert.Equal("ora-biz", reader.GetString(2));
             }
         }
         finally
@@ -118,7 +117,6 @@ public sealed class OracleSinkTests
                 {
                     ["table"] = table, ["fileTable"] = fileTable,
                     ["columnTypes"] = new Dictionary<string, string> { ["reading"] = "int" },
-                    ["businessGroup"] = "batch",
                 }));
             Assert.Equal(250, (await sink.WriteAsync("file-1", Stream(records), "key")).Records);
             Assert.Equal(0, (await sink.WriteAsync("file-1", Stream(records), "key")).Records);

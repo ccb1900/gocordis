@@ -16,12 +16,31 @@ if (-not (Test-Path $Manifest)) { throw "manifest not found: $Manifest" }
 
 Add-Type @"
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class GocordisWindow {
+    public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string windowName);
-    [DllImport("user32.dll")]
-    public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    public static extern int GetClassName(IntPtr hWnd, StringBuilder name, int max);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    public static IntPtr FindTray(out string observed) {
+        var seen = new List<string>();
+        IntPtr found = IntPtr.Zero;
+        EnumProc cb = (h, _) => {
+            var name = new StringBuilder(256);
+            GetClassName(h, name, name.Capacity);
+            seen.Add(name.ToString());
+            if (name.ToString() == "Gocordis.Desktop.Tray") { found = h; return false; }
+            return true;
+        };
+        EnumChildWindows(new IntPtr(-3), cb, IntPtr.Zero);   // HWND_MESSAGE
+        if (found == IntPtr.Zero) EnumChildWindows(IntPtr.Zero, cb, IntPtr.Zero);
+        observed = string.Join(", ", seen);
+        return found;
+    }
 }
 "@
 
@@ -50,11 +69,9 @@ try {
     }
     if (-not $ready) { throw "desktop listener did not become ready at $Address" }
 
-    # The tray uses a message-only window (HWND_MESSAGE = -3); FindWindow only
-    # searches top-level windows, so look under HWND_MESSAGE explicitly.
-    $window = [GocordisWindow]::FindWindowEx([IntPtr](-3), [IntPtr]::Zero,
-        "Gocordis.Desktop.Tray", $null)
-    if ($window -eq [IntPtr]::Zero) { throw "tray window was not created" }
+    $observed = ''
+    $window = [GocordisWindow]::FindTray([ref]$observed)
+    if ($window -eq [IntPtr]::Zero) { throw "tray window was not created; observed classes: $observed" }
     [void][GocordisWindow]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
     if (-not $process.WaitForExit(15000)) { throw "desktop did not exit after WM_CLOSE" }
     Write-Host "desktop smoke passed: $Address"

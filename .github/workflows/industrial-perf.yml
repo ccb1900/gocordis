@@ -1,0 +1,130 @@
+name: industrial-perf
+
+# Equivalent-environment performance gates: 10 MB file, 10-minute completion,
+# 100k-row query, and a bounded soak smoke. Full 72h soak stays a field task.
+on:
+  workflow_dispatch:
+  push:
+    branches: [dotnet]
+    paths:
+      - 'industrial/**'
+      - 'tools/release/soak.ps1'
+      - '.github/workflows/industrial-perf.yml'
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  perf-gates:
+    name: 10MB and 100k-row gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build industrial
+        run: dotnet build industrial/Industrial.slnx --nologo -m:1
+      - name: Run performance gates
+        id: gates
+        run: |
+          set -o pipefail
+          dotnet test industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj \
+            --no-build --nologo -m:1 --logger 'console;verbosity=normal' \
+            --filter FullyQualifiedName~PerformanceGateTests 2>&1 | tee perf.log
+      - name: Record perf evidence
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const passed = '${{ steps.gates.outcome }}' === 'success';
+            const log = fs.existsSync('perf.log') ? fs.readFileSync('perf.log', 'utf8') : '';
+            const perf = log.match(/PERF_RESULT payload_bytes=(\d+) rows=(\d+) elapsed_ms=(\d+)/);
+            const query = log.match(/QUERY_RESULT rows=(\d+) page=(\d+) elapsed_ms=(\d+)/);
+            const evidence = {
+              status: passed ? 'passed' : 'failed',
+              workflow: 'industrial-perf',
+              job: 'perf-gates',
+              runId: context.runId,
+              headSha: context.sha,
+              conclusion: passed ? 'success' : 'failure',
+              completionLimit: '10 minutes for a 10 MB file',
+              measured: perf ? {
+                payloadBytes: Number(perf[1]), rows: Number(perf[2]), elapsedMs: Number(perf[3])
+              } : null,
+              query: query ? {
+                rows: Number(query[1]), page: Number(query[2]), elapsedMs: Number(query[3])
+              } : null,
+              note: 'Equivalent environment; not a field capacity acceptance.'
+            };
+            fs.mkdirSync('artifacts', { recursive: true });
+            fs.writeFileSync('artifacts/perf-gate-result.json', JSON.stringify(evidence, null, 2) + '\n');
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-gate-evidence
+          path: artifacts/perf-gate-result.json
+
+  soak-smoke:
+    name: bounded soak smoke
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: industrial/web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Build release layout
+        shell: bash
+        env:
+          GOCORDIS_SKIP_DOTNET_BUILD: '1'
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          set -euo pipefail
+          (cd industrial/web && npm ci && npm run build)
+          dotnet build industrial/Industrial.slnx --nologo -m:1
+          dotnet build tools/Gocordis.Cli/Gocordis.Cli.csproj --nologo -m:1
+          bash tools/release/pack-windows.sh "$(pwd)/artifacts/gocordis-soak" soak
+      - name: Install plugins
+        shell: pwsh
+        run: |
+          $out = Join-Path (Get-Location) 'artifacts/gocordis-soak'
+          $store = Join-Path $out 'store'
+          New-Item -ItemType Directory -Force -Path $store | Out-Null
+          $cli = Join-Path $out 'cli/Gocordis.Cli.exe'
+          foreach ($id in @('industrial.resource','industrial.credential','industrial.machine',
+              'industrial.workflow','industrial.execution','industrial.collection','industrial.nodes',
+              'industrial.elsa','industrial.reader.json','industrial.ui')) {
+            & $cli plugin install (Join-Path $out "app/$id-1.0.0.gocordis-plugin") `
+              --store $store --host-version 1.0.0
+            if ($LASTEXITCODE -ne 0) { throw "plugin install failed: $id" }
+          }
+      - name: Soak smoke (6 minutes)
+        shell: pwsh
+        env:
+          GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY: 'true'
+          GOCORDIS_INDUSTRIAL_KEY: soak-smoke-key
+        run: |
+          $out = Join-Path (Get-Location) 'artifacts/gocordis-soak'
+          $exe = (Get-ChildItem -Path (Join-Path $out 'platform') -Filter '*.exe' |
+            Select-Object -First 1).FullName
+          ./tools/release/soak.ps1 -Exe $exe `
+            -Manifest (Join-Path $out 'app/gocordis.app.json') `
+            -Store (Join-Path $out 'store') -Address 'http://127.0.0.1:8170' `
+            -DurationHours 0.1 -IntervalMinutes 1 -Output (Join-Path (Get-Location) 'artifacts/soak-smoke.json')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: soak-smoke-evidence
+          path: artifacts/soak-smoke.json

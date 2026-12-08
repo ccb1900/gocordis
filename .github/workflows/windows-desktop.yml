@@ -81,3 +81,12 @@ jobs:
           ./tools/release/check-desktop.ps1 `
             -Exe $exe -Manifest $manifest -Store $store `
             -Address 'http://127.0.0.1:18170' -TimeoutSeconds 60
+
+      - name: Autostart and shortcut check
+        shell: pwsh
+        run: |
+          $out = Join-Path (Get-Location) 'artifacts/gocordis-windows-desktop-smoke'
+          ./tools/release/check-desktop-integration.ps1 `
+            -Exe (Join-Path $out 'desktop/Gocordis.Desktop.exe') `
+            -Manifest (Join-Path $out 'app/gocordis.app.json') `
+            -Store (Join-Path $out 'smoke-store')

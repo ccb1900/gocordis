@@ -110,11 +110,22 @@ for _ in 1 2 3 4 5; do
 done
 TICK_MEDIAN=$(printf '%s\n' $TICKS | tr ' ' '\n' | sort -n | sed -n 3p)
 
-# one real collection through the first binding (yesterday's seeded file)
+# One real collection through the first binding. The timer must include the
+# terminal business-date outcome, not just the command acknowledgement.
 t4=$(now_ms)
 post run-binding '{"bindingId":"bench-b-0-1","lookbackDays":2,"parameters":"timezone=Asia/Shanghai"}'
+for _ in $(seq 1 120); do
+  terminal=$(curl -fsS "$URL/api/query/industrial/business-dates-query?bindingId=bench-b-0-1&status=Succeeded" \
+    | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("total") or len(d.get("data") or []))' 2>/dev/null || echo 0)
+  if [ "$terminal" -gt 0 ]; then break; fi
+  sleep 1
+done
 t5=$(now_ms)
 COLLECTION_MS=$((t5 - t4))
+if [ "$terminal" -le 0 ]; then
+  echo 'bench collection did not reach a succeeded business date' >&2
+  exit 1
+fi
 
 head_sha=$(git -C "$ROOT" rev-parse HEAD)
 BIND_COUNT="$BIND_COUNT" HOST_START_MS="$HOST_START_MS" IMPORT800_MS="$IMPORT800_MS" \
@@ -133,6 +144,7 @@ evidence = {
     "import800Ms": int(import_ms),
     "schedulerTickMs": {"medianOf5": int(tick_median)},
     "collectionMs": int(collection_ms),
+    "collectionTimingBoundary": "command start -> succeeded business date observed via API",
     "storeOpen": {"note": "schema-once budget pinned by StoreInitializationTests"},
     "note": "Fixed-scale baseline per the convergence report section 4. "
             "No pass/fail: regressions are judged against this file.",

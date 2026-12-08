@@ -50,17 +50,22 @@ internal static class Program
         {
             case DesktopCommand.Install:
                 var installed = environment.Install();
-                NativeTray.MessageBox(IntPtr.Zero,
-                    installed
-                        ? "已创建桌面图标并启用当前用户开机启动。"
-                        : $"桌面集成未完全成功，请查看日志：{logPath}",
-                    "Gocordis Desktop", installed ? 0x00000040u : 0x00000030u);
+                // --quiet is for headless acceptance: no modal MessageBox, only
+                // the exit code and log. DesktopEnvironment still writes the
+                // same shortcut and Run key as an interactive install.
+                if (!options.Quiet)
+                    NativeTray.MessageBox(IntPtr.Zero,
+                        installed
+                            ? "已创建桌面图标并启用当前用户开机启动。"
+                            : $"桌面集成未完全成功，请查看日志：{logPath}",
+                        "Gocordis Desktop", installed ? 0x00000040u : 0x00000030u);
                 return installed ? 0 : 1;
             case DesktopCommand.Uninstall:
                 environment.Uninstall();
-                NativeTray.MessageBox(IntPtr.Zero,
-                    "已删除桌面图标和开机启动项；数据与插件未删除。",
-                    "Gocordis Desktop", 0x00000040);
+                if (!options.Quiet)
+                    NativeTray.MessageBox(IntPtr.Zero,
+                        "已删除桌面图标和开机启动项；数据与插件未删除。",
+                        "Gocordis Desktop", 0x00000040);
                 return 0;
         }
 

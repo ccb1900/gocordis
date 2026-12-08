@@ -59,6 +59,24 @@ public sealed class GoPgFactAttribute : FactAttribute
     }
 }
 
+public sealed class GoMssqlConnFactAttribute : FactAttribute
+{
+    public GoMssqlConnFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GOCORDIS_GO_MSSQL_CONNECTION")))
+            Skip = "Set GOCORDIS_GO_MSSQL_CONNECTION for the discovered SQL Server replay";
+    }
+}
+
+public sealed class GoPgConnFactAttribute : FactAttribute
+{
+    public GoPgConnFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GOCORDIS_GO_PG_CONNECTION")))
+            Skip = "Set GOCORDIS_GO_PG_CONNECTION for the discovered PostgreSQL replay";
+    }
+}
+
 public sealed class GoWriteFactAttribute : FactAttribute
 {
     public GoWriteFactAttribute()
@@ -71,6 +89,69 @@ public sealed class GoWriteFactAttribute : FactAttribute
 
 public sealed class GoCompatibilityReplayTests
 {
+    [GoMssqlConnFact]
+    public async Task DiscoveredGoMssqlIdentityReplaysWithoutDuplicateRows()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_GO_MSSQL_CONNECTION")!;
+        var table = Environment.GetEnvironmentVariable("GOCORDIS_GO_MSSQL_TABLE") ?? "laser_m307";
+        var registry = Environment.GetEnvironmentVariable("GOCORDIS_GO_MSSQL_FILE_TABLE") ?? "laser_files";
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var find = connection.CreateCommand();
+        find.CommandText = $"SELECT TOP (1) file_id, file_key FROM dbo.[{registry}] " +
+                           "WHERE source_id='10#-m307';";
+        await using var reader = await find.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "Go must have registered the real sample file");
+        var key = reader.GetString(0);
+        var fileKey = reader.GetInt64(1);
+        await reader.DisposeAsync();
+
+        await using var count = connection.CreateCommand();
+        count.CommandText = $"SELECT COUNT(*) FROM dbo.[{table}] WHERE file_key={fileKey};";
+        var before = Convert.ToInt64(await count.ExecuteScalarAsync());
+        Assert.True(before > 0);
+
+        var identity = new FileIdentity(key, key.Split('|')[1], 0, DateTimeOffset.UnixEpoch,
+            "sample", key.Split('|')[0]);
+        var sink = new SqlServerRecordSink(connectionString, "csharp-replay", options:
+            new SinkWriteOptions("append", Table: table, FileTable: registry));
+        Assert.Equal(0, (await sink.WriteAsync("dialect-replay", SampleRows(identity, (int)before),
+            "dialect-key")).Records);
+        Assert.Equal(before, await CountSqlServerAsync(connectionString,
+            $"SELECT COUNT(*) FROM dbo.[{table}] WHERE file_key={fileKey};"));
+    }
+
+    [GoPgConnFact]
+    public async Task DiscoveredGoPostgresIdentityReplaysWithoutDuplicateRows()
+    {
+        var connectionString = Environment.GetEnvironmentVariable("GOCORDIS_GO_PG_CONNECTION")!;
+        var table = Environment.GetEnvironmentVariable("GOCORDIS_GO_PG_TABLE") ?? "laser_m307";
+        var registry = Environment.GetEnvironmentVariable("GOCORDIS_GO_PG_FILE_TABLE") ?? "laser_files";
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var find = connection.CreateCommand();
+        find.CommandText = $"SELECT file_id, file_key FROM \"{registry}\" " +
+                           "WHERE source_id='10#-m307' LIMIT 1;";
+        await using var reader = await find.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync(), "Go must have registered the real sample file");
+        var key = reader.GetString(0);
+        var fileKey = reader.GetInt64(1);
+        await reader.DisposeAsync();
+
+        var before = await CountPostgresAsync(connectionString,
+            $"SELECT COUNT(*) FROM \"{table}\" WHERE file_key={fileKey};");
+        Assert.True(before > 0);
+
+        var identity = new FileIdentity(key, key.Split('|')[1], 0, DateTimeOffset.UnixEpoch,
+            "sample", key.Split('|')[0]);
+        var sink = new PostgreSqlRecordSink(connectionString, "csharp-replay", options:
+            new SinkWriteOptions("append", Table: table, FileTable: registry));
+        Assert.Equal(0, (await sink.WriteAsync("dialect-replay", SampleRows(identity, (int)before),
+            "dialect-key")).Records);
+        Assert.Equal(before, await CountPostgresAsync(connectionString,
+            $"SELECT COUNT(*) FROM \"{table}\" WHERE file_key={fileKey};"));
+    }
+
     [GoPgFact]
     public async Task CSharpReplayOfGoPostgresRegistryIsIdempotent()
     {

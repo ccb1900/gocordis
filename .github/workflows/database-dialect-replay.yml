@@ -1,0 +1,160 @@
+name: database-dialect-replay
+
+# Go baseline writes the real sample logs into real SQL Server / PostgreSQL
+# tables; C# then replays the same file and must adopt its file_key.
+on:
+  workflow_dispatch:
+  push:
+    branches: [dotnet]
+    paths:
+      - 'industrial/**'
+      - '.github/workflows/database-dialect-replay.yml'
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  sqlserver-replay:
+    name: SQL Server real-sample Go -> C# replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2019-latest
+        env:
+          ACCEPT_EULA: Y
+          SA_PASSWORD: Gocordis2026Sql
+        ports:
+          - 1433:1433
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ccb1900/industrial-data-collector
+          ref: ccb81d37aa6332ff91430605ef105153eacdf0c5
+          path: go-baseline
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache-dependency-path: go-baseline/go.sum
+      - name: Wait for SQL Server
+        run: |
+          for attempt in $(seq 1 60); do
+            if (exec 3<>/dev/tcp/127.0.0.1/1433) 2>/dev/null; then exit 0; fi
+            sleep 5
+          done
+          echo 'SQL Server did not become ready' >&2; exit 1
+      - name: Build industrial tests
+        run: dotnet build industrial/Industrial.slnx --nologo -m:1
+      - name: Go collection on SQL Server
+        id: go_write
+        run: |
+          bash industrial/scripts/go-compat-dialect.sh sqlserver \
+            'sqlserver://sa:Gocordis2026Sql@127.0.0.1:1433?database=master&encrypt=disable' \
+            go-baseline "$(pwd)/artifacts/go-sqlserver"
+      - name: C# replay against Go registry
+        id: csharp_replay
+        env:
+          GOCORDIS_GO_MSSQL_CONNECTION: 'Server=127.0.0.1,1433;Database=master;User Id=sa;Password=Gocordis2026Sql;TrustServerCertificate=True;Encrypt=False'
+        run: |
+          dotnet test industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj \
+            --no-build --nologo -m:1 \
+            --filter FullyQualifiedName~DiscoveredGoMssqlIdentityReplaysWithoutDuplicateRows
+      - name: Record dialect evidence
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const passed = '${{ steps.go_write.outcome }}' === 'success' &&
+                           '${{ steps.csharp_replay.outcome }}' === 'success';
+            const evidence = {
+              status: passed ? 'passed' : 'failed',
+              workflow: 'database-dialect-replay',
+              job: 'sqlserver',
+              runId: context.runId,
+              headSha: context.sha,
+              conclusion: passed ? 'success' : 'failure',
+              note: 'Go baseline writes real sample logs into SQL Server; C# adopts the same file_key.'
+            };
+            fs.mkdirSync('artifacts', { recursive: true });
+            fs.writeFileSync('artifacts/dialect-sqlserver-result.json', JSON.stringify(evidence, null, 2) + '\n');
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dialect-sqlserver-evidence
+          path: artifacts/dialect-sqlserver-result.json
+
+  postgres-replay:
+    name: PostgreSQL real-sample Go -> C# replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgresql:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: Gocordis2026Pg
+          POSTGRES_DB: gocordis
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d gocordis"
+          --health-interval 10s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ccb1900/industrial-data-collector
+          ref: ccb81d37aa6332ff91430605ef105153eacdf0c5
+          path: go-baseline
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache-dependency-path: go-baseline/go.sum
+      - name: Build industrial tests
+        run: dotnet build industrial/Industrial.slnx --nologo -m:1
+      - name: Go collection on PostgreSQL
+        id: go_write
+        run: |
+          bash industrial/scripts/go-compat-dialect.sh postgresql \
+            'postgres://postgres:Gocordis2026Pg@127.0.0.1:5432/gocordis?sslmode=disable' \
+            go-baseline "$(pwd)/artifacts/go-postgres"
+      - name: C# replay against Go registry
+        id: csharp_replay
+        env:
+          GOCORDIS_GO_PG_CONNECTION: 'Host=127.0.0.1;Port=5432;Database=gocordis;Username=postgres;Password=Gocordis2026Pg'
+        run: |
+          dotnet test industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj \
+            --no-build --nologo -m:1 \
+            --filter FullyQualifiedName~DiscoveredGoPostgresIdentityReplaysWithoutDuplicateRows
+      - name: Record dialect evidence
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const passed = '${{ steps.go_write.outcome }}' === 'success' &&
+                           '${{ steps.csharp_replay.outcome }}' === 'success';
+            const evidence = {
+              status: passed ? 'passed' : 'failed',
+              workflow: 'database-dialect-replay',
+              job: 'postgres',
+              runId: context.runId,
+              headSha: context.sha,
+              conclusion: passed ? 'success' : 'failure',
+              note: 'Go baseline writes real sample logs into PostgreSQL; C# adopts the same file_key.'
+            };
+            fs.mkdirSync('artifacts', { recursive: true });
+            fs.writeFileSync('artifacts/dialect-postgres-result.json', JSON.stringify(evidence, null, 2) + '\n');
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dialect-postgres-evidence
+          path: artifacts/dialect-postgres-result.json

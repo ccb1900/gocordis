@@ -21,7 +21,8 @@ public sealed record DesktopOptions(
     string Address,
     bool OpenBrowser,
     bool AutoStartLaunch,
-    bool FirstRunSetup)
+    bool FirstRunSetup,
+    bool Quiet = false)
 {
     public const string DefaultAddress = "http://127.0.0.1:8170";
 
@@ -58,6 +59,7 @@ public sealed record DesktopOptions(
         var noFirstRun = false;
         var install = false;
         var uninstall = false;
+        var quiet = false;
 
         for (var index = 0; index < args.Length; index++)
         {
@@ -87,6 +89,9 @@ public sealed record DesktopOptions(
                 case "--uninstall":
                     uninstall = true;
                     break;
+                case "--quiet":
+                    quiet = true;
+                    break;
                 default:
                     throw new ArgumentException(
                         $"unknown desktop option '{args[index]}'", nameof(args));
@@ -110,7 +115,8 @@ public sealed record DesktopOptions(
             string.IsNullOrWhiteSpace(address) ? DefaultAddress : address.Trim(),
             OpenBrowser: !noBrowser && !autoStart,
             AutoStartLaunch: autoStart,
-            FirstRunSetup: command == DesktopCommand.Run && !noFirstRun);
+            FirstRunSetup: command == DesktopCommand.Run && !noFirstRun,
+            Quiet: quiet);
     }
 
     /// <summary>Explicit desktop options win. The app folder is the portable
@@ -152,7 +158,7 @@ public sealed record DesktopOptions(
 
     public static string UsageText => """
         Gocordis.Desktop [--manifest <file>] [--store <dir>] [--address <url>]
-                         [--no-browser] [--no-first-run] [--autostart]
+                         [--no-browser] [--no-first-run] [--autostart] [--quiet]
                          [--install | --uninstall]
 
         The desktop shell starts the same web platform host in this process.

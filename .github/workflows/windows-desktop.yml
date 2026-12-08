@@ -1,0 +1,63 @@
+name: windows-desktop
+
+# Windows tray/desktop acceptance: publish the shipped desktop exe and prove
+# double-click style startup, tray window creation and clean shutdown.
+on:
+  workflow_dispatch:
+  push:
+    branches: [dotnet]
+    paths:
+      - 'src/Gocordis.Desktop/**'
+      - 'src/Gocordis.Desktop.Core/**'
+      - 'industrial/**'
+      - 'tools/release/**'
+      - '.github/workflows/windows-desktop.yml'
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  desktop-smoke:
+    name: tray startup and shutdown
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: industrial/web/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Build release layout
+        shell: bash
+        env:
+          GOCORDIS_SKIP_DOTNET_BUILD: '1'
+        run: |
+          set -euo pipefail
+          (cd industrial/web && npm ci && npm run build)
+          dotnet build industrial/Industrial.slnx --nologo -m:1
+          dotnet build tools/Gocordis.Cli/Gocordis.Cli.csproj --nologo -m:1
+          bash tools/release/pack-windows.sh \
+            "$(pwd)/artifacts/gocordis-windows-desktop-smoke" desktop-smoke
+
+      - name: Tray smoke test
+        shell: pwsh
+        run: |
+          $out = Join-Path (Get-Location) 'artifacts/gocordis-windows-desktop-smoke'
+          $exe = Join-Path $out 'desktop/Gocordis.Desktop.exe'
+          $manifest = Join-Path $out 'app/gocordis.app.json'
+          $store = Join-Path $out 'smoke-store'
+          ./tools/release/check-desktop.ps1 `
+            -Exe $exe -Manifest $manifest -Store $store `
+            -Address 'http://127.0.0.1:18170' -TimeoutSeconds 60

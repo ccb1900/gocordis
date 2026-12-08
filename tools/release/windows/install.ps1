@@ -57,3 +57,12 @@ Invoke-Cli @('app', 'validate', (Join-Path $PSScriptRoot 'gocordis.app.json'),
              '--store', $Store, '--host-version', $HostVersion)
 
 Write-Host "installed $($order.Count) industrial plugins into $Store"
+
+# Wire the desktop shell (tray, double-click, per-user autostart) to the same
+# manifest/store. --install only writes the shortcut and Run key, then exits.
+$desktopExe = Join-Path $PSScriptRoot 'desktop\Gocordis.Desktop.exe'
+$manifestPath = Join-Path $PSScriptRoot 'gocordis.app.json'
+if (Test-Path -LiteralPath $desktopExe) {
+    & $desktopExe --manifest $manifestPath --store $Store --install
+    if ($LASTEXITCODE -ne 0) { throw "desktop install failed with exit code $LASTEXITCODE" }
+}

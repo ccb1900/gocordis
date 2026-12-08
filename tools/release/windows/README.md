@@ -7,6 +7,7 @@
 ```text
 platform\     gocordis-platform.exe + 运行时（仅 win-x64）
 cli\          Gocordis.Cli.exe（插件安装/启停/校验）
+desktop\      Gocordis.Desktop.exe（自包含单文件，双击进托盘）+ manifest
 app\          *.gocordis-plugin 工业插件包 + 原始 manifest
 install.ps1   把插件安装到本机 store（首次运行）
 run.ps1       启动平台 + Web Console
@@ -18,10 +19,12 @@ data\         工业持久化数据（run.ps1 生成，需备份）
 ## 运行
 
 ```powershell
-# 1. 安装插件（只需一次；更新包时重跑即可）
+# 1. 安装插件并注册桌面外壳（只需一次；更新包时重跑即可）
+#    install.ps1 会写桌面快捷方式 Gocordis.lnk 和当前用户开机启动项
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 
-# 2. 启动，浏览器打开 http://127.0.0.1:8170/
+# 2a. 直接双击 desktop\Gocordis.Desktop.exe：托盘运行，右键可打开控制台、重启、开关机启动
+# 2b. 或用脚本启动（控制台/服务形态），浏览器打开 http://127.0.0.1:8170/
 powershell -ExecutionPolicy Bypass -File .\run.ps1
 
 # 只校验声明与能力图，不监听端口

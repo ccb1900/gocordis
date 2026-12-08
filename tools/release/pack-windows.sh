@@ -12,13 +12,21 @@ RUNTIME="${GOCORDIS_RUNTIME:-win-x64}"
 STAGE="$OUT/stage"
 
 mkdir -p "$OUT"
-rm -rf "$OUT/platform" "$OUT/cli" "$OUT/app" "$STAGE"
+rm -rf "$OUT/platform" "$OUT/cli" "$OUT/desktop" "$OUT/app" "$STAGE"
 
 # Framework-dependent Windows host: one apphost exe, one runtime folder.
 dotnet publish "$ROOT/src/Gocordis.Platform/Gocordis.Platform.csproj" \
   -c "$CONFIG" -r "$RUNTIME" --self-contained false --nologo -v q -o "$OUT/platform"
 dotnet publish "$ROOT/tools/Gocordis.Cli/Gocordis.Cli.csproj" \
   -c "$CONFIG" -r "$RUNTIME" --self-contained false --nologo -v q -o "$OUT/cli"
+
+# Desktop tray shell: self-contained single file so a double-click needs no
+# SDK/runtime and can own the per-user shortcut + autostart on first run.
+dotnet publish "$ROOT/src/Gocordis.Desktop/Gocordis.Desktop.csproj" \
+  -c "$CONFIG" -r "$RUNTIME" --self-contained true \
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+  -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false \
+  --nologo -v q -o "$OUT/desktop"
 
 # A portable publish copies native assets for every RID. Keep only the one
 # runtime this package targets, and drop debug symbols from the release.
@@ -54,6 +62,9 @@ mkdir -p "$OUT/app"
 cp "$STAGE"/packages/*.gocordis-plugin "$OUT/app/"
 cp "$STAGE/packages/index.json" "$OUT/app/index.json"
 cp "$STAGE/gocordis.app.json" "$OUT/app/gocordis.app.json"
+# The desktop exe searches for the manifest beside itself first; keep a copy
+# there so a plain double-click resolves the shipped composition.
+cp "$STAGE/gocordis.app.json" "$OUT/desktop/gocordis.app.json"
 cp "$ROOT/tools/release/windows/install.ps1" \
    "$ROOT/tools/release/windows/run.ps1" \
    "$ROOT/tools/release/windows/README.md" "$OUT/"

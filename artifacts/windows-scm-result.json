@@ -3,9 +3,9 @@
   "runner": "runnervmadfh8",
   "workflow": "windows-scm",
   "job": "scm-acceptance",
-  "startedAt": "2026-12-07T15:15:10Z",
-  "completedAt": "2026-12-07T15:15:50Z",
-  "headSha": "3498bc770c4c09a02341a41cacc6cc9b16e012d7",
+  "startedAt": "2026-12-08T09:16:40Z",
+  "completedAt": "2026-12-08T09:17:36Z",
+  "headSha": "8987e2d0b72b18ce5a3a24ce306d749dfb444139",
   "conclusion": "success",
   "runId": "real-machine-GocordisIndustrial",
   "url": "file://D:/a/gocordis/gocordis/artifacts/windows-scm-result.json",
@@ -16,7 +16,7 @@
   "startType": "AUTO_START",
   "serviceAccount": "NT SERVICE\\GocordisIndustrial",
   "serviceSid": "S-1-5-80-443478338-4084042292-2704158514-2733497698-2376544674",
-  "stopSeconds": 0.5,
+  "stopSeconds": 1.1,
   "healthChecks": [
     "local-system",
     "service-account"

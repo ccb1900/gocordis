@@ -20,6 +20,23 @@ Web is the only runnable host; WinForms/Avalonia are render-plan profiles. Conso
 
 The Windows desktop shell is `src/Gocordis.Desktop` (+ platform-neutral `Gocordis.Desktop.Core`). It starts the same `PlatformApplication` in-process, exposes a tray menu (open console, restart, data/log folders, per-user autostart, desktop shortcut, exit), writes `%LOCALAPPDATA%\Gocordis\logs\desktop.log`, and uses a per-user mutex/pipe so a second double-click opens the existing console. First run creates `Gocordis.lnk` and the `HKCU\...\Run\GocordisDesktop` value. It does not add a second Runtime, Registry, page table or native UI host. Build with `dotnet build src/Gocordis.Desktop`; publish with `tools/release/publish-desktop.ps1`; acceptance checklist in `docs/guide/desktop.md`.
 
+## Windows release package
+
+`bash tools/release/pack-windows.sh <outDir> <label>` produces ONE Windows x64
+zip: `gocordis-windows-<label>.zip`. It contains a single framework-dependent
+`platform\gocordis-platform.exe` (plus `cli\Gocordis.Cli.exe`), and the
+industrial product as ten ordinary `.gocordis-plugin` packages under `app\`.
+No pre-baked store, no foreign-RID native assets, no PDBs and no second host
+copy. `install.ps1` installs the packages into a store on the target machine;
+`run.ps1` starts the same `PlatformApplication` and serves the Web Console.
+`PluginStore` now persists store-relative `InstallPath` values and rebases
+legacy absolute paths onto the current root, so a downloaded/copied store
+keeps working (regression test: `StoreSurvivesRelocationAndRebasesLegacyAbsoluteInstallPaths`).
+Host-owned `Gocordis.*` assemblies are NOT packaged as plugin-shared contracts;
+`Industrial.Contracts` is the only sealed contract, so the host and plugin
+packages no longer need byte-identical builds of the framework assemblies.
+The release workflow (`.github/workflows/release.yml`) publishes this zip only.
+
 ## Runnable loops
 
 ```bash

@@ -477,14 +477,49 @@ public sealed class PluginStore
             return StoreState.Empty();
         }
 
-        return await ParseStateAsync(await File.ReadAllBytesAsync(LockPath, cancellationToken));
+        var state = await ParseStateAsync(await File.ReadAllBytesAsync(LockPath, cancellationToken));
+        for (var i = 0; i < state.Plugins.Count; i++)
+        {
+            state.Plugins[i] = state.Plugins[i] with
+            {
+                InstallPath = ResolveInstallPath(state.Plugins[i])
+            };
+        }
+
+        return state;
+    }
+
+    /// <summary>
+    /// The store is self-contained: an installed plugin always lives at
+    /// &lt;root&gt;/&lt;id&gt;/&lt;version&gt;. Older lock files recorded an absolute
+    /// path from the machine that produced the package; rebasing here keeps a
+    /// copied/moved store usable and gives every consumer (payload source,
+    /// shared-contract candidates, client modules) a current absolute path.
+    /// </summary>
+    private string ResolveInstallPath(InstalledPlugin plugin)
+    {
+        var recorded = plugin.InstallPath;
+        return Path.IsPathRooted(recorded)
+            ? EnsureUnderRoot(_root, plugin.Id, plugin.Version)
+            : EnsureUnderRoot(_root, recorded);
     }
 
     private async Task<byte[]> ReadLockBytesAsync(CancellationToken cancellationToken) =>
         File.Exists(LockPath) ? await File.ReadAllBytesAsync(LockPath, cancellationToken) : [];
 
-    private async Task WriteStateAsync(StoreState state, CancellationToken cancellationToken) =>
-        await WriteLockBytesAsync(JsonSerializer.SerializeToUtf8Bytes(state, JsonOptions), cancellationToken);
+    private async Task WriteStateAsync(StoreState state, CancellationToken cancellationToken)
+    {
+        // Persist store-relative locations only. A release store may be copied
+        // to another machine or another drive; absolute paths must never leak
+        // into the lock file again.
+        var persisted = new StoreState(state.Plugins
+            .Select(plugin => plugin with
+            {
+                InstallPath = Path.GetRelativePath(_root, ResolveInstallPath(plugin))
+            })
+            .ToList());
+        await WriteLockBytesAsync(JsonSerializer.SerializeToUtf8Bytes(persisted, JsonOptions), cancellationToken);
+    }
 
     private async Task WriteLockBytesAsync(byte[] bytes, CancellationToken cancellationToken)
     {

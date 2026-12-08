@@ -81,6 +81,43 @@ public sealed class PluginPackageLifecycleTests
     }
 
     [Fact]
+    public async Task StoreSurvivesRelocationAndRebasesLegacyAbsoluteInstallPaths()
+    {
+        using var temp = new TempDir();
+        var source = temp.Path("source");
+        Directory.CreateDirectory(source);
+        await File.WriteAllTextAsync(Path.Combine(source, "entry.txt"), "x");
+
+        var storePath = temp.Path("store");
+        var store = new PluginStore(storePath, HostVersion);
+        var package = temp.File("demo-1.0.0.gocordis-plugin");
+        await PluginPackageWriter.CreateAsync(source,
+            new PluginPackageManifest("demo", "1.0.0", "demo", "[1.0,2.0)"), package);
+        await store.InstallAsync(package);
+
+        // The lock file must not pin the machine that installed the package.
+        var lockPath = Path.Combine(storePath, "installed.json");
+        var written = await File.ReadAllTextAsync(lockPath);
+        Assert.DoesNotContain(storePath, written, StringComparison.Ordinal);
+        Assert.Contains("demo", written, StringComparison.Ordinal);
+
+        // Downloading/copying a release to another folder keeps the store usable.
+        var moved = temp.Path("moved-store");
+        Directory.Move(storePath, moved);
+        var relocatedStore = new PluginStore(moved, HostVersion);
+        var relocated = Assert.Single(await relocatedStore.ListAsync());
+        Assert.Equal(Path.Combine(moved, "demo", "1.0.0"), relocated.InstallPath);
+
+        // A release produced before this fix recorded an absolute CI path. It is
+        // rebased onto THIS store instead of leaking into payload/contract paths.
+        var legacy = JsonNode.Parse(written)!;
+        legacy["Plugins"]![0]!["InstallPath"] = "/home/runner/work/gocordis/store/demo/1.0.0";
+        await File.WriteAllTextAsync(Path.Combine(moved, "installed.json"), legacy.ToJsonString());
+        var rebased = Assert.Single(await relocatedStore.ListAsync());
+        Assert.Equal(Path.Combine(moved, "demo", "1.0.0"), rebased.InstallPath);
+    }
+
+    [Fact]
     public async Task StoreUpgradeRejectsWhenRemovedVersionIsOnlySatisfyingDependent()
     {
         using var temp = new TempDir();

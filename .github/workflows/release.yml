@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build-release:
-    name: platform + industrial plugin packages
+    name: Windows release zip (platform + installable industrial plugins)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -60,52 +60,20 @@ jobs:
           label="${{ github.event.inputs.version || github.ref_name }}"
           echo "label=${label//\//-}" >> "$GITHUB_OUTPUT"
 
-      - name: Pack industrial plugin packages
+      - name: Build Windows release zip
+        env:
+          GOCORDIS_SKIP_DOTNET_BUILD: '1'
         run: |
           set -euo pipefail
-          bash industrial/pack.sh "$GITHUB_WORKSPACE/artifacts/industrial"
-          python3 tools/release/build-registry-index.py \
-            "$GITHUB_WORKSPACE/artifacts/industrial/packages" \
-            "$GITHUB_WORKSPACE/artifacts/industrial/packages/index.json"
-
-      - name: Pack platform host and SDK
-        run: |
-          set -euo pipefail
-          dotnet pack Gocordis.sln -c Release --nologo -m:1 \
-            -o "$GITHUB_WORKSPACE/artifacts/platform/nuget"
-          dotnet publish src/Gocordis.Platform/Gocordis.Platform.csproj -c Release --nologo \
-            -o "$GITHUB_WORKSPACE/artifacts/platform/host"
-          dotnet publish industrial/src/Industrial.PackagedHost/Industrial.PackagedHost.csproj \
-            -c Release -f net10.0-windows --nologo \
-            -o "$GITHUB_WORKSPACE/artifacts/platform/packaged-host"
-          dotnet publish tools/Gocordis.Cli/Gocordis.Cli.csproj -c Release --nologo \
-            -o "$GITHUB_WORKSPACE/artifacts/platform/cli"
-          # SQLite native assets are host-process assets; the release archive
-          # must carry them for both generic and industrial packaged hosts.
-          NATIVE_SRC="$GITHUB_WORKSPACE/industrial/src/Industrial.Host/bin/Debug/net10.0/runtimes"
-          for target in "$GITHUB_WORKSPACE/artifacts/platform/host" \
-                        "$GITHUB_WORKSPACE/artifacts/platform/packaged-host"; do
-            mkdir -p "$target/runtimes"
-            while IFS= read -r -d '' asset; do
-              rel="${asset#"$NATIVE_SRC"/}"
-              mkdir -p "$target/runtimes/$(dirname "$rel")"
-              cp "$asset" "$target/runtimes/$rel"
-            done < <(find "$NATIVE_SRC" -name '*e_sqlite3*' -print0)
-          done
-          cp README.md docs/current-status.md "$GITHUB_WORKSPACE/artifacts/platform/"
-
-      - name: Create release archives
-        run: |
-          set -euo pipefail
-          cd "$GITHUB_WORKSPACE/artifacts"
-          tar czf "gocordis-platform-${{ steps.release.outputs.label }}.tar.gz" platform
-          tar czf "gocordis-industrial-plugins-${{ steps.release.outputs.label }}.tar.gz" industrial
+          bash tools/release/pack-windows.sh \
+            "$GITHUB_WORKSPACE/artifacts/gocordis-windows-${{ steps.release.outputs.label }}" \
+            "${{ steps.release.outputs.label }}"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-${{ steps.release.outputs.label }}
-          path: artifacts/*.tar.gz
+          path: artifacts/*.zip
           if-no-files-found: error
 
       - name: Publish GitHub release
@@ -115,6 +83,6 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "${{ steps.release.outputs.label }}" \
-            artifacts/*.tar.gz \
+            artifacts/*.zip \
             --title "Gocordis ${{ steps.release.outputs.label }}" \
             --generate-notes

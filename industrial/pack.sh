@@ -7,7 +7,24 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-/tmp/gocordis-industrial-packages}"
 STORE="$OUT/store"
 MANIFEST="$OUT/gocordis.app.json"
-mkdir -p "$OUT/packages" "$STORE"
+
+# --no-store produces ONLY installable packages + the manifest, for releases.
+# The store is created on the target machine by `plugin install` instead of
+# being shipped with build-machine absolute paths.
+NO_STORE=0
+for arg in "$@"; do
+  case "$arg" in
+    --no-store) NO_STORE=1 ;;
+  esac
+done
+if [ "$NO_STORE" = 1 ]; then
+  set --
+fi
+
+mkdir -p "$OUT/packages"
+if [ "$NO_STORE" != 1 ]; then
+  mkdir -p "$STORE"
+fi
 
 # The gate pre-builds the solution and CLI and skips these steps via the
 # signal, so a lane never races another msbuild over the same obj trees.
@@ -46,8 +63,22 @@ pack() {
   rm -rf "$stage" && mkdir -p "$stage"
   # The tests output contains the complete dependency closure (EF Core,
   # CsvHelper, SqlClient, Elsa...). Package it so a collectible ALC can resolve
-  # every dependency without relying on the host's default context.
-  cp "$ROOT/industrial/tests/Industrial.Integration.Tests/bin/Debug/net10.0/"*.dll "$stage/"
+  # every dependency without relying on the host's default context. Exclude:
+  #  - host-owned Gocordis.* assemblies: they already live in the platform's
+  #    Default ALC. A plugin-private copy would fork Key<T>/Component identity
+  #    or fail sealing against the host's byte image.
+  #  - test runners and design-time-only tooling: they are not plugin payload.
+  find "$ROOT/industrial/tests/Industrial.Integration.Tests/bin/Debug/net10.0" \
+    -maxdepth 1 -type f -name '*.dll' \
+    ! -name 'Gocordis.*' ! -name 'gocordis-platform.dll' \
+    ! -name 'xunit.*' ! -name 'testhost.dll' \
+    ! -name 'Microsoft.TestPlatform.*' ! -name 'Microsoft.VisualStudio.TestPlatform.*' \
+    ! -name 'Microsoft.VisualStudio.CodeCoverage.Shim.dll' \
+    ! -name 'Industrial.*Tests.dll' ! -name 'Industrial.TestSupport.dll' \
+    ! -name 'Industrial.Host.dll' \
+    ! -name 'Microsoft.CodeAnalysis.*' ! -name 'Microsoft.EntityFrameworkCore.Design.dll' \
+    ! -name 'Microsoft.Build.*' \
+    -exec cp {} "$stage/" \;
   # The browser bundle belongs to the PLUGIN PACKAGE, not to a host directory.
   # UiPackageBinder reads gocordis-ui.json and gives the module a real Source,
   # so a generic Platform host serves it without any pre-registered factory.
@@ -87,10 +118,10 @@ JSON
   "${CLI[@]}" plugin pack "$stage" "$package" \
     --id "$id" --version 1.0.0 --type "$id" --host-range '[1.0,)' \
     --backend managed --entry-assembly "$assembly" --entry-type "$type" \
-    --shared-assembly Industrial.Contracts \
-    --shared-assembly Gocordis.Extensions \
-    --shared-assembly Gocordis.Extensions.Contracts.Timer "$@"
-  "${CLI[@]}" plugin install "$package" --store "$STORE" --host-version 1.0.0
+    --shared-assembly Industrial.Contracts "$@"
+  if [ "$NO_STORE" != 1 ]; then
+    "${CLI[@]}" plugin install "$package" --store "$STORE" --host-version 1.0.0
+  fi
 }
 
 pack industrial.resource Industrial.Plugins.dll Industrial.Plugins.IndustrialResourceComponent \

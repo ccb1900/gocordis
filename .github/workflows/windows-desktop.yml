@@ -51,8 +51,28 @@ jobs:
           bash tools/release/pack-windows.sh \
             "$(pwd)/artifacts/gocordis-windows-desktop-smoke" desktop-smoke
 
+      - name: Install smoke plugin packages
+        shell: pwsh
+        run: |
+          $out = Join-Path (Get-Location) 'artifacts/gocordis-windows-desktop-smoke'
+          $store = Join-Path $out 'smoke-store'
+          New-Item -ItemType Directory -Force -Path $store | Out-Null
+          $cli = Join-Path $out 'cli/Gocordis.Cli.exe'
+          foreach ($id in @(
+              'industrial.resource', 'industrial.credential', 'industrial.machine',
+              'industrial.workflow', 'industrial.execution', 'industrial.collection',
+              'industrial.nodes', 'industrial.elsa', 'industrial.reader.json',
+              'industrial.ui')) {
+            & $cli plugin install (Join-Path $out "app/$id-1.0.0.gocordis-plugin") `
+              --store $store --host-version 1.0.0
+            if ($LASTEXITCODE -ne 0) { throw "plugin install failed: $id" }
+          }
+
       - name: Tray smoke test
         shell: pwsh
+        env:
+          GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY: 'true'
+          GOCORDIS_INDUSTRIAL_KEY: desktop-smoke-key
         run: |
           $out = Join-Path (Get-Location) 'artifacts/gocordis-windows-desktop-smoke'
           $exe = Join-Path $out 'desktop/Gocordis.Desktop.exe'

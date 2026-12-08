@@ -19,7 +19,7 @@ using System;
 using System.Runtime.InteropServices;
 public static class GocordisWindow {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr FindWindow(string className, string windowName);
+    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string windowName);
     [DllImport("user32.dll")]
     public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 }
@@ -50,7 +50,10 @@ try {
     }
     if (-not $ready) { throw "desktop listener did not become ready at $Address" }
 
-    $window = [GocordisWindow]::FindWindow("Gocordis.Desktop.Tray", $null)
+    # The tray uses a message-only window (HWND_MESSAGE = -3); FindWindow only
+    # searches top-level windows, so look under HWND_MESSAGE explicitly.
+    $window = [GocordisWindow]::FindWindowEx([IntPtr](-3), [IntPtr]::Zero,
+        "Gocordis.Desktop.Tray", $null)
     if ($window -eq [IntPtr]::Zero) { throw "tray window was not created" }
     [void][GocordisWindow]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
     if (-not $process.WaitForExit(15000)) { throw "desktop did not exit after WM_CLOSE" }

@@ -39,6 +39,7 @@ for attempt in 1 2 3 4; do
   if (cd "$GO_DIR" && go run ./cmd/csv-collector -config "$OUT/config.toml" -once \
         > "$OUT/run.log" 2>&1); then
     echo "go collection passed on $DIALECT (attempt $attempt)"
+    tail -20 "$OUT/run.log"
     exit 0
   fi
   sleep 3

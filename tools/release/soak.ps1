@@ -19,17 +19,22 @@ $start = [Environment]::TickCount64
 $deadline = (Get-Date).AddHours($DurationHours)
 $samples = @()
 $process = $null
+$logDirectory = Split-Path -Parent $Output
+if (-not [string]::IsNullOrWhiteSpace($logDirectory)) {
+    New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
+}
+$stdout = Join-Path $logDirectory 'soak-host.out.log'
+$stderr = Join-Path $logDirectory 'soak-host.err.log'
 try {
-    $startInfo = [System.Diagnostics.ProcessStartInfo]::new($Exe)
-    $startInfo.UseShellExecute = $false
-    $startInfo.ArgumentList.Add($Manifest)
-    $startInfo.ArgumentList.Add($Store)
-    $startInfo.ArgumentList.Add($Address)
-    $process = [System.Diagnostics.Process]::Start($startInfo)
+    $process = Start-Process -FilePath $Exe -ArgumentList @($Manifest, $Store, $Address) `
+        -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds ($IntervalMinutes * 60)
-        if ($process.HasExited) { throw "host exited during soak (code $($process.ExitCode))" }
+        if ($process.HasExited) {
+            if (Test-Path -LiteralPath $stderr) { Get-Content -LiteralPath $stderr -Tail 40 }
+            throw "host exited during soak (code $($process.ExitCode))"
+        }
         $process.Refresh()
         $storeBytes = if (Test-Path -LiteralPath $Store) {
             (Get-ChildItem -LiteralPath $Store -Recurse -File -ErrorAction SilentlyContinue |

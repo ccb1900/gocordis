@@ -117,8 +117,13 @@ jobs:
           GOCORDIS_INDUSTRIAL_KEY: soak-smoke-key
         run: |
           $out = Join-Path (Get-Location) 'artifacts/gocordis-soak'
-          $exe = (Get-ChildItem -Path (Join-Path $out 'platform') -Filter '*.exe' |
-            Select-Object -First 1).FullName
+          $platform = Join-Path $out 'platform'
+          $exe = Join-Path $platform 'gocordis-platform.exe'
+          if (-not (Test-Path -LiteralPath $exe)) {
+            $exe = (Get-ChildItem -Path $platform -Filter 'gocordis*.exe' |
+              Select-Object -First 1).FullName
+          }
+          if (-not $exe) { throw "platform host executable not found in $platform" }
           ./tools/release/soak.ps1 -Exe $exe `
             -Manifest (Join-Path $out 'app/gocordis.app.json') `
             -Store (Join-Path $out 'store') -Address 'http://127.0.0.1:8170' `

@@ -8,7 +8,9 @@ DSN="${2:?database connection string}"
 GO_DIR="${3:?Go baseline checkout}"
 OUT="${4:?output directory}"
 mkdir -p "$OUT/state" "$OUT/backup"
-LASER="$(cd "$GO_DIR" && pwd)/res/laser"
+# Sample logs are tracked as fixtures in this repository; the Go baseline
+# checkout does not carry its local res/laser directory.
+LASER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/fixtures/laser"
 
 python3 - "$GO_DIR/configs/laser_prod_mssql.toml" "$OUT/config.toml" "$DIALECT" "$DSN" "$LASER" "$OUT" <<'PY'
 import sys

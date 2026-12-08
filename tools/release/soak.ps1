@@ -26,7 +26,8 @@ if (-not [string]::IsNullOrWhiteSpace($logDirectory)) {
 $stdout = Join-Path $logDirectory 'soak-host.out.log'
 $stderr = Join-Path $logDirectory 'soak-host.err.log'
 try {
-    $process = Start-Process -FilePath $Exe -ArgumentList @($Manifest, $Store, $Address) `
+    $process = Start-Process -FilePath $Exe `
+        -ArgumentList @('--manifest', $Manifest, '--store', $Store, '--address', $Address) `
         -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 
     while ((Get-Date) -lt $deadline) {

@@ -117,6 +117,8 @@ jobs:
           GOCORDIS_INDUSTRIAL_KEY: soak-smoke-key
         run: |
           $out = Join-Path (Get-Location) 'artifacts/gocordis-soak'
+          $env:GOCORDIS_INDUSTRIAL_ROOT = Join-Path $out 'data'
+          New-Item -ItemType Directory -Force -Path $env:GOCORDIS_INDUSTRIAL_ROOT | Out-Null
           $platform = Join-Path $out 'platform'
           $exe = Join-Path $platform 'gocordis-platform.exe'
           if (-not (Test-Path -LiteralPath $exe)) {

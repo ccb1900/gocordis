@@ -1,0 +1,84 @@
+name: windows-release
+
+# Windows-only release: one win-x64 zip with the generic platform host, CLI,
+# and installable industrial plugin packages. No Linux verification or publish.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release label / existing tag'
+        required: true
+        default: 'v1.0.0-rc3'
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-release:
+    name: Windows release zip
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: industrial/web/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Build release prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd industrial/web && npm ci && npm run build)
+          dotnet build industrial/Industrial.slnx --nologo -m:1
+          dotnet build tools/Gocordis.Cli/Gocordis.Cli.csproj --nologo -m:1
+
+      - name: Resolve release label
+        id: release
+        shell: bash
+        run: |
+          label="${{ github.event.inputs.version || github.ref_name }}"
+          echo "label=${label//\//-}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Windows release zip
+        shell: bash
+        env:
+          GOCORDIS_SKIP_DOTNET_BUILD: '1'
+        run: |
+          set -euo pipefail
+          bash tools/release/pack-windows.sh \
+            "$(pwd)/artifacts/gocordis-windows-${{ steps.release.outputs.label }}" \
+            "${{ steps.release.outputs.label }}"
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ steps.release.outputs.label }}
+          path: artifacts/*.zip
+          if-no-files-found: error
+
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          label="${{ steps.release.outputs.label }}"
+          if gh release view "$label" >/dev/null 2>&1; then
+            gh release upload "$label" artifacts/*.zip --clobber
+          else
+            gh release create "$label" artifacts/*.zip \
+              --title "Gocordis $label" --generate-notes
+          fi

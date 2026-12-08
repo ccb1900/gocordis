@@ -63,6 +63,18 @@ cp "$ROOT/tools/release/windows/install.ps1" \
 rm -rf "$STAGE"
 
 cd "$OUT/.."
-rm -f "gocordis-windows-${LABEL}.zip"
-zip -q -r "gocordis-windows-${LABEL}.zip" "$(basename "$OUT")"
-echo "==> $(cd .. && pwd)/gocordis-windows-${LABEL}.zip"
+ZIP="gocordis-windows-${LABEL}.zip"
+rm -f "$ZIP"
+# Git Bash on hosted Windows runners has no `zip`; python's zipfile is always
+# available in release CI (and keeps paths relative to the archive root).
+python3 - "$OUT" "$ZIP" <<'PY'
+import os, sys, zipfile
+root, archive = sys.argv[1], sys.argv[2]
+base = os.path.basename(root.rstrip('/\\'))
+with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zf:
+    for directory, _, files in os.walk(root):
+        for name in files:
+            full = os.path.join(directory, name)
+            zf.write(full, os.path.join(base, os.path.relpath(full, root)))
+PY
+echo "==> $(cd .. && pwd)/$ZIP"

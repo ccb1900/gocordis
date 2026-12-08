@@ -1,0 +1,78 @@
+name: backup-restore-drill
+
+# Simulated (equivalent-environment) backup/restore drill. The numbers are
+# real measurements from a clean restore on the runner, NOT on-site RPO/RTO.
+on:
+  workflow_dispatch:
+  push:
+    branches: [dotnet]
+    paths:
+      - 'industrial/**'
+      - '.github/workflows/backup-restore-drill.yml'
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  drill:
+    name: simulated RPO/RTO drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build industrial solution
+        run: dotnet build industrial/Industrial.slnx --nologo -m:1
+
+      - name: Empty-directory restore drill
+        id: drill
+        shell: bash
+        run: |
+          set -o pipefail
+          dotnet test industrial/tests/Industrial.Integration.Tests/Industrial.Integration.Tests.csproj \
+            --no-build --nologo -m:1 \
+            --logger 'console;verbosity=detailed' \
+            --filter FullyQualifiedName~BackupRestoreDrillTests > drill.log 2>&1
+          cat drill.log
+
+      - name: Record simulated RPO/RTO evidence
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const passed = '${{ steps.drill.outcome }}' === 'success';
+            const log = fs.existsSync('drill.log') ? fs.readFileSync('drill.log', 'utf8') : '';
+            const match = log.match(/DRILL_RESULT\s+rpo=(\d+)\s+restore_ms=(\d+)\s+rto_ms=(\d+)/);
+            const evidence = {
+              status: passed && !!match ? 'passed' : 'failed',
+              runner: 'ubuntu-latest',
+              workflow: 'backup-restore-drill',
+              job: 'simulated RPO/RTO drill',
+              runId: context.runId,
+              jobId: context.job,
+              url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              startedAt: new Date().toISOString(),
+              completedAt: new Date().toISOString(),
+              headSha: context.sha,
+              conclusion: passed && !!match ? 'success' : 'failure',
+              test: 'Industrial.Tests.BackupRestoreDrillTests',
+              command: 'dotnet test ... --filter FullyQualifiedName~BackupRestoreDrillTests',
+              simulatedRpo: match ? Number(match[1]) : null,
+              simulatedRestoreMs: match ? Number(match[2]) : null,
+              simulatedRtoMs: match ? Number(match[3]) : null,
+              note: 'Simulated equivalent environment. NOT an on-site RPO/RTO measurement.'
+            };
+            fs.mkdirSync('artifacts', { recursive: true });
+            fs.writeFileSync('artifacts/backup-restore-result.json',
+              JSON.stringify(evidence, null, 2) + '\n');
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backup-restore-evidence
+          path: artifacts/backup-restore-result.json

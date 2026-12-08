@@ -1,7 +1,7 @@
 # Gocordis Industrial V1 — 生产收敛报告
 
 - 状态：**进行中**（生产阻断项未全部关闭，禁止宣告 1.0）
-- 审查基准：`dotnet` 分支；源码候选为 `8987e2d0`。按用户要求不再在 Linux 上运行 CI，已移除 `database-evidence`、`go-compat`、`backup-restore-drill`、`release` 四个 Linux 工作流；活跃门禁只剩 Windows 上的 `windows-dotnet`、`windows-unc`、`windows-unc-browser`、`windows-scm`。被移除工作流在候选 `8987e2d0` 上产出的证据 JSON 仍留在仓库，作为历史验收记录。`3498bc77`、`a79e65cd`、`6bfe54b`、`0ac167b` 为历史候选 / 基线。
+- 审查基准：`dotnet` 分支；源码候选为 `8987e2d0`。活跃门禁为 Windows 四个工作流（`windows-dotnet`、`windows-unc`、`windows-unc-browser`、`windows-scm`）与 Linux 三个数据库/兼容/演练工作流（`database-evidence`、`go-compat`、`backup-restore-drill`）。Linux 发布工作流已移除，发布改由 `windows-release.yml` 在 Windows 上产出单一 zip。`3498bc77`、`a79e65cd`、`6bfe54b`、`0ac167b` 为历史候选 / 基线。
 - 历史审查基准（仅作参考，不代表当前）：`b7c9749`、`dfc2f57c`、`0f5cfda2`
 - Go 只读对照仓库：`industrial-data-collector` @ `ccb81d3`（不作为开发目标）
 - 判据：**关闭已确认缺陷 / 补生产证据，不创造新设计方向**
@@ -40,11 +40,14 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 | workflow | job | 结果 | 依据 |
 |---|---|---|---|
 | `windows-dotnet` | `frontend` / `windows-tests` / integration shards / `industrial-aux` | 候选 `8987e2d0` **passed**（前两次分别在不同用例上偶发失败，第三次同 SHA 重跑通过） | run `48027276736` |
+| `database-evidence` | SQL Server / PostgreSQL / MySQL / Oracle / 多目标部分失败恢复 | 候选 `8987e2d0` **passed** | run `48027276610` |
 | `windows-unc` | `unc-integration` | 候选 `8987e2d0` **passed** | run `48027276733` |
 | `windows-unc-browser` | `shop-floor` + `wide-regression` | 候选 `8987e2d0` **passed**（两个视口） | run `48027276856` |
 | `windows-scm` | `scm-acceptance` | 候选 `8987e2d0` **passed**：真实 SCM 安装/启动/停止/卸载 + 受限服务 SID + ACL | run `48027276764` |
+| `go-compat` | Go/C# 同库双向重放 | 候选 `8987e2d0` **passed** | run `48027276763` |
+| `backup-restore-drill` | 模拟 RPO/RTO 空目录恢复演练 | 候选 `8987e2d0` **passed**，实测 `simulatedRpo=0 / restore=4ms / rto=3836ms` | run `48027276622` |
 
-**已按用户要求移除的 Linux 工作流**：`database-evidence`（SQL Server / PostgreSQL / MySQL / Oracle / 多目标）、`go-compat`（Go↔C# 双向重放）、`backup-restore-drill`（模拟 RPO/RTO）、`release`（Linux 发布打包）。它们在候选 `8987e2d0` 上的证据文件仍保留在 `artifacts/`，但不再作为持续门禁；因此当前没有发布工件。
+**发布**：Linux `release` 工作流已移除；发布由 `windows-release.yml` 在 Windows 上产出单一 Windows zip。
 
 **CI 只在 Windows 跑**：`.github/workflows/ci.yml` 的 Linux job 已移除，plugin-kit 测试、Console 测试/类型检查/生产构建与 .NET build/test 已迁入 `windows-dotnet.yml`；数据库、兼容重放、恢复演练和发布打包工作流也已按用户要求移除。最终程序执行环境是 Windows，仓库没有 macOS 工作流，也没有活跃的发布工作流。
 
@@ -60,7 +63,7 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 | `artifacts/backup-restore-result.json` | `8987e2d0` | passed，模拟 RPO/RTO（非现场实测） |
 | `artifacts/perf-baseline.json` | `77da264c` | 历史基准，非当前 HEAD |
 
-**证据口径**：候选 `8987e2d0` 上的 CI 工作流曾发出带 `headSha` 的 JSON 附件；本仓库 `artifacts/*-result.json` 是从对应附件逐字复制的历史验收记录。Linux 工作流已按用户要求移除，这些 JSON 不再是持续门禁产物。现场生产表快照与现场 RPO/RTO 实测仍缺，不能由模拟值替代。
+**证据口径**：候选 `8987e2d0` 上的 CI 工作流发出带 `headSha` 的 JSON 附件；本仓库 `artifacts/*-result.json` 是从对应附件逐字复制的正式记录，两者内容一致。现场生产表快照与现场 RPO/RTO 实测仍缺，不能由模拟值替代。
 
 ## 2. P0 — 生产发布阻断项
 
@@ -76,7 +79,7 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 | P0-06 | Windows 服务最小权限 ACL 进入正式安装 | `industrial/deploy/windows/install-service.ps1`（`sidtype restricted`、`obj= NT SERVICE\…`、`icacls` F/RX）；`industrial/e2e-windows-scm.ps1`；`.github/workflows/windows-scm.yml` | `pwsh industrial/e2e-windows-scm.ps1`（CI `windows-latest` 真机） | `artifacts/windows-scm-result.json`（`8987e2d0`） | 安装脚本自动配置受限服务 SID + data/store/logs/source 的 `icacls`；卸载/重装保持密钥一致 | CI 在 `windows-latest` 上完成 `sc.exe` 安装/启动/停止/卸载、AUTO_START、受限制服务 SID 与 ACL 校验；`headSha` 绑定 `8987e2d0`。**已关闭（CI）** |
 | P0-07 | 日志敏感信息扫描 | `industrial/src/Industrial.Core/SensitiveDataRedactor.cs`；`Industrial.Elsa` 错误出口；`CollectionLedger.cs`；`ResourceConnectionTester.cs`；`SensitiveDataApiBoundaryTests.cs` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | CI run + 注入回归 | 注入测试密码后触发连接/解析/导入/FTP 失败，日志、审计、错误响应、导出均无敏感值 | 已覆盖命令错误、连接测试失败、账本审计与 `industrial/export-config` 导出；新增凭证注入回归。CI `8987e2d0` 全绿。**已关闭（CI）**；FTP/导入路径的独立注入样本仍建议后续补 |
 | P0-08 | UI：1366×768 现场走查 + 破坏性操作保护 | `industrial/web/playwright.config.ts`；`industrial/web/e2e/unc-browser-e2e.spec.ts`；`CredentialConsole.tsx`、`MachineConsole.tsx`、`ResourceConsole.tsx` | `npx playwright test`（两个 viewport project） | 绑定候选提交的走查记录 | 用户故事通过；删除确认可见；无横向溢出与按钮遮挡 | `windows-unc-browser` 在 `8987e2d0` 的 `shop-floor` 与 `wide-regression` 两个视口均 passed；删除确认与无横向溢出由该场景覆盖。**已关闭（CI）** |
-| P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | 活跃工作流仅 `.github/workflows/windows-dotnet.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`windows-scm.yml` | 各活跃 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 活跃 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | 候选 `8987e2d0`：四个活跃 Windows 工作流全绿；Linux 工作流按用户要求移除，保留历史证据；发布工作流已移除，当前无发布工件。**已关闭（发布能力不再属于本项目 CI）** |
+| P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`windows-scm.yml`、`go-compat.yml`、`backup-restore-drill.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | 候选 `8987e2d0`：七个门禁工作流全绿；Linux `release` 已由 Windows `windows-release.yml` 替代。**已关闭（发布产物由 Windows release 工作流生成）** |
 | P0-10 | Go 文件身份 / 解析语义兼容（RC 阻断，共用生产表） | C# `FileSource.cs` identity；Go `app/model/model.go` identity；`IndustrialDbContext.cs` HeaderCheck 默认；`EncodingCatalog.cs`；`SinkColumns.cs` bool/date/timestamp 解析 | 跨仓库黄金样本 + 同库重放 | 黄金样本报告 + 同库共存测试报告 | 同一文件双方身份字符串一致；Go 写→C# 重放、C# 写→Go 重放后行数与登记唯一；覆盖现场实际使用的目标数据库 | **实现层语义已对齐并有本地测试**：identity 为 `SourceID|完整路径|小写 SHA256`（无长度）；HeaderCheck 默认 strict；bool 对齐 Go `strconv.ParseBool`；encoding `auto` 对齐 BOM→严格 UTF-8→GB18030；日期与 timestamp 有 Go layout 测试。D2 已确认。Go 基线生产配置 `laser_prod_mssql.toml` 使用 `file_key=true` / `file_table=laser_files`；`dedupe_content_hash` 源码默认 `true`（生产配置文件未显式设置）。等价 SQLite 上已完成 **Go 写→C# 重放**与 **C# 写→Go 重放**双向验证：同一 `SourceID|Path|小写SHA256` 身份命中同一 `file_key`，行数与登记均不重复。另用 Go 基线**生产格式清单 + 228 个真实样本日志**在本地 SQL Server 上跑了一次采集（15 张 `laser_*` 表 / 840 个文件登记），并完成双向重放：`10#-m307` 的 **Go 写→C# 重放 0 新增行**；**C# 写→Go 重放**后同一 file_key 仍为 19 行 / 1 条登记。仍缺现场生产表快照与生产 Go 配置实值确认，**未完全关闭（待现场）** |
 
 P0-01/02/03/04/06/07/08/09 已在候选 `8987e2d0` 上由 CI 证据关闭。P0-05 与 P0-10 已完成等价环境演练/双向重放（含真实样本 + 本地 SQL Server），但生产快照与现场实测仍缺。其余 P0 按各行状态跟踪，不能以本机绿色测试替代现场验收。

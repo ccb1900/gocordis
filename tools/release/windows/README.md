@@ -10,7 +10,7 @@ cli\               Gocordis.Cli.exe（插件安装/启停/校验）
 desktop\           Gocordis.Desktop.exe（框架依赖）+ 依赖 DLL + e_sqlite3.dll + manifest
 app\               *.gocordis-plugin 工业插件包 + install-order.json + 原始 manifest
 store\             首次运行由桌面壳调用 CLI 安装生成（不随 zip 携带，避免重复 130 MB）
-gocordis.app.json  应用声明（可编辑）
+（应用声明在 desktop\gocordis.app.json 与 app\gocordis.app.json，可编辑）
 gocordis.env.json  随包环境（工业数据根、开发密钥开关）
 data\              工业持久化数据（首次运行生成，需备份）
 ```
@@ -26,7 +26,7 @@ data\              工业持久化数据（首次运行生成，需备份）
 - 不需要 PowerShell；没有被 Mark-of-the-Web 拦截的脚本。
 - 工业环境变量由桌面壳从 `gocordis.env.json` 在进程内读取，不会写进用户全局环境。
 - `platform\`、`cli\`、`desktop\` 均为框架依赖，需要机器已安装 .NET 10 Runtime。
-- 也可以直接用控制台宿主：`platform\gocordis-platform.exe --manifest gocordis.app.json --store store --address http://127.0.0.1:8170`。
+- 也可以直接用控制台宿主：`platform\gocordis-platform.exe --manifest desktop\gocordis.app.json --store store --address http://127.0.0.1:8170`。
 
 插件可用 CLI 管理：`.\cli\Gocordis.Cli.exe plugin list --store .\store`、
 `console disable industrial.ui --address http://127.0.0.1:8170`。禁用/卸载通过

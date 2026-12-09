@@ -40,17 +40,35 @@ find "$OUT" -type f -name '*.pdb' -delete
 
 # SQLite native assets are host-process assets. Seed the Windows one so the
 # collectible plugin ALC can open the ledger/target databases.
-NATIVE_SRC="$ROOT/industrial/src/Industrial.Host/bin/Debug/net10.0/runtimes/$RUNTIME/native"
-if [ -d "$NATIVE_SRC" ]; then
-  mkdir -p "$OUT/platform/runtimes/$RUNTIME/native"
-  # DllImport("e_sqlite3") from a collectible plugin ALC resolves against the
-  # host's app base directory, not the RID subfolder: keep a copy beside the
-  # apphost as well. RID-specific deps.json no longer carries a runtime target
-  # that would find it under runtimes/<rid>/native.
-  find "$NATIVE_SRC" -maxdepth 1 -type f -name '*e_sqlite3*' \
-    -exec cp {} "$OUT/platform/" \; \
-    -exec cp {} "$OUT/platform/runtimes/$RUNTIME/native/" \;
+NATIVE_SRC=""
+for candidate in \
+  "$ROOT/industrial/src/Industrial.Persistence/bin/Debug/net10.0/runtimes/$RUNTIME/native" \
+  "$ROOT/industrial/src/Industrial.PackagedHost/bin/Debug/net10.0/runtimes/$RUNTIME/native" \
+  "$ROOT/industrial/src/Industrial.Host/bin/Debug/net10.0/runtimes/$RUNTIME/native"; do
+  if [ -f "$candidate/e_sqlite3.dll" ]; then
+    NATIVE_SRC="$candidate"
+    break
+  fi
+done
+if [ -z "$NATIVE_SRC" ]; then
+  # The persistence project may not carry native assets in a given build.
+  # The NuGet global cache always has the RID-specific file.
+  nuget_root="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
+  native_file="$(find "$nuget_root/sqlitepclraw.lib.e_sqlite3" \
+    -type f -path "*/$RUNTIME/native/e_sqlite3.dll" -print -quit 2>/dev/null || true)"
+  [ -n "$native_file" ] && NATIVE_SRC="$(dirname "$native_file")"
 fi
+if [ -z "$NATIVE_SRC" ] || [ ! -f "$NATIVE_SRC/e_sqlite3.dll" ]; then
+  echo "ERROR: e_sqlite3.dll ($RUNTIME) not found; industrial.elsa would fail to activate" >&2
+  exit 1
+fi
+# DllImport("e_sqlite3") from a collectible plugin ALC resolves against the
+# host's app base directory, not the RID subfolder: keep a copy beside the
+# apphost as well. RID-specific deps.json no longer carries a runtime target
+# that would find it under runtimes/<rid>/native.
+mkdir -p "$OUT/platform/runtimes/$RUNTIME/native"
+cp "$NATIVE_SRC/e_sqlite3.dll" "$OUT/platform/e_sqlite3.dll"
+cp "$NATIVE_SRC/e_sqlite3.dll" "$OUT/platform/runtimes/$RUNTIME/native/e_sqlite3.dll"
 
 # Industrial plugins stay ordinary packages: `install.ps1` installs them into
 # a store on the TARGET machine, so no CI path is ever persisted.

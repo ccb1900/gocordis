@@ -1,7 +1,5 @@
 # Shell scripts must stay LF so `bash` runs them on every platform, including
 # Windows checkouts (core.autocrlf=true otherwise breaks `set -euo pipefail`).
+# Do NOT force CRLF on *.cs: C# raw string literals preserve source line
+# endings, and a CR after a shebang breaks scripts executed on Linux CI.
 *.sh text eol=lf
-
-# PowerShell scripts and C# sources follow the Windows working-tree convention.
-*.ps1 text eol=crlf
-*.cs text eol=crlf

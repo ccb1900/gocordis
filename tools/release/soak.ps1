@@ -5,7 +5,8 @@ param(
     [string]$Address = 'http://127.0.0.1:8170',
     [double]$DurationHours = 72,
     [int]$IntervalMinutes = 5,
-    [string]$Output = ''
+    [string]$Output = '',
+    [string[]]$ExtraArgs = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,8 +27,8 @@ if (-not [string]::IsNullOrWhiteSpace($logDirectory)) {
 $stdout = Join-Path $logDirectory 'soak-host.out.log'
 $stderr = Join-Path $logDirectory 'soak-host.err.log'
 try {
-    $process = Start-Process -FilePath $Exe `
-        -ArgumentList @('--manifest', $Manifest, '--store', $Store, '--address', $Address) `
+    $arguments = @('--manifest', $Manifest, '--store', $Store, '--address', $Address) + $ExtraArgs
+    $process = Start-Process -FilePath $Exe -ArgumentList $arguments `
         -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 
     while ((Get-Date) -lt $deadline) {

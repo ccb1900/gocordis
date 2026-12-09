@@ -119,17 +119,15 @@ jobs:
           $out = Join-Path (Get-Location) 'artifacts/gocordis-soak'
           $env:GOCORDIS_INDUSTRIAL_ROOT = Join-Path $out 'data'
           New-Item -ItemType Directory -Force -Path $env:GOCORDIS_INDUSTRIAL_ROOT | Out-Null
-          $platform = Join-Path $out 'platform'
-          $exe = Join-Path $platform 'gocordis-platform.exe'
-          if (-not (Test-Path -LiteralPath $exe)) {
-            $exe = (Get-ChildItem -Path $platform -Filter 'gocordis*.exe' |
-              Select-Object -First 1).FullName
-          }
-          if (-not $exe) { throw "platform host executable not found in $platform" }
+          # The tray host owns a message loop and is the real double-click
+          # deployment shape; the plain platform exe exits when stdio is detached.
+          $exe = Join-Path $out 'desktop/Gocordis.Desktop.exe'
+          if (-not (Test-Path -LiteralPath $exe)) { throw "desktop host not found in $out" }
           ./tools/release/soak.ps1 -Exe $exe `
             -Manifest (Join-Path $out 'app/gocordis.app.json') `
             -Store (Join-Path $out 'store') -Address 'http://127.0.0.1:8170' `
-            -DurationHours 0.1 -IntervalMinutes 1 -Output (Join-Path (Get-Location) 'artifacts/soak-smoke.json')
+            -DurationHours 0.1 -IntervalMinutes 1 -Output (Join-Path (Get-Location) 'artifacts/soak-smoke.json') `
+            -ExtraArgs @('--no-browser', '--no-first-run')
       - uses: actions/upload-artifact@v4
         if: always()
         with:

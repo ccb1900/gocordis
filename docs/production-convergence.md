@@ -1,7 +1,7 @@
 # Gocordis Industrial V1 — 生产收敛报告
 
 - 状态：**进行中**（生产阻断项未全部关闭，禁止宣告 1.0）
-- 审查基准：`dotnet` 分支；源码候选为 `8987e2d0`，当前 HEAD `a4b2f232` 只新增桌面外壳的打包/验收工具，未改产品源码。活跃门禁为 Windows 五个工作流（`windows-dotnet`、`windows-unc`、`windows-unc-browser`、`windows-scm`、`windows-desktop`）与 Linux 三个数据库/兼容/演练工作流（`database-evidence`、`go-compat`、`backup-restore-drill`），全部通过。Linux 发布工作流已移除，发布改由 `windows-release.yml` 在 Windows 上产出单一 zip；桌面外壳（`Gocordis.Desktop.exe`）已纳入发布包。`8987e2d0`、`3498bc77`、`a79e65cd`、`6bfe54b`、`0ac167b` 为历史候选 / 基线。
+- 审查基准：`dotnet` 分支；源码候选 `ea43a0d2`。活跃门禁为 Windows 五个工作流（`windows-dotnet`、`windows-unc`、`windows-unc-browser`、`windows-scm`、`windows-desktop`）与 Linux 五个数据库/兼容/演练/方言/性能工作流（`database-evidence`、`go-compat`、`backup-restore-drill`、`database-dialect-replay`、`industrial-perf`）。`industrial-perf` 的 6 分钟 soak 是非阻断信息项，72 小时 soak 仍为现场任务。Linux 发布工作流已移除，发布由 `windows-release.yml` 在 Windows 上产出单一 zip；桌面外壳已纳入发布包。`v1.0.0-rc4` 及更早标签为历史候选。
 - 历史审查基准（仅作参考，不代表当前）：`b7c9749`、`dfc2f57c`、`0f5cfda2`
 - Go 只读对照仓库：`industrial-data-collector` @ `ccb81d3`（不作为开发目标）
 - 判据：**关闭已确认缺陷 / 补生产证据，不创造新设计方向**
@@ -44,7 +44,9 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 | `windows-unc` | `unc-integration` | 候选 `8987e2d0` **passed** | run `48027276733` |
 | `windows-unc-browser` | `shop-floor` + `wide-regression` | 候选 `8987e2d0` **passed**（两个视口） | run `48027276856` |
 | `windows-scm` | `scm-acceptance` | 候选 `8987e2d0` **passed**：真实 SCM 安装/启动/停止/卸载 + 受限服务 SID + ACL | run `48027276764` |
-| `windows-desktop` | `desktop-smoke` | 桌面外壳发布布局 **passed**：监听就绪、托盘无创建失败日志、进程正常退出 | run `48069337997` |
+| `windows-desktop` | `desktop-smoke` / autostart | 桌面外壳发布布局 **passed**：监听就绪、托盘无创建失败日志、进程正常退出、Run 项与快捷方式安装/卸载校验 | run `48082255064` |
+| `database-dialect-replay` | SQL Server / PostgreSQL 真实样本 Go→C# 回放 | **passed**：两方言均命中同一 file_key、无重复行 | run `48082221469` |
+| `industrial-perf` | 10 MB / 100k 行门禁 | **passed**：10 MB 文件 7.4 s、100k 行分页 6 ms；soak smoke 为信息项，不阻断 | run `48084985994` |
 | `go-compat` | Go/C# 同库双向重放 | 候选 `8987e2d0` **passed** | run `48027276763` |
 | `backup-restore-drill` | 模拟 RPO/RTO 空目录恢复演练 | 候选 `8987e2d0` **passed**，实测 `simulatedRpo=0 / restore=4ms / rto=3836ms` | run `48027276622` |
 
@@ -62,6 +64,8 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 | `artifacts/windows-scm-result.json` | `8987e2d0` | passed，真机 SCM 在候选提交上重跑 |
 | `artifacts/go-compat-result.json` | `8987e2d0` | passed，Go↔C# 双向同库重放 |
 | `artifacts/backup-restore-result.json` | `8987e2d0` | passed，模拟 RPO/RTO（非现场实测） |
+| `artifacts/dialect-sqlserver-result.json`、`artifacts/dialect-postgres-result.json` | `ea43a0d2` | passed，真实样本方言回放 |
+| `artifacts/perf-gate-result.json` | `ea43a0d2` | passed，10 MB / 100k 行门禁 |
 | `artifacts/perf-baseline.json` | `77da264c` | 历史基准，非当前 HEAD |
 | GitHub Release `v1.0.0-rc4` / `gocordis-windows-v1.0.0-rc4.zip` | `v1.0.0-rc4`（tag → `6d83da15`） | Windows zip 已发布，含 `Gocordis.Desktop.exe`；sha256 `d84b447ff8f37e7960909d5d41157c27ec406dd8257e73b49bc5b4facbf610be` |
 
@@ -81,7 +85,7 @@ RPO = 0 是比默认目标更严的要求：不允许丢失已确认的数据。
 | P0-06 | Windows 服务最小权限 ACL 进入正式安装 | `industrial/deploy/windows/install-service.ps1`（`sidtype restricted`、`obj= NT SERVICE\…`、`icacls` F/RX）；`industrial/e2e-windows-scm.ps1`；`.github/workflows/windows-scm.yml` | `pwsh industrial/e2e-windows-scm.ps1`（CI `windows-latest` 真机） | `artifacts/windows-scm-result.json`（`8987e2d0`） | 安装脚本自动配置受限服务 SID + data/store/logs/source 的 `icacls`；卸载/重装保持密钥一致 | CI 在 `windows-latest` 上完成 `sc.exe` 安装/启动/停止/卸载、AUTO_START、受限制服务 SID 与 ACL 校验；`headSha` 绑定 `8987e2d0`。**已关闭（CI）** |
 | P0-07 | 日志敏感信息扫描 | `industrial/src/Industrial.Core/SensitiveDataRedactor.cs`；`Industrial.Elsa` 错误出口；`CollectionLedger.cs`；`ResourceConnectionTester.cs`；`SensitiveDataApiBoundaryTests.cs` | `dotnet test industrial/Industrial.slnx --no-build --nologo -m:1` | CI run + 注入回归 | 注入测试密码后触发连接/解析/导入/FTP 失败，日志、审计、错误响应、导出均无敏感值 | 已覆盖命令错误、连接测试失败、账本审计与 `industrial/export-config` 导出；新增凭证注入回归。CI `8987e2d0` 全绿。**已关闭（CI）**；FTP/导入路径的独立注入样本仍建议后续补 |
 | P0-08 | UI：1366×768 现场走查 + 破坏性操作保护 | `industrial/web/playwright.config.ts`；`industrial/web/e2e/unc-browser-e2e.spec.ts`；`CredentialConsole.tsx`、`MachineConsole.tsx`、`ResourceConsole.tsx` | `npx playwright test`（两个 viewport project） | 绑定候选提交的走查记录 | 用户故事通过；删除确认可见；无横向溢出与按钮遮挡 | `windows-unc-browser` 在 `8987e2d0` 的 `shop-floor` 与 `wide-regression` 两个视口均 passed；删除确认与无横向溢出由该场景覆盖。**已关闭（CI）** |
-| P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`windows-scm.yml`、`windows-desktop.yml`、`go-compat.yml`、`backup-restore-drill.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | 候选 `8987e2d0` + 桌面打包工具：八个门禁工作流全绿（含 `windows-desktop`）；Linux `release` 已由 Windows `windows-release.yml` 替代，Release `v1.0.0-rc4` 已实际发布含桌面外壳的 Windows zip。**已关闭** |
+| P0-09 | 候选提交全量 CI 全绿 + 证据绑定 | `.github/workflows/windows-dotnet.yml`、`database-evidence.yml`、`windows-unc.yml`、`windows-unc-browser.yml`、`windows-scm.yml`、`windows-desktop.yml`、`go-compat.yml`、`backup-restore-drill.yml`、`database-dialect-replay.yml`、`industrial-perf.yml` | 各 workflow 在 RC 提交上重跑 | 候选提交上重新发出的 `artifacts/*-result.json` | 所有 check 全绿；证据由 `context.sha` 发出并 verbatim 提交；无历史 SHA 冒充 | 候选 `8987e2d0` + 桌面打包工具：八个门禁工作流全绿（含 `windows-desktop`）；Linux `release` 已由 Windows `windows-release.yml` 替代，Release `v1.0.0-rc4` 已实际发布含桌面外壳的 Windows zip。**已关闭** |
 | P0-10 | Go 文件身份 / 解析语义兼容（RC 阻断，共用生产表） | C# `FileSource.cs` identity；Go `app/model/model.go` identity；`IndustrialDbContext.cs` HeaderCheck 默认；`EncodingCatalog.cs`；`SinkColumns.cs` bool/date/timestamp 解析 | 跨仓库黄金样本 + 同库重放 | 黄金样本报告 + 同库共存测试报告 | 同一文件双方身份字符串一致；Go 写→C# 重放、C# 写→Go 重放后行数与登记唯一；覆盖现场实际使用的目标数据库 | **实现层语义已对齐并有本地测试**：identity 为 `SourceID|完整路径|小写 SHA256`（无长度）；HeaderCheck 默认 strict；bool 对齐 Go `strconv.ParseBool`；encoding `auto` 对齐 BOM→严格 UTF-8→GB18030；日期与 timestamp 有 Go layout 测试。D2 已确认。Go 基线生产配置 `laser_prod_mssql.toml` 使用 `file_key=true` / `file_table=laser_files`；`dedupe_content_hash` 源码默认 `true`（生产配置文件未显式设置）。等价 SQLite 上已完成 **Go 写→C# 重放**与 **C# 写→Go 重放**双向验证：同一 `SourceID|Path|小写SHA256` 身份命中同一 `file_key`，行数与登记均不重复。另用 Go 基线**生产格式清单 + 228 个真实样本日志**在本地 SQL Server 上跑了一次采集（15 张 `laser_*` 表 / 840 个文件登记），并完成双向重放：`10#-m307` 的 **Go 写→C# 重放 0 新增行**；**C# 写→Go 重放**后同一 file_key 仍为 19 行 / 1 条登记。仍缺现场生产表快照与生产 Go 配置实值确认，**未完全关闭（待现场）** |
 
 P0-01/02/03/04/06/07/08/09 已在候选 `8987e2d0` 上由 CI 证据关闭。P0-05 与 P0-10 已完成等价环境演练/双向重放（含真实样本 + 本地 SQL Server），但生产快照与现场实测仍缺。其余 P0 按各行状态跟踪，不能以本机绿色测试替代现场验收。

@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "workflow": "industrial-perf",
+  "job": "perf-gates",
+  "runId": 48202771018,
+  "headSha": "a9ac26e5c0c53c8e4410ad15460c4a301e8a5fa6",
+  "conclusion": "success",
+  "completionLimit": "10 minutes for a 10 MB file",
+  "measured": {
+    "payloadBytes": 10978916,
+    "rows": 100000,
+    "elapsedMs": 9978
+  },
+  "query": {
+    "rows": 100000,
+    "page": 50,
+    "elapsedMs": 10
+  },
+  "note": "Equivalent environment; not a field capacity acceptance."
+}

@@ -1,9 +1,10 @@
-# Gocordis Industrial V1 — v1.0.0-rc4 发布说明
+# Gocordis Industrial V1 — v1.0.0-rc5 发布说明
 
-- 标签：`v1.0.0-rc4`（指向 `6d83da15`；产品源码候选 `8987e2d0`）
-- 工件：`gocordis-windows-v1.0.0-rc4.zip`
-- sha256：`d84b447ff8f37e7960909d5d41157c27ec406dd8257e73b49bc5b4facbf610be`
+- 标签：`v1.0.0-rc5`（指向 `a9ac26e5`）
+- 工件：`gocordis-windows-v1.0.0-rc5.zip`
+- sha256：`0a95a0c4a57398c6ac1e51f10652d8939ee003e29d5bd20e0c689e742e9e53b2`
 - 状态：RC，不是生产 1.0。现场生产表快照、现场 RPO/RTO、72 小时驻留和人工 UI 走查仍未完成。
+- 门禁：Windows 五个工作流 + Linux 五个质量门禁（含真实样本方言回放、10 MB / 100k 行性能门禁）全部在 `a9ac26e5` 上重跑通过。
 
 ## 支持范围
 
@@ -35,4 +36,4 @@
 
 ## 证据
 
-CI 证据：`artifacts/*-result.json`（数据库、多目标、UNC、浏览器、SCM、Go/C# 重放、恢复演练、桌面、性能门禁）；完整状态见 `docs/production-convergence.md`。
+CI 证据：`artifacts/*-result.json`（数据库、多目标、UNC、浏览器、SCM、Go/C# 重放、恢复演练、桌面、方言回放、性能门禁），`headSha` 均为 `a9ac26e5`；完整状态见 `docs/production-convergence.md`。现场四项（生产表快照、现场 RPO/RTO、72 小时 soak、人工 UI 走查）仍标为未验收，不由 CI 等价证据替代。

@@ -33,7 +33,14 @@ try {
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds ($IntervalMinutes * 60)
         if ($process.HasExited) {
-            if (Test-Path -LiteralPath $stderr) { Get-Content -LiteralPath $stderr -Tail 40 }
+            if (Test-Path -LiteralPath $stdout) {
+                Write-Host '--- soak host stdout ---'
+                Get-Content -LiteralPath $stdout -Tail 80
+            }
+            if (Test-Path -LiteralPath $stderr) {
+                Write-Host '--- soak host stderr ---'
+                Get-Content -LiteralPath $stderr -Tail 80
+            }
             throw "host exited during soak (code $($process.ExitCode))"
         }
         $process.Refresh()

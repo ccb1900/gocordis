@@ -20,11 +20,12 @@ dotnet publish "$ROOT/src/Gocordis.Platform/Gocordis.Platform.csproj" \
 dotnet publish "$ROOT/tools/Gocordis.Cli/Gocordis.Cli.csproj" \
   -c "$CONFIG" -r "$RUNTIME" --self-contained false --nologo -v q -o "$OUT/cli"
 
-# Desktop tray shell: framework-dependent single file. The platform host is
-# already framework-dependent, so embedding a second runtime buys nothing.
+# Desktop tray shell: framework-dependent, NOT single-file. PublishSingleFile
+# propagates to the referenced Platform project and makes MSBuild treat it as
+# self-contained (NETSDK1151). A plain folder keeps one shared runtime and the
+# exe is only a small apphost.
 dotnet publish "$ROOT/src/Gocordis.Desktop/Gocordis.Desktop.csproj" \
   -c "$CONFIG" -r "$RUNTIME" --self-contained false \
-  -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true \
   -p:DebugType=None -p:DebugSymbols=false \
   --nologo -v q -o "$OUT/desktop"
 

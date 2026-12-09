@@ -7,7 +7,7 @@
 ```text
 platform\          gocordis-platform.exe + 运行时（仅 win-x64）
 cli\               Gocordis.Cli.exe（插件安装/启停/校验）
-desktop\           Gocordis.Desktop.exe（框架依赖单文件）+ e_sqlite3.dll + manifest
+desktop\           Gocordis.Desktop.exe（框架依赖）+ 依赖 DLL + e_sqlite3.dll + manifest
 app\               *.gocordis-plugin 工业插件包 + install-order.json + 原始 manifest
 store\             首次运行由桌面壳调用 CLI 安装生成（不随 zip 携带，避免重复 130 MB）
 gocordis.app.json  应用声明（可编辑）

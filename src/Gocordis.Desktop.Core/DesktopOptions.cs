@@ -141,10 +141,27 @@ public sealed record DesktopOptions(
         string? configured, string baseDirectory, string localApplicationData)
     {
         if (!string.IsNullOrWhiteSpace(configured)) return configured;
-        var portable = Path.Combine(baseDirectory, "store");
-        return Directory.Exists(portable)
-            ? portable
-            : Path.Combine(localApplicationData, "Gocordis", "plugins");
+        var perUser = Path.Combine(localApplicationData, "Gocordis", "plugins");
+        // A release keeps the tray shell in <root>\desktop while the installed
+        // plugins live in <root>\store. Accept that portable layout before
+        // falling back to per-user state so a double-click needs no arguments.
+        var parent = Directory.GetParent(baseDirectory)?.FullName;
+        var candidates = new List<string> { Path.Combine(baseDirectory, "store") };
+        if (parent is not null)
+        {
+            var releaseStore = Path.Combine(parent, "store");
+            // A portable release ships its composition marker beside the
+            // packages; the store may not exist until first-run setup installs
+            // it, but it must still win over per-user state.
+            if (Directory.Exists(releaseStore) ||
+                File.Exists(Path.Combine(parent, DesktopEnvironmentConfig.FileName)))
+            {
+                return releaseStore;
+            }
+            candidates.Add(releaseStore);
+        }
+        candidates.Add(perUser);
+        return candidates.FirstOrDefault(Directory.Exists) ?? perUser;
     }
 
     private static string Value(string[] args, ref int index)

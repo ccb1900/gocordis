@@ -29,10 +29,15 @@ internal static class Program
             return 0;
         }
 
+        // A self-contained single-file exe has AppContext.BaseDirectory in a
+        // temporary extraction folder. The portable release lives next to the
+        // PROCESS executable, so resolve manifest/store/env from there.
+        var executableDirectory = Path.GetDirectoryName(Environment.ProcessPath ?? string.Empty)
+                                  ?? AppContext.BaseDirectory;
         DesktopOptions options;
         try
         {
-            options = DesktopOptions.Parse(args, AppContext.BaseDirectory,
+            options = DesktopOptions.Parse(args, executableDirectory,
                 localApplicationData, Environment.CurrentDirectory);
         }
         catch (Exception exception)
@@ -44,6 +49,13 @@ internal static class Program
                 "Gocordis Desktop", 0x00000010);
             return 1;
         }
+
+        log.Write($"desktop options: manifest={options.ManifestPath}, store={options.StorePath}");
+
+        // Portable releases ship product environment beside the manifest. Apply
+        // it in this process BEFORE PlatformApplication starts, so a plain
+        // double-click gets the same capabilities as an explicit CLI launch.
+        DesktopEnvironmentConfig.Load(options.ManifestPath, executableDirectory).Apply();
 
         var environment = new DesktopEnvironment(options, localApplicationData, log);
         switch (options.Command)
@@ -74,6 +86,16 @@ internal static class Program
         {
             singleInstance.SignalOpen();
             return 0;
+        }
+
+        // Portable release: install the shipped packages into the release store
+        // the first time, before any fiber is created. No user script is needed.
+        if (!PackageBootstrap.EnsureInstalled(executableDirectory, options.StorePath, log))
+        {
+            NativeTray.MessageBox(IntPtr.Zero,
+                $"首次安装插件失败，请查看日志：{logPath}",
+                "Gocordis Desktop", 0x00000010);
+            return 1;
         }
 
         if (options.FirstRunSetup) environment.EnsureFirstRunSetup();

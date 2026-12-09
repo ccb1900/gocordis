@@ -12,7 +12,7 @@ RUNTIME="${GOCORDIS_RUNTIME:-win-x64}"
 STAGE="$OUT/stage"
 
 mkdir -p "$OUT"
-rm -rf "$OUT/platform" "$OUT/cli" "$OUT/desktop" "$OUT/app" "$STAGE"
+rm -rf "$OUT/platform" "$OUT/cli" "$OUT/desktop" "$OUT/app" "$OUT/store" "$STAGE"
 
 # Framework-dependent Windows host: one apphost exe, one runtime folder.
 dotnet publish "$ROOT/src/Gocordis.Platform/Gocordis.Platform.csproj" \
@@ -20,12 +20,12 @@ dotnet publish "$ROOT/src/Gocordis.Platform/Gocordis.Platform.csproj" \
 dotnet publish "$ROOT/tools/Gocordis.Cli/Gocordis.Cli.csproj" \
   -c "$CONFIG" -r "$RUNTIME" --self-contained false --nologo -v q -o "$OUT/cli"
 
-# Desktop tray shell: self-contained single file so a double-click needs no
-# SDK/runtime and can own the per-user shortcut + autostart on first run.
+# Desktop tray shell: framework-dependent single file. The platform host is
+# already framework-dependent, so embedding a second runtime buys nothing.
 dotnet publish "$ROOT/src/Gocordis.Desktop/Gocordis.Desktop.csproj" \
-  -c "$CONFIG" -r "$RUNTIME" --self-contained true \
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
-  -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false \
+  -c "$CONFIG" -r "$RUNTIME" --self-contained false \
+  -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true \
+  -p:DebugType=None -p:DebugSymbols=false \
   --nologo -v q -o "$OUT/desktop"
 
 # A portable publish copies native assets for every RID. Keep only the one
@@ -69,9 +69,15 @@ fi
 mkdir -p "$OUT/platform/runtimes/$RUNTIME/native"
 cp "$NATIVE_SRC/e_sqlite3.dll" "$OUT/platform/e_sqlite3.dll"
 cp "$NATIVE_SRC/e_sqlite3.dll" "$OUT/platform/runtimes/$RUNTIME/native/e_sqlite3.dll"
+# The tray shell is a self-contained single-file exe with its own app base
+# directory. DllImport resolves from there, so it needs the native asset too.
+if [ -d "$OUT/desktop" ]; then
+  cp "$NATIVE_SRC/e_sqlite3.dll" "$OUT/desktop/e_sqlite3.dll"
+fi
 
-# Industrial plugins stay ordinary packages: `install.ps1` installs them into
-# a store on the TARGET machine, so no CI path is ever persisted.
+# Industrial plugins are ordinary packages only. The desktop shell installs
+# them into <root>\store on first run via the shipped CLI, so the zip does not
+# carry the same 130 MB of payload a second time.
 bash "$ROOT/industrial/pack.sh" "$STAGE" --no-store
 python3 "$ROOT/tools/release/build-registry-index.py" \
   "$STAGE/packages" "$STAGE/packages/index.json"
@@ -80,12 +86,35 @@ mkdir -p "$OUT/app"
 cp "$STAGE"/packages/*.gocordis-plugin "$OUT/app/"
 cp "$STAGE/packages/index.json" "$OUT/app/index.json"
 cp "$STAGE/gocordis.app.json" "$OUT/app/gocordis.app.json"
+# Dependency order is decided by pack.sh; the desktop bootstrap follows it.
+cat > "$OUT/app/install-order.json" <<'JSON'
+[
+  "industrial.resource",
+  "industrial.credential",
+  "industrial.machine",
+  "industrial.workflow",
+  "industrial.execution",
+  "industrial.collection",
+  "industrial.nodes",
+  "industrial.elsa",
+  "industrial.reader.json",
+  "industrial.ui"
+]
+JSON
 # The desktop exe searches for the manifest beside itself first; keep a copy
 # there so a plain double-click resolves the shipped composition.
 cp "$STAGE/gocordis.app.json" "$OUT/desktop/gocordis.app.json"
-cp "$ROOT/tools/release/windows/install.ps1" \
-   "$ROOT/tools/release/windows/run.ps1" \
-   "$ROOT/tools/release/windows/README.md" "$OUT/"
+
+# Product environment travels with the composition. DesktopOptions reads this
+# file beside the manifest; a raw exe double-click therefore gets the same
+# environment as an explicit CLI launch, with no PowerShell launcher.
+cat > "$OUT/gocordis.env.json" <<'JSON'
+{
+  "GOCORDIS_INDUSTRIAL_ROOT": "./data",
+  "GOCORDIS_INDUSTRIAL_ALLOW_DEV_KEY": "true"
+}
+JSON
+cp "$ROOT/tools/release/windows/README.md" "$OUT/"
 
 # The staging tree duplicates every payload a second time; only the finished
 # packages belong in the release.

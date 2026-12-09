@@ -61,7 +61,17 @@ try {
             storeMb = [math]::Round($storeBytes / 1MB, 1)
             healthy = $healthy
         }
-        if (-not $healthy) { throw "host stopped answering at $Address" }
+        if (-not $healthy) {
+            if (Test-Path -LiteralPath $stdout) {
+                Write-Host '--- soak host stdout ---'
+                Get-Content -LiteralPath $stdout -Tail 80
+            }
+            if (Test-Path -LiteralPath $stderr) {
+                Write-Host '--- soak host stderr ---'
+                Get-Content -LiteralPath $stderr -Tail 80
+            }
+            throw "host stopped answering at $Address"
+        }
     }
 } finally {
     if ($process -and -not $process.HasExited) {
